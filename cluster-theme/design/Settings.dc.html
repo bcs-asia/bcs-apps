@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BCS cluster app – Settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#000}
+a{color:#4FC3F7}a:hover{color:#9ADCFA}
+</style>
+</helmet>
+<div style="width: 1440px; height: 540px; box-sizing: border-box; background: #07090C; color: #E8EEF5; font-family: Inter, sans-serif; display: flex; overflow: hidden">
+
+  <nav aria-label="App sections" style="width: 220px; flex-shrink: 0; background: #0B1017; border-right: 1px solid #1C2633; padding: 28px 18px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px">
+    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 22px">
+      <div style="display: flex; gap: 4px; transform: skewX(-20deg)">
+        <div style="width: 6px; height: 20px; background: #4FC3F7"></div>
+        <div style="width: 6px; height: 20px; background: #1E5BD8"></div>
+        <div style="width: 6px; height: 20px; background: #E1251B"></div>
+      </div>
+      <span style="font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 2px">RevCore</span>
+    </div>
+    <a href="Main.dc.html" style="display: block; padding: 13px 14px; color: #B8C4D2; text-decoration: none; font-size: 16px">Cluster</a>
+    <a href="App.dc.html" style="display: block; padding: 13px 14px; color: #B8C4D2; text-decoration: none; font-size: 16px">Themes</a>
+    <a href="Settings.dc.html" style="display: block; padding: 13px 14px; color: #FFFFFF; text-decoration: none; font-size: 16px; font-weight: 600; background: #16202C; border-left: 3px solid #4FC3F7">Settings</a>
+    <div style="margin-top: auto; font-size: 12px; color: #6F7F92">BCS Automotive · v1.0</div>
+  </nav>
+
+  <main style="flex: 1; padding: 32px 40px; display: flex; flex-direction: column; gap: 22px; min-width: 0">
+    <div>
+      <h1 style="margin: 0; font-family: 'Chakra Petch', sans-serif; font-size: 32px; font-weight: 600">Settings</h1>
+      <div style="font-size: 14px; color: #8FA0B3; margin-top: 4px">Units and shift lights. Layout stays fixed per theme.</div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
+        <div style="background: #0E141C; border: 1px solid #1C2633; padding: 16px 18px; display: flex; justify-content: space-between; align-items: center; gap: 16px">
+          <span style="font-size: 16px; font-weight: 500">{{r.label}}</span>
+          <div role="group" aria-label="{{r.label}}" style="display: flex; border: 1px solid #2A3646">
+            <sc-for list="{{r.opts}}" as="o" hint-placeholder-count="3">
+              <button type="button" onClick="{{o.pick}}" style="min-width: 84px; height: 46px; padding: 0 14px; border: none; background: {{o.bg}}; color: {{o.fg}}; font-family: 'Chakra Petch', sans-serif; font-size: 16px; font-weight: 600; cursor: pointer">{{o.text}}</button>
+            </sc-for>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+  </main>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":540}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { speed: 'km/h', boost: 'bar', temp: '°C', shift: '5,500', redline: '7,000', lights: 'On' };
+  }
+  renderVals() {
+    const defs = [
+      { key: 'speed', label: 'Speed', opts: ['km/h', 'mph'] },
+      { key: 'boost', label: 'Boost', opts: ['bar', 'psi'] },
+      { key: 'temp', label: 'Temperature', opts: ['°C', '°F'] },
+      { key: 'lights', label: 'Shift lights', opts: ['On', 'Off'] },
+      { key: 'shift', label: 'Shift lights start', opts: ['5,000', '5,500', '6,000'] },
+      { key: 'redline', label: 'Redline from', opts: ['6,500', '7,000', '7,500'] }
+    ];
+    const rows = defs.map((d) => ({
+      label: d.label,
+      opts: d.opts.map((o) => {
+        const on = this.state[d.key] === o;
+        return { text: o, bg: on ? '#1E5BD8' : '#0B1017', fg: on ? '#FFFFFF' : '#B8C4D2', pick: () => this.setState({ [d.key]: o }) };
+      })
+    }));
+    return { rows };
+  }
+}
+</script>
+</body>
+</html>

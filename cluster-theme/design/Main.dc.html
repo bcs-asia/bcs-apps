@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BCS cluster A – Apex</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#000}
+a{color:#4FC3F7}a:hover{color:#9ADCFA}
+</style>
+</helmet>
+<div style="width: 1440px; height: 540px; box-sizing: border-box; background: radial-gradient(ellipse at 50% 55%, #0F1621 0%, #06080B 70%); color: #E8EEF5; font-family: Inter, sans-serif; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; padding: 0 56px">
+
+  <div style="width: 360px; display: flex; flex-direction: column; gap: 18px">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <div style="display: flex; gap: 4px; transform: skewX(-20deg)">
+        <div style="width: 7px; height: 22px; background: #4FC3F7"></div>
+        <div style="width: 7px; height: 22px; background: #1E5BD8"></div>
+        <div style="width: 7px; height: 22px; background: #E1251B"></div>
+      </div>
+      <span style="font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 3px">TRACK</span>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+      <div style="background: #0E141C; border: 1px solid #1C2633; padding: 14px 16px">
+        <div style="font-size: 12px; letter-spacing: 2px; color: #8FA0B3">BOOST</div>
+        <div style="font-family: 'Chakra Petch', sans-serif; font-size: 34px; font-weight: 600">1.24<span style="font-size: 15px; color: #8FA0B3"> bar</span></div>
+      </div>
+      <div style="background: #0E141C; border: 1px solid #1C2633; padding: 14px 16px">
+        <div style="font-size: 12px; letter-spacing: 2px; color: #8FA0B3">OIL</div>
+        <div style="font-family: 'Chakra Petch', sans-serif; font-size: 34px; font-weight: 600">104<span style="font-size: 15px; color: #8FA0B3"> °C</span></div>
+      </div>
+      <div style="background: #0E141C; border: 1px solid #1C2633; padding: 14px 16px">
+        <div style="font-size: 12px; letter-spacing: 2px; color: #8FA0B3">COOLANT</div>
+        <div style="font-family: 'Chakra Petch', sans-serif; font-size: 34px; font-weight: 600">92<span style="font-size: 15px; color: #8FA0B3"> °C</span></div>
+      </div>
+      <div style="background: #0E141C; border: 1px solid #1C2633; padding: 14px 16px">
+        <div style="font-size: 12px; letter-spacing: 2px; color: #8FA0B3">INTAKE</div>
+        <div style="font-family: 'Chakra Petch', sans-serif; font-size: 34px; font-weight: 600">38<span style="font-size: 15px; color: #8FA0B3"> °C</span></div>
+      </div>
+    </div>
+    <div style="font-size: 14px; color: #8FA0B3">Range <span style="color: #E8EEF5; font-weight: 600">412 km</span> · 23°C</div>
+  </div>
+
+  <div style="width: 480px; height: 480px; position: relative; flex-shrink: 0">
+    <svg width="480" height="480" viewBox="0 0 480 480" aria-hidden="true" style="position: absolute; left: 0; top: 0">
+      <circle cx="240" cy="240" r="210" fill="none" stroke="#18202B" stroke-width="22" pathLength="100" stroke-dasharray="75 100" transform="rotate(135 240 240)"></circle>
+      <circle cx="240" cy="240" r="210" fill="none" stroke="#3A1110" stroke-width="22" pathLength="100" stroke-dasharray="14.06 100" stroke-dashoffset="-60.94" transform="rotate(135 240 240)"></circle>
+      <circle cx="240" cy="240" r="210" fill="none" stroke="{{arcColor}}" stroke-width="22" pathLength="100" stroke-dasharray="{{fillDash}}" transform="rotate(135 240 240)"></circle>
+      <circle cx="240" cy="240" r="186" fill="none" stroke="#1C2633" stroke-width="1"></circle>
+    </svg>
+    <sc-for list="{{ticks}}" as="t" hint-placeholder-count="9">
+      <div style="position: absolute; left: {{t.x}}px; top: {{t.y}}px; width: 40px; margin-left: -20px; margin-top: -12px; text-align: center; font-family: 'Chakra Petch', sans-serif; font-size: 20px; font-weight: 600; color: {{t.color}}">{{t.label}}</div>
+    </sc-for>
+    <div style="position: absolute; left: 0; right: 0; top: 124px; display: flex; justify-content: center; gap: 5px">
+      <sc-for list="{{lights}}" as="l" hint-placeholder-count="10">
+        <div style="width: 12px; height: 8px; transform: skewX(-20deg); background: {{l.color}}"></div>
+      </sc-for>
+    </div>
+    <div style="position: absolute; left: 0; right: 0; top: 140px; text-align: center; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 168px; line-height: 1">{{gear}}</div>
+    <div style="position: absolute; left: 0; right: 0; top: 318px; text-align: center">
+      <div style="font-family: 'Chakra Petch', sans-serif; font-size: 52px; font-weight: 600; line-height: 1">{{speed}}</div>
+      <div style="font-size: 13px; letter-spacing: 3px; color: #8FA0B3; margin-top: 4px">KM/H</div>
+    </div>
+    <div style="position: absolute; left: 0; right: 0; bottom: 28px; text-align: center; font-size: 13px; letter-spacing: 2px; color: #8FA0B3">×1000 RPM · <span style="color: #E8EEF5">{{rpmText}}</span></div>
+  </div>
+
+  <div style="width: 360px; display: flex; flex-direction: column; gap: 18px; align-items: flex-end">
+    <div style="display: flex; gap: 18px; align-items: center">
+      <div style="width: 132px; height: 132px; border-radius: 50%; border: 1px solid #2A3646; position: relative; background: #0B1017">
+        <div style="position: absolute; left: 33px; top: 33px; width: 64px; height: 64px; border-radius: 50%; border: 1px solid #1C2633"></div>
+        <div style="position: absolute; left: 65px; top: 0; width: 1px; height: 130px; background: #1C2633"></div>
+        <div style="position: absolute; top: 65px; left: 0; height: 1px; width: 130px; background: #1C2633"></div>
+        <div style="position: absolute; left: 84px; top: 44px; width: 14px; height: 14px; border-radius: 50%; background: #E1251B; box-shadow: 0 0 12px #E1251B"></div>
+      </div>
+      <div style="text-align: right">
+        <div style="font-size: 12px; letter-spacing: 2px; color: #8FA0B3">G-FORCE</div>
+        <div style="font-family: 'Chakra Petch', sans-serif; font-size: 40px; font-weight: 600">1.08<span style="font-size: 15px; color: #8FA0B3"> g</span></div>
+        <div style="font-size: 13px; color: #8FA0B3">Peak 1.31 g</div>
+      </div>
+    </div>
+    <div style="width: 100%; background: #0E141C; border: 1px solid #1C2633; padding: 14px 16px; box-sizing: border-box; display: flex; justify-content: space-between; align-items: flex-end">
+      <div>
+        <div style="font-size: 12px; letter-spacing: 2px; color: #8FA0B3">LAP 4</div>
+        <div style="font-family: 'Chakra Petch', sans-serif; font-size: 34px; font-weight: 600">1:52.408</div>
+      </div>
+      <div style="font-family: 'Chakra Petch', sans-serif; font-size: 22px; font-weight: 600; color: #5BD68A">−0.62</div>
+    </div>
+    <div style="font-size: 14px; color: #8FA0B3">0–100 <span style="color: #E8EEF5; font-weight: 600">4.12 s</span> · best 3.98 s</div>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"rpm":{"editor":"range","default":6400,"min":800,"max":8000,"step":100,"unit":"rpm"},"gear":{"editor":"enum","default":"3","options":["N","1","2","3","4","5","6","7","8"]},"speed":{"editor":"int","default":128},"$preview":{"width":1440,"height":540}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const rpm = this.props.rpm ?? 6400;
+    const frac = Math.max(0, Math.min(1, rpm / 8000));
+    const ticks = [];
+    for (let v = 0; v <= 8; v++) {
+      const a = (135 + 270 * v / 8) * Math.PI / 180;
+      ticks.push({ label: String(v), x: Math.round(240 + 166 * Math.cos(a)), y: Math.round(240 + 166 * Math.sin(a)), color: v >= 7 ? '#FF5A4E' : '#B8C4D2' });
+    }
+    const lit = Math.max(0, Math.min(10, Math.floor((rpm - 4800) / 300)));
+    const palette = ['#4FC3F7','#4FC3F7','#4FC3F7','#4FC3F7','#1E5BD8','#1E5BD8','#1E5BD8','#1E5BD8','#E1251B','#E1251B'];
+    const lights = palette.map((c, i) => ({ color: i < lit ? c : '#1A2029' }));
+    return {
+      ticks, lights,
+      fillDash: (75 * frac).toFixed(2) + ' 100',
+      arcColor: rpm >= 6500 ? '#E1251B' : '#4FC3F7',
+      gear: this.props.gear ?? '3',
+      speed: this.props.speed ?? 128,
+      rpmText: rpm.toLocaleString('en-US')
+    };
+  }
+}
+</script>
+</body>
+</html>
