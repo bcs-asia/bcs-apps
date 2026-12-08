@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BCS cluster C – Track</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#000}
+a{color:#4FC3F7}a:hover{color:#9ADCFA}
+</style>
+</helmet>
+<div style="width: 1440px; height: 540px; box-sizing: border-box; background: radial-gradient(ellipse at 50% 0%, #1A0D0D 0%, #070709 60%); color: #EDEFF2; font-family: Inter, sans-serif; padding: 28px 56px 30px; display: flex; flex-direction: column; gap: 18px; overflow: hidden">
+
+  <div style="display: flex; align-items: flex-end; gap: 3px; height: 120px">
+    <sc-for list="{{ramp}}" as="r" hint-placeholder-count="48">
+      <div style="flex: 1; height: {{r.h}}px; background: {{r.color}}; transform: skewX(-14deg)"></div>
+    </sc-for>
+  </div>
+  <div style="display: flex; justify-content: space-between; font-family: 'Chakra Petch', sans-serif; font-size: 15px; font-weight: 600; color: #B9C0CA; margin-top: -10px">
+    <span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span style="color: #FF5A4E">7</span><span style="color: #FF5A4E">8</span>
+  </div>
+
+  <div style="display: flex; align-items: center; justify-content: space-between; flex: 1">
+    <div style="width: 380px; display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #262A31; padding-bottom: 8px"><span style="font-size: 13px; letter-spacing: 2px; color: #949CA8">BOOST</span><span style="font-family: 'Chakra Petch', sans-serif; font-size: 24px; font-weight: 600">1.24 bar</span></div>
+      <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #262A31; padding-bottom: 8px"><span style="font-size: 13px; letter-spacing: 2px; color: #949CA8">OIL</span><span style="font-family: 'Chakra Petch', sans-serif; font-size: 24px; font-weight: 600">104 °C</span></div>
+      <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #262A31; padding-bottom: 8px"><span style="font-size: 13px; letter-spacing: 2px; color: #949CA8">COOLANT</span><span style="font-family: 'Chakra Petch', sans-serif; font-size: 24px; font-weight: 600">92 °C</span></div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 28px">
+      <div style="text-align: right">
+        <div style="font-family: 'Chakra Petch', sans-serif; font-size: 88px; font-weight: 600; line-height: 1">{{speed}}</div>
+        <div style="font-size: 13px; letter-spacing: 3px; color: #949CA8; margin-top: 6px">KM/H</div>
+      </div>
+      <div style="width: 150px; height: 170px; background: {{gearBg}}; clip-path: polygon(18% 0, 100% 0, 82% 100%, 0 100%); display: flex; align-items: center; justify-content: center; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 132px; line-height: 1; color: {{gearFg}}">{{gear}}</div>
+    </div>
+
+    <div style="width: 380px; display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #262A31; padding-bottom: 8px"><span style="font-size: 13px; letter-spacing: 2px; color: #949CA8">G-FORCE</span><span style="font-family: 'Chakra Petch', sans-serif; font-size: 24px; font-weight: 600">1.08 g</span></div>
+      <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #262A31; padding-bottom: 8px"><span style="font-size: 13px; letter-spacing: 2px; color: #949CA8">LAP 4</span><span style="font-family: 'Chakra Petch', sans-serif; font-size: 24px; font-weight: 600">1:52.408 <span style="color: #5BD68A; font-size: 18px">−0.62</span></span></div>
+      <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #262A31; padding-bottom: 8px"><span style="font-size: 13px; letter-spacing: 2px; color: #949CA8">0–100</span><span style="font-family: 'Chakra Petch', sans-serif; font-size: 24px; font-weight: 600">4.12 s</span></div>
+    </div>
+  </div>
+
+  <div style="display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: #949CA8">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <div style="display: flex; gap: 4px; transform: skewX(-20deg)">
+        <div style="width: 6px; height: 16px; background: #4FC3F7"></div>
+        <div style="width: 6px; height: 16px; background: #1E5BD8"></div>
+        <div style="width: 6px; height: 16px; background: #E1251B"></div>
+      </div>
+      <span style="font-family: 'Chakra Petch', sans-serif; font-weight: 700; letter-spacing: 3px; color: #EDEFF2">TRACK</span>
+    </div>
+    <span>{{rpmText}} rpm · Range 412 km · 23°C · 21:52</span>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"rpm":{"editor":"range","default":7300,"min":800,"max":8000,"step":100,"unit":"rpm"},"gear":{"editor":"enum","default":"3","options":["N","1","2","3","4","5","6","7","8"]},"speed":{"editor":"int","default":142},"$preview":{"width":1440,"height":540}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const rpm = this.props.rpm ?? 7300;
+    const n = 48;
+    const lit = Math.round(n * Math.max(0, Math.min(1, rpm / 8000)));
+    const ramp = [];
+    for (let i = 0; i < n; i++) {
+      const v = (i + 1) * 8000 / n;
+      const h = Math.round(18 + 102 * Math.pow((i + 1) / n, 1.6));
+      let on = '#EDEFF2';
+      if (v > 5500) on = '#4FC3F7';
+      if (v > 6600) on = '#E1251B';
+      const off = v > 6600 ? '#2C1110' : '#1A1D23';
+      ramp.push({ h, color: i < lit ? on : off });
+    }
+    const shift = rpm >= 7200;
+    return {
+      ramp,
+      gear: this.props.gear ?? '3',
+      gearBg: shift ? '#E1251B' : '#EDEFF2',
+      gearFg: shift ? '#FFFFFF' : '#0A0B0D',
+      speed: this.props.speed ?? 142,
+      rpmText: rpm.toLocaleString('en-US')
+    };
+  }
+}
+</script>
+</body>
+</html>

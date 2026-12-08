@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BCS cluster B – Linear</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#000}
+a{color:#4FC3F7}a:hover{color:#9ADCFA}
+</style>
+</helmet>
+<div style="width: 1440px; height: 540px; box-sizing: border-box; background: linear-gradient(180deg, #0B1017 0%, #050709 100%); color: #E8EEF5; font-family: Inter, sans-serif; padding: 36px 56px 32px; display: flex; flex-direction: column; gap: 22px; overflow: hidden">
+
+  <div style="display: flex; justify-content: space-between; align-items: center">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <div style="display: flex; gap: 4px; transform: skewX(-20deg)">
+        <div style="width: 7px; height: 20px; background: #4FC3F7"></div>
+        <div style="width: 7px; height: 20px; background: #1E5BD8"></div>
+        <div style="width: 7px; height: 20px; background: #E1251B"></div>
+      </div>
+      <span style="font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 3px">SPORT PLUS</span>
+    </div>
+    <div style="font-size: 14px; color: #8FA0B3">Range <span style="color: #E8EEF5; font-weight: 600">412 km</span> · 23°C · 21:52</div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 8px">
+    <div style="display: flex; gap: 4px; height: 44px">
+      <sc-for list="{{segs}}" as="s" hint-placeholder-count="40">
+        <div style="flex: 1; transform: skewX(-20deg); background: {{s.color}}"></div>
+      </sc-for>
+    </div>
+    <div style="display: flex; justify-content: space-between; font-family: 'Chakra Petch', sans-serif; font-size: 16px; font-weight: 600; color: #B8C4D2">
+      <span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span style="color: #FF5A4E">7</span><span style="color: #FF5A4E">8</span>
+    </div>
+  </div>
+
+  <div style="display: flex; align-items: center; justify-content: space-between; flex: 1">
+    <div style="width: 340px">
+      <div style="font-family: 'Chakra Petch', sans-serif; font-size: 96px; font-weight: 600; line-height: 1">{{speed}}</div>
+      <div style="font-size: 13px; letter-spacing: 3px; color: #8FA0B3; margin-top: 6px">KM/H</div>
+    </div>
+    <div style="font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 176px; line-height: 1; color: {{gearColor}}">{{gear}}</div>
+    <div style="width: 340px; text-align: right">
+      <div style="font-family: 'Chakra Petch', sans-serif; font-size: 64px; font-weight: 600; line-height: 1">{{rpmText}}</div>
+      <div style="font-size: 13px; letter-spacing: 3px; color: #8FA0B3; margin-top: 6px">RPM</div>
+    </div>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px">
+    <div style="background: #0E141C; border: 1px solid #1C2633; padding: 12px 16px">
+      <div style="font-size: 12px; letter-spacing: 2px; color: #8FA0B3">BOOST</div>
+      <div style="font-family: 'Chakra Petch', sans-serif; font-size: 28px; font-weight: 600">1.24<span style="font-size: 14px; color: #8FA0B3"> bar</span></div>
+    </div>
+    <div style="background: #0E141C; border: 1px solid #1C2633; padding: 12px 16px">
+      <div style="font-size: 12px; letter-spacing: 2px; color: #8FA0B3">OIL</div>
+      <div style="font-family: 'Chakra Petch', sans-serif; font-size: 28px; font-weight: 600">104<span style="font-size: 14px; color: #8FA0B3"> °C</span></div>
+    </div>
+    <div style="background: #0E141C; border: 1px solid #1C2633; padding: 12px 16px">
+      <div style="font-size: 12px; letter-spacing: 2px; color: #8FA0B3">COOLANT</div>
+      <div style="font-family: 'Chakra Petch', sans-serif; font-size: 28px; font-weight: 600">92<span style="font-size: 14px; color: #8FA0B3"> °C</span></div>
+    </div>
+    <div style="background: #0E141C; border: 1px solid #1C2633; padding: 12px 16px">
+      <div style="font-size: 12px; letter-spacing: 2px; color: #8FA0B3">G-FORCE</div>
+      <div style="font-family: 'Chakra Petch', sans-serif; font-size: 28px; font-weight: 600">1.08<span style="font-size: 14px; color: #8FA0B3"> g</span></div>
+    </div>
+    <div style="background: #0E141C; border: 1px solid #1C2633; padding: 12px 16px">
+      <div style="font-size: 12px; letter-spacing: 2px; color: #8FA0B3">LAP 4 <span style="color: #5BD68A">−0.62</span></div>
+      <div style="font-family: 'Chakra Petch', sans-serif; font-size: 28px; font-weight: 600">1:52.408</div>
+    </div>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"rpm":{"editor":"range","default":6900,"min":800,"max":8000,"step":100,"unit":"rpm"},"gear":{"editor":"enum","default":"4","options":["N","1","2","3","4","5","6","7","8"]},"speed":{"editor":"int","default":164},"$preview":{"width":1440,"height":540}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const rpm = this.props.rpm ?? 6900;
+    const lit = Math.round(40 * Math.max(0, Math.min(1, rpm / 8000)));
+    const segs = [];
+    for (let i = 0; i < 40; i++) {
+      const v = (i + 1) * 200;
+      let on = '#4FC3F7';
+      if (v > 5600) on = '#1E5BD8';
+      if (v > 6600) on = '#E1251B';
+      const off = v > 6600 ? '#2A0F0E' : '#161C25';
+      segs.push({ color: i < lit ? on : off });
+    }
+    return {
+      segs,
+      gear: this.props.gear ?? '4',
+      gearColor: rpm >= 7200 ? '#FF5A4E' : '#E8EEF5',
+      speed: this.props.speed ?? 164,
+      rpmText: rpm.toLocaleString('en-US')
+    };
+  }
+}
+</script>
+</body>
+</html>

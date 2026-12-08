@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BCS cluster app – Themes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#000}
+a{color:#4FC3F7}a:hover{color:#9ADCFA}
+</style>
+</helmet>
+<div style="width: 1440px; height: 540px; box-sizing: border-box; background: #07090C; color: #E8EEF5; font-family: Inter, sans-serif; display: flex; overflow: hidden">
+
+  <nav aria-label="App sections" style="width: 220px; flex-shrink: 0; background: #0B1017; border-right: 1px solid #1C2633; padding: 28px 18px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px">
+    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 22px">
+      <div style="display: flex; gap: 4px; transform: skewX(-20deg)">
+        <div style="width: 6px; height: 20px; background: #4FC3F7"></div>
+        <div style="width: 6px; height: 20px; background: #1E5BD8"></div>
+        <div style="width: 6px; height: 20px; background: #E1251B"></div>
+      </div>
+      <span style="font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 2px">RevCore</span>
+    </div>
+    <a href="Main.dc.html" style="display: block; padding: 13px 14px; color: #B8C4D2; text-decoration: none; font-size: 16px">Cluster</a>
+    <a href="App.dc.html" style="display: block; padding: 13px 14px; color: #FFFFFF; text-decoration: none; font-size: 16px; font-weight: 600; background: #16202C; border-left: 3px solid #4FC3F7">Themes</a>
+    <a href="Settings.dc.html" style="display: block; padding: 13px 14px; color: #B8C4D2; text-decoration: none; font-size: 16px">Settings</a>
+    <div style="margin-top: auto; font-size: 12px; color: #6F7F92">BCS Automotive · v1.0</div>
+  </nav>
+
+  <main style="flex: 1; padding: 32px 40px; display: flex; flex-direction: column; gap: 18px; min-width: 0">
+    <div style="display: flex; justify-content: space-between; align-items: flex-end">
+      <div>
+        <h1 style="margin: 0; font-family: 'Chakra Petch', sans-serif; font-size: 32px; font-weight: 600">Cluster theme</h1>
+        <div style="font-size: 14px; color: #8FA0B3; margin-top: 4px">Pick a look for the performance screen</div>
+      </div>
+      <div style="font-size: 14px; color: #8FA0B3">Active: <span style="color: #E8EEF5; font-weight: 600">{{activeName}}</span></div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px">
+      <sc-for list="{{themes}}" as="t" hint-placeholder-count="3">
+        <button type="button" onClick="{{t.pick}}" style="text-align: left; background: #0E141C; border: 2px solid {{t.border}}; padding: 14px; color: #E8EEF5; font-family: Inter, sans-serif; cursor: pointer; display: flex; flex-direction: column; gap: 12px">
+          <div style="height: 140px; background: #05070A; display: flex; align-items: center; justify-content: center; gap: 3px; width: 100%; overflow: hidden">
+            <sc-if value="{{t.isApex}}" hint-placeholder-val="{{ false }}">
+              <div style="width: 110px; height: 110px; border-radius: 50%; border: 8px solid #18202B; border-top-color: #4FC3F7; border-left-color: #4FC3F7; border-right-color: #E1251B; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-family: 'Chakra Petch', sans-serif; font-size: 40px; font-weight: 700; transform: rotate(-20deg)"><span style="transform: rotate(20deg)">3</span></div>
+            </sc-if>
+            <sc-if value="{{t.isBars}}" hint-placeholder-val="{{ true }}">
+              <sc-for list="{{t.bars}}" as="b" hint-placeholder-count="20">
+                <div style="width: 9px; height: {{b.h}}px; background: {{b.c}}; transform: skewX(-14deg)"></div>
+              </sc-for>
+            </sc-if>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <span style="font-family: 'Chakra Petch', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: 2px">{{t.name}}</span>
+            <sc-if value="{{t.selected}}" hint-placeholder-val="{{ false }}">
+              <span style="font-size: 12px; font-weight: 600; letter-spacing: 1px; color: #07090C; background: #4FC3F7; padding: 4px 8px">SELECTED</span>
+            </sc-if>
+          </div>
+          <div style="font-size: 14px; color: #8FA0B3; line-height: 1.4">{{t.desc}}</div>
+        </button>
+      </sc-for>
+    </div>
+
+    <div style="display: flex; gap: 14px; align-items: center">
+      <button type="button" onClick="{{apply}}" style="height: 52px; padding: 0 32px; background: #1E5BD8; color: #FFFFFF; border: none; font-family: 'Chakra Petch', sans-serif; font-size: 18px; font-weight: 700; letter-spacing: 2px; cursor: pointer">APPLY THEME</button>
+      <a href="{{previewHref}}" style="height: 52px; padding: 0 24px; border: 1px solid #2A3646; color: #E8EEF5; text-decoration: none; display: flex; align-items: center; font-size: 15px">Preview full screen</a>
+      <sc-if value="{{applied}}" hint-placeholder-val="{{ false }}">
+        <span style="font-size: 14px; color: #5BD68A">Theme applied</span>
+      </sc-if>
+    </div>
+  </main>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":540}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { picked: 'apex', active: 'apex', applied: false };
+  }
+  renderVals() {
+    const linearBars = [];
+    for (let i = 0; i < 20; i++) linearBars.push({ h: 34, c: i < 14 ? '#4FC3F7' : (i < 17 ? '#1E5BD8' : '#E1251B') });
+    const trackBars = [];
+    for (let i = 0; i < 20; i++) trackBars.push({ h: Math.round(12 + 90 * Math.pow((i + 1) / 20, 1.6)), c: i < 12 ? '#EDEFF2' : (i < 16 ? '#4FC3F7' : '#E1251B') });
+    const defs = [
+      { id: 'apex', name: 'APEX', desc: 'Round tach with redline arc, shift lights and centre gear.', isApex: true, isBars: false, bars: [], file: 'Main.dc.html' },
+      { id: 'linear', name: 'LINEAR', desc: 'Full-width bar tach with speed, gear and RPM side by side.', isApex: false, isBars: true, bars: linearBars, file: 'Linear.dc.html' },
+      { id: 'track', name: 'TRACK', desc: 'Rising tach band, gear block turns red at shift point.', isApex: false, isBars: true, bars: trackBars, file: 'Track.dc.html' }
+    ];
+    const picked = this.state.picked;
+    const themes = defs.map((d) => ({
+      ...d,
+      selected: d.id === picked,
+      border: d.id === picked ? '#4FC3F7' : '#1C2633',
+      pick: () => this.setState({ picked: d.id, applied: false })
+    }));
+    const pickedDef = defs.find((d) => d.id === picked);
+    const activeDef = defs.find((d) => d.id === this.state.active);
+    return {
+      themes,
+      activeName: activeDef.name,
+      previewHref: pickedDef.file,
+      applied: this.state.applied,
+      apply: () => this.setState({ active: picked, applied: true })
+    };
+  }
+}
+</script>
+</body>
+</html>
