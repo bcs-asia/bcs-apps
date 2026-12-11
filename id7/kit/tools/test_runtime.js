@@ -385,7 +385,7 @@ function rideTubeStrings() {
 const RT_SOURCES = ['apps/bcs_youtube/main.js', 'apps/bcs_youtube/health.js', 'apps/bcs_youtube/search.js', 'apps/bcs_youtube/remote.js', 'apps/bcs_youtube/yt.js', 'apps/bcs_youtube/news.js', 'apps/bcs_youtube/app.json', 'kit/runtime/sheet.js']
     .map((f) => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8')).join('\n').replace(/\\(['"])/g, '$1');
 const RU = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'runtime', 'locales', 'ru.json'), 'utf8'));
-const BRAND = /^(RideTube|BCS YouTube|YouTube|720p)$/;   // names, no row
+const BRAND = /^(RideTube|BCS TUBE|YouTube|720p)$/;   // names, no row
 
 test('ru plurals: one, few, many (11-14 many), the catalog\'s three forms; English keeps two, zh-CN one', () => {
     const i18n = require('../runtime/i18n');

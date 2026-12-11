@@ -290,10 +290,17 @@ void test_fit()
     f = fit_frame(0, 0, 1280, 720, 1, 1, 1920, 720, false, true);
     assert(f.w == 1280 && f.h == 720);
     f = fit_frame(0, 0, 1280, 536, 1, 1, 1920, 720, false, true);
-    assert(f.w == 1280 && f.h == 536 && f.src_y == 0 && f.src_h == 536);   /* full source */
+    assert((f.w == 1280 || f.w == 1278) && f.h == 536 && f.src_y == 0 && f.src_h == 536);   /* full source (BCS strict fit: 1278, rounding) */
     /* the player's box when the layout is not full: 1576x432 */
     f = fit_frame(0, 0, 854, 480, 1, 1, 1576, 432, false, true);
     assert(f.w == 768 && f.h == 432);
+    /* BCS stretch: the whole picture over the whole rect, nothing cropped, no bars */
+    f = fit_frame(0, 0, 1280, 720, 1, 1, 1920, 720, false, false, true);
+    assert(f.w == 1920 && f.h == 720 && f.pic_w == 1920 && f.pic_h == 720 && f.src_w == 1280 && f.src_h == 720 && f.src_x == 0 && f.src_y == 0);
+    f = fit_frame(0, 0, 854, 480, 1, 1, 1920, 720, false, true, true);   /* no-upscale: the source's rows, the rect's aspect */
+    assert(f.h == 480 && f.w == 1280 && f.pic_w == 1280 && f.pic_h == 480 && f.src_w == 854 && f.src_h == 480);
+    f = fit_frame(0, 0, 1920, 1080, 1, 1, 1920, 720, true, true, true);  /* stretch wins over fill */
+    assert(f.w == 1920 && f.h == 720 && f.src_w == 1920 && f.src_h == 1080);
     printf("  fit / fill / no-upscale geometry ok\n");
 }
 

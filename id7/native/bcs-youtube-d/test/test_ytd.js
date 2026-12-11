@@ -1825,6 +1825,11 @@ async function main() {
         c.send({ cmd: 'fill', on: true });
         await sleep(300);
         assert.strictEqual(ytdecLines().filter((l) => / argv /.test(l)).length, 2);
+        // BCS: Stretch - the whole picture over the whole box (ytdec --stretch, never --fill with it)
+        c.send({ cmd: 'fill', on: false, stretch: true });
+        await waitUntil(() => ytdecLines().filter((l) => / argv /.test(l)).length === 3);
+        const argv3 = ytdecLines().filter((l) => / argv /.test(l))[2];
+        assert.ok(/--rect 1280x720 --stretch /.test(argv3) && !/--fill/.test(argv3), argv3);
         assert.ok(!c.evs.some((x) => x.ev === 'error'));
         c.send({ cmd: 'stop' });
         await c.waitFor((x) => x.ev === 'state' && x.state === 'idle');
@@ -2286,7 +2291,7 @@ async function main() {
         const items = feedItems({ a: [tile('MMMMMMMMMM1', 'TILE_CONTENT_TYPE_VIDEO', 'Perk', 'Chan', '9:00', [mb]), tile('MMMMMMMMMM2', 'TILE_CONTENT_TYPE_VIDEO', 'Free', 'Chan', '9:00')] });
         assert.deepStrictEqual(items.map((x) => !!x.members), [true, false]);
         const { qualityHeight } = require('../ytd.js');
-        assert.deepStrictEqual([qualityHeight('360'), qualityHeight(480), qualityHeight('720'), qualityHeight('1080', null)], [360, 480, 720, 720]);
+        assert.deepStrictEqual([qualityHeight('360'), qualityHeight(480), qualityHeight('720'), qualityHeight('1080', null), qualityHeight('2160', null)], [360, 480, 720, 1080, 720]);   // BCS: 1080p
         assert.strictEqual(qualityHeight('auto', { interface: 'wlan0' }), 720);
         assert.strictEqual(qualityHeight('auto', { interface: 'usb0' }), 480);
         assert.strictEqual(qualityHeight(undefined, null), 720, 'no uplink known: as before');
@@ -2614,8 +2619,8 @@ async function main() {
     });
 
     await t('hello: service version and caps; lang / region kept for the connection; a bad one dropped, never refused', async () => {
-        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary', 'ask'];
-        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.5.9: comments, summary, ask)');
+        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary', 'ask', 'captions'];
+        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.5.9: comments, summary, ask)');
         assert.ok(CAPS.every((x) => FROZEN.indexOf(x) >= 0), 'caps only from the frozen names');
         c.clear();
         c.send({ cmd: 'hello', app: '0.4.0', lang: 'ru', region: 'RU' });
@@ -4331,7 +4336,7 @@ async function main() {
             assert.strictEqual(byKey(await health(hd())).tls.text, 'no TLS to youtube.com: wrong clock: 2030-01-01');
             fs.writeFileSync(hctl, 'ok');
             x.sockUid = 23457;
-            assert.deepStrictEqual(byKey(await health(x)).socket, { ev: 'health', key: 'socket', ok: true, text: 'control socket: the BCS YouTube app only' });
+            assert.deepStrictEqual(byKey(await health(x)).socket, { ev: 'health', key: 'socket', ok: true, text: 'control socket: the BCS TUBE app only' });
             x.sockUid = 0;
             assert.deepStrictEqual(byKey(await health(x)).socket, { ev: 'health', key: 'socket', ok: true, text: 'control socket: root only' });
             x.sockUid = null;
@@ -4547,7 +4552,7 @@ async function main() {
                 cacheDir: path.join(xdir, 'cache'), logDir: xdir, stateDir: path.join(xdir, 'state'), accountFile: path.join(xdir, 'account.json'),
                 sock: path.join(tmp, 'someip.sock'), noSetuid: true, spare: false, ytRequest: fakeYt, healthMs: 1500, log: (m) => logs.push(m) });
             x.start();
-            const SAY = 'This car\'s software (I_21w12.2-1-4) does not offer the audio connection BCS YouTube uses';
+            const SAY = 'This car\'s software (I_21w12.2-1-4) does not offer the audio connection BCS TUBE uses';
             await waitUntil(() => x.audio.unsupported === SAY, 2000);
             await sleep(400);   // ~10 more tries
             assert.deepStrictEqual(logs.filter((l) => /someip not ready/.test(l)), ['someip not ready: ' + SAY + ' (CommandControl not available)']);
@@ -4688,7 +4693,7 @@ async function main() {
             assert.deepStrictEqual(chowns9, [[rsock, process.getuid() || 1, 0]]);
             const page = await req('GET', '/');
             assert.strictEqual(page.status, 200);
-            assert.ok(/BCS YouTube remote/.test(page.text) && !/(src|href)="?https?:/.test(page.text), 'the page, no external assets');
+            assert.ok(/BCS TUBE remote/.test(page.text) && !/(src|href)="?https?:/.test(page.text), 'the page, no external assets');
             assert.ok(/script-src 'sha256-[A-Za-z0-9+/=]+'/.test(page.headers['content-security-policy']) && page.headers['cache-control'] === 'no-store', 'CSP with the script hash, no-store');
             assert.ok(page.text.indexOf(token) < 0, 'the page itself carries no token');
         });

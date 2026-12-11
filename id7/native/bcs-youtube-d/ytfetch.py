@@ -1607,9 +1607,13 @@ def load_ytdlp(pyz, cache_dir):
     return yt_dlp
 
 
+SUBS = {'want': False}   # BCS: the subs job keeps the tracks (not their ~150 translations)
+
+
 def no_captions(yt_dlp):
     """Drop the player responses' captions before yt-dlp lists them: it builds a URL per auto-caption language x
-    format (~22k urlencode calls, ~30 s of the car's CPU on a long video) and we never use subtitles."""
+    format (~22k urlencode calls, ~30 s of the car's CPU on a long video). BCS: the subs job (SUBS['want']) keeps the
+    video's own tracks and drops only the translation languages, the part that cost the time."""
     ie = getattr(getattr(getattr(yt_dlp.extractor, 'youtube', None), '_video', None), 'YoutubeIE', None)
     orig = getattr(ie, '_initial_extract', None)
     if orig is None or getattr(orig, '_no_captions', False):
@@ -1619,7 +1623,11 @@ def no_captions(yt_dlp):
         r = orig(self, *args, **kw)
         for pr in (r[4] if isinstance(r, tuple) and len(r) > 4 and isinstance(r[4], list) else []):
             if isinstance(pr, dict):
-                pr.pop('captions', None)
+                tl = (pr.get('captions') or {}).get('playerCaptionsTracklistRenderer') if SUBS['want'] else None
+                if isinstance(tl, dict):
+                    tl['translationLanguages'] = []
+                else:
+                    pr.pop('captions', None)
         return r
     initial_extract._no_captions = True
     ie._initial_extract = initial_extract
@@ -1708,6 +1716,100 @@ def info_dir(path):
                 os.unlink(os.path.join(d, n))
         except OSError:
             pass
+
+
+SUBS_MAX = 2 << 20      # bytes of one json3 track read at most
+CUES_MAX, CUE_CHARS = 6000, 300
+LANG_RE = re.compile(r'^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$')
+
+
+def pick_subs(info, lang):
+    """BCS: the track to show for lang: the video's own subtitles in that language (or its base language), else
+    YouTube's automatic captions of the video's own language, else English, else any of its own. (code, kind, url)
+    with kind 'manual' or 'auto' and a json3 url; None when there is none."""
+    base = lang.split('-')[0].lower()
+    own, auto = info.get('subtitles') or {}, info.get('automatic_captions') or {}
+
+    def j3(fmts):
+        for f in fmts or []:
+            if isinstance(f, dict) and f.get('ext') == 'json3' and isinstance(f.get('url'), str):
+                return f['url']
+        return None
+
+    def find(tracks, want):
+        keys = sorted(tracks, key=lambda k: (k.lower() != want.lower(), k))
+        for k in keys:
+            if k.lower() == want.lower() or k.split('-')[0].lower() == want.split('-')[0].lower():
+                u = j3(tracks[k])
+                if u:
+                    return k, u
+        return None
+    tries = [(own, 'manual', lang), (auto, 'auto', lang)]
+    tries += [(auto, 'auto', k) for k in auto if k.endswith('-orig')]     # what the video says, captioned by YouTube
+    tries += [(own, 'manual', 'en')] + [(own, 'manual', k) for k in own] + [(auto, 'auto', k) for k in auto]
+    for tracks, kind, want in tries:
+        hit = find(tracks, want)
+        if hit:
+            return hit[0].replace('-orig', ''), kind, hit[1]
+    return None
+
+
+def json3_cues(d):
+    """BCS: [[start ms, end ms, text], ...] of a json3 caption track (its events with text), at most CUES_MAX"""
+    out = []
+    for e in (d.get('events') if isinstance(d, dict) else None) or []:
+        segs = e.get('segs') if isinstance(e, dict) else None
+        if not segs:
+            continue
+        t = ''.join(str(x.get('utf8', '')) for x in segs if isinstance(x, dict)).strip()
+        if not t:
+            continue
+        try:
+            st, du = int(e.get('tStartMs', 0)), int(e.get('dDurationMs', 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if st < 0 or du <= 0:
+            continue
+        out.append([st, st + du, t[:CUE_CHARS]])
+        if len(out) >= CUES_MAX:
+            break
+    return out
+
+
+def subs_cmd(a):
+    """BCS: subs <id> <out.json> --lang xx: the video's subtitles for lang as cues, written to out.json (the folder
+    as extract's). One extraction keeping the tracks (SUBS), one download of the track picked."""
+    if not ID_RE.match(a.id):
+        fail('bad id')
+    lang = a.lang or 'en'
+    if not LANG_RE.match(lang):
+        fail('bad lang')
+    info_dir(a.dir)
+    install_dns(a.lease)
+    SUBS['want'] = True
+    yt_dlp = load_ytdlp(a.pyz, a.cache_dir)
+    try:
+        info = extract(yt_dlp, a, 'https://www.youtube.com/watch?v=' + a.id)
+    except Exception as e:  # noqa: BLE001
+        fail(clock_wrong(e) or bot_check(e) or f'subs: {e}')
+    pick = pick_subs(info, lang)
+    out = {'id': a.id, 'lang': None, 'kind': None, 'cues': []}
+    if pick:
+        code, kind, url = pick
+        try:
+            with yt_dlp.YoutubeDL(ydl_params(a, None)).urlopen(url) as r:
+                raw = r.read(SUBS_MAX + 1)
+            if len(raw) > SUBS_MAX:
+                fail('subs: the track is too large')
+            out = {'id': a.id, 'lang': code, 'kind': kind, 'cues': json3_cues(json.loads(raw.decode('utf-8', 'replace')))}
+        except Exception as e:  # noqa: BLE001
+            fail(clock_wrong(e) or f'subs: {e}')
+    tmp = a.dir + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(out, f, ensure_ascii=False)
+    os.replace(tmp, a.dir)
+    emit(ev='subs', id=a.id, lang=out['lang'], n=len(out['cues']))
+    return 0
 
 
 def extract_cmd(a):
@@ -2480,7 +2582,7 @@ def validate(index_path, h264_path):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('cmd', choices=('fetch', 'extract', 'serve', 'check', 'request', 'update'))
+    ap.add_argument('cmd', choices=('fetch', 'extract', 'serve', 'check', 'request', 'update', 'subs'))
     ap.add_argument('id', nargs='?')
     ap.add_argument('dir', nargs='?')
     ap.add_argument('--cache-dir', required=True)
@@ -2494,6 +2596,7 @@ def main(argv=None):
     ap.add_argument('--json', action='store_true', help='check: the health probes only, as JSON lines')
     ap.add_argument('--no-cert-time', action='store_true', help="TLS: skip only the certificate's validity dates")
     ap.add_argument('--releases')
+    ap.add_argument('--lang', help='subs: the language wanted (BCS)')
     # WP8: only the video's window kept, in --video-dir (RAM) or <dir>/win (flash); else the whole video as before
     ap.add_argument('--stream', type=lambda s: tuple(int(x) for x in s.split(',')), metavar='AHEAD_MS,BEHIND_MS')
     ap.add_argument('--video-dir', help='--stream: the RAM folder for the window (on the capped tmpfs)')
@@ -2511,7 +2614,7 @@ def main(argv=None):
         install_proxy(proxy_env())
         os.environ.pop('RT_PROXY', None)  # yt-dlp starts node with this env: the password stays here
         os.environ.pop('RT_PROXY_ERROR', None)
-    if PROXY and 'error' in PROXY and a.cmd in ('fetch', 'extract', 'serve', 'update'):
+    if PROXY and 'error' in PROXY and a.cmd in ('fetch', 'extract', 'serve', 'update', 'subs'):
         fail(PROXY['error'])  # yt-dlp gets no proxy then, and an IP-literal URL would pass the name guard
     if a.cmd == 'request':
         install_dns(a.lease)
@@ -2532,7 +2635,9 @@ def main(argv=None):
             fail('bad job')
         return main([str(x) for x in job])
     if not a.id or not a.dir:
-        fail('usage: fetch|extract <id> <dir|info.json> --cache-dir <d>')
+        fail('usage: fetch|extract|subs <id> <dir|info.json> --cache-dir <d>')
+    if a.cmd == 'subs':
+        return subs_cmd(a)
     return extract_cmd(a) if a.cmd == 'extract' else fetch(a)
 
 

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * yt.js - BCS YouTube's link to the car daemon bcs-youtube-d (ytd.js) and its playback state.
+ * yt.js - BCS TUBE's link to the car daemon bcs-youtube-d (ytd.js) and its playback state.
  *
  *   Ctl    the control socket /run/bcs-youtube-d/ctl.sock: JSON lines, reconnects every 2 s.
  *          App -> daemon: search{q} thumb{id} play{id,rect:"WxH",fill,noUpscale} pause resume seek{ms} stop quality{quality} fill{on} video{on} status
@@ -295,7 +295,7 @@ class Model {
             if (this.can('proxy')) this.send({ cmd: 'proxy', mode: this.storeProxy ? 'store' : 'off' });
             if (this.can('download')) { this.send({ cmd: 'library' }); this.send({ cmd: 'auto_download', max: this.autoDl }); }
         } else if (m.ev === 'time') {
-            if (typeof m.elapsed === 'number') this.elapsed = m.elapsed;
+            if (typeof m.elapsed === 'number') { this.elapsed = m.elapsed; this.elapsedAt = Date.now(); }   // (BCS: subtitles go on between ticks)
             if (typeof m.total === 'number') this.total = m.total;
             this._resumeTick(Date.now());
             if (this.state === 'playing' && this.elapsed >= MOMENTS_AFTER_MS) this.loadMoments();   // (not a late tick of the last video)
@@ -368,9 +368,13 @@ class Model {
     /** a search with no answer after ms: an error, never a screen waiting for ever */
     checkSearch(now, ms) {
         if (!this.searching || now - this.searchT < ms) return false;
-        this.searching = false; this.searchError = 'No answer from the BCS YouTube service';
+        this.searching = false; this.searchError = 'No answer from the BCS TUBE service';
         this._changed();
         return true;
+    }
+    // BCS: the X beside the results: the last search and what it found go (a reply still on its way is dropped too)
+    clearSearch() {
+        this.q = null; this.searching = false; this.searchError = null; this.results = [];
     }
     search(q) {
         q = String(q || '').trim();
@@ -378,7 +382,7 @@ class Model {
         this.q = q; this.searching = true; this.searchError = null; this.searchT = Date.now();
         this._changed();
         if (this.send({ cmd: 'search', q })) return true;
-        this.searching = false; this.searchError = 'The BCS YouTube service (bcs-youtube-d) is not running';
+        this.searching = false; this.searchError = 'The BCS TUBE service (bcs-youtube-d) is not running';
         return false;
     }
     /** it: the tile tapped ({title, channel}), else the lists' item: shown until the daemon says its own title */
@@ -427,14 +431,14 @@ class Model {
         f.loading = true; f.error = null; f.t = Date.now(); f.rest = false;
         this._changed();
         if (this.send({ cmd: 'feed', which })) return true;
-        f.loading = false; f.error = 'The BCS YouTube service (bcs-youtube-d) is not running';
+        f.loading = false; f.error = 'The BCS TUBE service (bcs-youtube-d) is not running';
         return false;
     }
     /** a feed with no answer after ms: an error, as for searches */
     checkFeeds(now, ms) {
         let any = false;
         FEEDS.map((w) => this.feeds[w]).concat([this.chans, this.chan, this.pls, this.plist, this.related, this.health])
-            .forEach((f) => { if (f && f.loading && now - f.t >= (f === this.health ? HEALTH_MS : f.rest ? ms * 6 : ms)) { f.loading = false; f.error = 'No answer from the BCS YouTube service'; any = true; } });
+            .forEach((f) => { if (f && f.loading && now - f.t >= (f === this.health ? HEALTH_MS : f.rest ? ms * 6 : ms)) { f.loading = false; f.error = 'No answer from the BCS TUBE service'; any = true; } });
         if (any) this._changed();
         return any;
     }
@@ -443,6 +447,8 @@ class Model {
     quality(q) { return this.active() ? this.send({ cmd: 'quality', quality: q }) : false; }
     /** fill (crop to the screen) or fit (the whole picture) for the playing video */
     fill(on) { return this.active() ? this.send({ cmd: 'fill', on: !!on }) : false; }
+    /** BCS: the picture size, 'fit' | 'stretch' | 'fill' (the service from BCS 0.5.13: stretch) */
+    picture(mode) { return this.active() ? this.send({ cmd: 'fill', on: mode === 'fill', stretch: mode === 'stretch' }) : false; }
     /** the "Use the MGU Store's proxy" switch: kept for the next connect, told now when connected */
     setStoreProxy(on) { this.storeProxy = !!on; return this.connected && this.can('proxy') ? this.send({ cmd: 'proxy', mode: this.storeProxy ? 'store' : 'off' }) : false; }
     /** the yt-dlp updates setting: kept for the next connect, told now when connected */
@@ -454,7 +460,7 @@ class Model {
         c.loading = true; c.error = null; c.t = Date.now();
         this._changed();
         if (this.send({ cmd: 'channels' })) return true;
-        c.loading = false; c.error = 'The BCS YouTube service (bcs-youtube-d) is not running';
+        c.loading = false; c.error = 'The BCS TUBE service (bcs-youtube-d) is not running';
         return false;
     }
     /** the channels whose name starts with q (one letter or digit), else holds q (also the @handle); case and accents aside */
@@ -473,7 +479,7 @@ class Model {
         c.loading = true; c.error = null; c.t = Date.now();
         this._changed();
         if (this.send({ cmd: 'channel', id })) return true;
-        c.loading = false; c.error = 'The BCS YouTube service (bcs-youtube-d) is not running';
+        c.loading = false; c.error = 'The BCS TUBE service (bcs-youtube-d) is not running';
         return false;
     }
     /** (re)load the account's playlists; the ones held stay shown meanwhile */
@@ -483,7 +489,7 @@ class Model {
         p.loading = true; p.error = null; p.t = Date.now();
         this._changed();
         if (this.send({ cmd: 'playlists' })) return true;
-        p.loading = false; p.error = 'The BCS YouTube service (bcs-youtube-d) is not running';
+        p.loading = false; p.error = 'The BCS TUBE service (bcs-youtube-d) is not running';
         return false;
     }
     /** show playlist id's videos (title: its name, until it loads) */
@@ -495,7 +501,7 @@ class Model {
         p.loading = true; p.error = null; p.t = Date.now(); p.rest = false;
         this._changed();
         if (this.send({ cmd: 'playlist', id })) return true;
-        p.loading = false; p.error = 'The BCS YouTube service (bcs-youtube-d) is not running';
+        p.loading = false; p.error = 'The BCS TUBE service (bcs-youtube-d) is not running';
         return false;
     }
     /** the log report: the confirm step (askLogs), sent with this app's version, dropped; never two at once */
@@ -530,8 +536,36 @@ class Model {
         this._prune();
         this._changed();
         if (this.send({ cmd: 'related', id })) return true;
-        this.related.loading = false; this.related.error = 'The BCS YouTube service (bcs-youtube-d) is not running';
+        this.related.loading = false; this.related.error = 'The BCS TUBE service (bcs-youtube-d) is not running';
         return false;
+    }
+    /** BCS: the subtitles of id in lang (cap captions), asked once per video and language; meanwhile loading */
+    loadCaptions(id, lang) {
+        if (!this.can('captions') || !isVid(id)) return false;
+        const c = this.subs;
+        if (c && c.id === id && c.want === lang && (c.loading || c.cues)) return false;
+        this.subs = { id, want: lang, lang: null, kind: null, loading: true, cues: null, error: null, t: Date.now() };
+        this._changed();
+        if (this.send({ cmd: 'captions', id, lang })) return true;
+        this.subs.loading = false; this.subs.error = 'The BCS TUBE service (bcs-youtube-d) is not running';
+        return false;
+    }
+    ev_captions(m) {
+        const c = this.subs;
+        if (!c || m.id !== c.id) return;                                          // another video's late answer
+        c.loading = false;
+        if (m.error) c.error = String(m.error);
+        else { c.error = null; c.lang = typeof m.lang === 'string' ? m.lang : null; c.kind = m.kind || null; c.cues = Array.isArray(m.cues) ? m.cues : []; }
+        this._changed();
+    }
+    /** BCS: the subtitle line at ms of the video playing (the latest cue started and not ended), or null */
+    cueAt(ms) {
+        const c = this.subs, q = c && c.id === this.id ? c.cues : null;
+        if (!q || !q.length) return null;
+        let lo = 0, hi = q.length - 1, at = -1;
+        while (lo <= hi) { const m = (lo + hi) >> 1; if (q[m][0] <= ms) { at = m; lo = m + 1; } else hi = m - 1; }
+        for (let i = at; i >= 0 && i > at - 4; i--) if (ms < q[i][1]) return q[i][2];
+        return null;
     }
     ev_related(m) {
         const r = this.related;
@@ -689,7 +723,7 @@ class Model {
         this.health = { items: [], loading: true, error: null, t: Date.now() };
         this._changed();
         if (this.send({ cmd: 'health' })) return true;
-        this.health.loading = false; this.health.error = 'The BCS YouTube service (bcs-youtube-d) is not running';
+        this.health.loading = false; this.health.error = 'The BCS TUBE service (bcs-youtube-d) is not running';
         return false;
     }
     ev_health(m) {
@@ -763,7 +797,7 @@ function clock(ms) {
     return h ? h + ':' + p(m) + ':' + p(ss) : m + ':' + p(ss);
 }
 
-// "Use the MGU Store's proxy": until the user flips it the switch shows whether the Store has a proxy, and BCS YouTube
+// "Use the MGU Store's proxy": until the user flips it the switch shows whether the Store has a proxy, and BCS TUBE
 // uses it when there is one (mode store); once flipped, the choice holds (store_proxy_chosen). Returns the onChange part.
 function followStoreProxy(settings, model) {
     let sync = false;

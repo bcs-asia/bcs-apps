@@ -116,6 +116,7 @@ struct Decoder::State {
     uint32_t out_w = 0, out_h = 0;   /* requested; 0 = the stream's size */
     bool fill = false;               /* crop to fill out_w x out_h instead of fitting inside */
     bool no_upscale = false;         /* the picture alone, at most the source size (fit.h) */
+    bool stretch = false;            /* BCS: the whole picture scaled over the whole frame (fit.h) */
     int64_t pts_ms = -1;             /* timestamp of the access units of this feed() */
 
     NalReader nal;
@@ -302,7 +303,7 @@ bool Decoder::State::start(const AccessUnit &au)
 
     const mfxFrameInfo &in = dec.mfx.FrameInfo;
     const Fit g = fit_frame(in.CropX, in.CropY, in.CropW, in.CropH, in.AspectRatioW, in.AspectRatioH, out_w, out_h,
-                            fill, no_upscale);
+                            fill, no_upscale, stretch);
     w = g.w;
     h = g.h;
 
@@ -519,7 +520,7 @@ Decoder::Decoder() {}
 
 Decoder::~Decoder() { shutdown(); }
 
-bool Decoder::init(const char *dev, uint32_t out_w, uint32_t out_h, bool fill, bool no_upscale, std::string *err)
+bool Decoder::init(const char *dev, uint32_t out_w, uint32_t out_h, bool fill, bool no_upscale, bool stretch, std::string *err)
 {
     shutdown();
     if ((out_w == 0) != (out_h == 0)) {
@@ -535,6 +536,7 @@ bool Decoder::init(const char *dev, uint32_t out_w, uint32_t out_h, bool fill, b
     s->out_h = out_h;
     s->fill = fill;
     s->no_upscale = no_upscale;
+    s->stretch = stretch;
 
     s->fd = open(dev, O_RDWR | O_CLOEXEC);
     if (s->fd < 0) {

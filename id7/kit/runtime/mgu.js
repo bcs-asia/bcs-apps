@@ -608,6 +608,8 @@ async function runInner(impl) {
          * the list with the bar in the colour of the selection (no frame round the page).
          */
         onScroll(fn) { display.onScroll = fn; },
+        /** onScrollEnd(fn): fn() when a finger that dragged the page lifts (BCS: pull to refresh). */
+        onScrollEnd(fn) { display.onScrollEnd = fn; },
         /** scroll(dy): move what the page shows by dy px (+ = further down: a sheet's list, else a cv.scroll page), as a finger would; false when nothing moved (the controller's touchpad: touchpad.js). */
         scroll(dy) { return display.scrollPage(dy); },
         /** pointer.move(dx, dy) / pointer.tap(): the touchpad's pointer (display.js pointerMove); tap() is false when it is on nothing. */
