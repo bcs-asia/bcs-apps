@@ -622,31 +622,19 @@ async function appFrames() {
         await hu.loopFn();
         assert.ok(disp.pageTargets.find((t) => t.key === 'ov:rw').w < 300, 'the controller shows it');
         console.log('ok   full-screen player: overlay controls, hides on a tap, a tap or the controller shows it');
-        // driving: podcast mode - no picture, the big controls always there (no overlay to wake)
+        // BCS: Video while driving is on by default and taken as it is (no question page); off, driving is podcast mode
         speedH({ speedVehicleCentreOfGravity: 50 * 64 });
         const seeks = d.cmds('seek').length;
         await sleep(300); await hu.loopFn();                 // (an unchanged model redraws within 250 ms)
-        assert.ok(!frame().vrect, 'no video while driving');
-        // Video while driving on (a car coded for video in motion): switched on while moving, it waits for a stop;
-        // switched on while parked, the picture stays while moving
-        // switched on, it shows the disclaimer first: Cancel turns it off again, only I agree makes it count
+        assert.ok(frame().vrect, 'default: video while driving');
+        assert.ok(!disp.pageTargets.some((t) => t.key === 'risk:ok'), 'no disclaimer page: ' + keys());
+        hu.ctx.settings.set('video_driving', false);
+        await sleep(300); await hu.loopFn();
+        assert.ok(!frame().vrect, 'off: no video while driving');
+        // switched on again while moving: no question, the picture back once parked
         hu.ctx.settings.set('video_driving', true);
         await sleep(300); await hu.loopFn();
-        assert.ok(disp.pageTargets.some((t) => t.key === 'risk:ok') && disp.pageTargets.some((t) => t.key === 'risk:cancel'), 'disclaimer: ' + keys());
-        disp.pageTargets.find((t) => t.key === 'risk:cancel').run();
-        await sleep(300); await hu.loopFn();
-        assert.strictEqual(hu.ctx.settings.get('video_driving'), false, 'Cancel turns Video while driving off');
-        hu.ctx.settings.set('video_driving', true);
-        await sleep(300); await hu.loopFn();
-        speedH({ speedVehicleCentreOfGravity: 0 });          // parked, not agreed yet: still nothing while moving after
-        await sleep(300); await hu.loopFn();
-        speedH({ speedVehicleCentreOfGravity: 50 * 64 });
-        await sleep(300); await hu.loopFn();
-        assert.ok(!frame().vrect, 'not agreed: no video while driving');
-        disp.pageTargets.find((t) => t.key === 'risk:ok').run();
-        await sleep(300); await hu.loopFn();
-        assert.strictEqual(hu.ctx.settings.get('video_driving'), true, 'I agree keeps it on');
-        assert.ok(!frame().vrect, 'Video while driving agreed while moving: no picture until parked');
+        assert.ok(!disp.pageTargets.some((t) => t.key === 'risk:ok'), 'still no disclaimer page');
         speedH({ speedVehicleCentreOfGravity: 0 });
         await sleep(300); await hu.loopFn();
         speedH({ speedVehicleCentreOfGravity: 50 * 64 });
@@ -657,6 +645,41 @@ async function appFrames() {
         await sleep(300); await hu.loopFn();
         assert.ok(!frame().vrect, 'setting off: no video while driving again');
         console.log('ok   Video while driving setting keeps the picture while moving');
+        {   // BCS: the Settings page (the rail's Settings): picks kept in the settings, applied at once
+            speedH({ speedVehicleCentreOfGravity: 0 }); await sleep(300); await hu.loopFn();   // (parked: the full overlay)
+            disp.pageTargets.find((t) => t.key === 'ov:back').run();
+            await sleep(100); await hu.loopFn();
+            disp.pageTargets.find((t) => t.key === 'rail:more').run();
+            await sleep(100); await hu.loopFn();
+            const k = keys();
+            ['set:picture:fit', 'set:picture:stretch', 'set:picture:fill', 'set:quality:1080', 'set:repeat:next', 'set:repeat:repeat', 'set:btn:language',
+                'set:skip_ads', 'set:video_driving', 'set:shorts', 'set:battery:65', 'set:btn:account'].forEach((x) => assert.ok(k.indexOf(x) >= 0, 'Settings: ' + x + ' in ' + k));
+            assert.strictEqual(hu.ctx.settings.get('picture'), 'stretch', '(the test set Stretch before)');
+            disp.pageTargets.find((t) => t.key === 'set:picture:fit').run();
+            await lastIs(d, { cmd: 'fill', on: false, stretch: false }, 'Settings: Fit applied to the video playing');
+            assert.strictEqual(hu.ctx.settings.get('picture'), 'fit', 'Fit kept');
+            await hu.loopFn();
+            disp.pageTargets.find((t) => t.key === 'set:skip_ads').run();
+            assert.strictEqual(hu.ctx.settings.get('skip_ads'), false, 'Skip ads off');
+            await hu.loopFn();
+            disp.pageTargets.find((t) => t.key === 'set:skip_ads').run();
+            assert.strictEqual(hu.ctx.settings.get('skip_ads'), true, 'Skip ads on again');
+            await hu.loopFn();
+            disp.pageTargets.find((t) => t.key === 'set:btn:language').run();
+            await hu.loopFn();
+            assert.ok(keys().indexOf('set:language:fr') >= 0, 'the language list opens: ' + keys());
+            assert.strictEqual(keys().filter((x) => !/^rail:/.test(x))[0].indexOf('set:language:'), 0, 'its entries take taps before the page under it');
+            disp.pageTargets.find((t) => t.key === 'set:language:fr').run();
+            await hu.loopFn();
+            assert.strictEqual(hu.ctx.settings.get('language'), 'fr', 'Français picked');
+            assert.ok(keys().indexOf('set:language:fr') < 0, 'the list closed');
+            hu.ctx.settings.set('language', 'auto');
+            await sleep(100); await hu.loopFn();
+            disp.pageTargets.find((t) => t.key === 'rail:player').run();
+            speedH({ speedVehicleCentreOfGravity: 50 * 64 });   // (driving again, Video while driving off: podcast mode below)
+            await sleep(300); await hu.loopFn();
+            console.log('ok   BCS Settings page: Picture size, Skip ads, Language picked and kept');
+        }
         ['ov:rw', 'ov:play', 'ov:ff', 'ov:close'].forEach((k) => assert.ok(disp.pageTargets.some((t) => t.key === k && t.w > 120 && t.w < 300), 'podcast control ' + k + ': ' + keys()));
         assert.ok(disp.pageTargets.some((t) => t.key === 'ov:repeat'), 'podcast: Repeat in the header: ' + keys());
         disp.pageTargets.find((t) => t.key === 'ov:ff').run();

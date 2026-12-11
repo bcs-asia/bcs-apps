@@ -22,3 +22,14 @@ BCS YouTube 1.0.3 (iDrive 7), service bcs-youtube-d 0.5.13, 2026-12-11:
 - What's new notes for 1.0; translations for every new line; 13 Chinese characters added to the Chinese menu font.
 - Known: test_ridetube.js's full-screen part (it runs once the app is built) still expects RideTube's original rail
   (Watch later / Playlists / History on the rail), which the 1.0.2 reskin replaced with Library.
+
+BCS YouTube 1.0.4 (iDrive 7), 2026-12-11:
+- Picture size defaults to Fit; Stretch and Fill are options. Every choice is kept in the app's settings.json and used
+  at the next start (picture "reset": 1 moves cars that had 1.0.3's Stretch default to Fit once).
+- Settings: the rail's Settings opens a page of its own - Playback (Picture size, Video quality, When a video ends,
+  Language), Driving (Skip ads, Video while driving, Show Shorts, 12 V battery protection), Account (Sign in / out,
+  Phone remote, Health check, Send logs). The settings list is down to those 8; members-only videos, the six
+  SponsorBlock choices, automatic downloads, yt-dlp updates and the Store proxy keep their defaults, unlisted.
+- Skip ads: one switch, on by default: sponsors, self-promotion, reminders and intros skipped; end cards keep their
+  Skip button.
+- Video while driving: on by default ("reset": 1 for cars that saved it off), no question page.

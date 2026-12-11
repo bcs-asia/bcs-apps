@@ -149,8 +149,8 @@ mgu.run({
         model.ytdlpAuto = settings.get('ytdlp_auto') !== false;
         const proxySwitch = followStoreProxy(settings, model);   // the MGU Store's proxy for BCS YouTube too (the address is the Store's)
         model.autoDl = Number(settings.get('auto_download')) || 0;   // (0.6.0) new Subscriptions videos kept on the car, on Wi-Fi
-        settings.onChange((key, value) => { if (key === 'picture') model.picture(PICTURES.indexOf(value) >= 0 ? value : 'stretch'); if (key === 'ytdlp_auto') model.setYtdlpAuto(value !== false); proxySwitch(key, value); if (key === 'auto_download') model.setAutoDl(value); });
-        let mode = 'home', browse = 'home', dirty = true;   // browse: the list the player goes back to
+        settings.onChange((key, value) => { if (key === 'picture') model.picture(PICTURES.indexOf(value) >= 0 ? value : 'fit'); if (key === 'ytdlp_auto') model.setYtdlpAuto(value !== false); proxySwitch(key, value); if (key === 'auto_download') model.setAutoDl(value); });
+        let mode = 'home', browse = 'home', dirty = true, langOpen = false;   // langOpen: BCS Settings' language list   // browse: the list the player goes back to
         // the page's loop (ctx.loop, end of run): input that comes through signals, not the kit, kicks it
         let viewLoop = null;
         const kick = () => { if (viewLoop) viewLoop.kick(); };
@@ -170,9 +170,10 @@ mgu.run({
         let clockSeen = false, clockFrom = 'home';   // the wrong-clock warning: shown once this app session, left from there
         function show(m) {
             if (mode === 'clock' && m !== 'clock') clockSeen = true;
-            if (mode === 'risk' && m !== 'risk' && riskAsk) { riskAsk = false; settings.set('video_driving', false); }   // left without I agree
+            if (mode === 'risk' && m !== 'risk' && riskAsk) { riskAsk = false; }   // (BCS: never asked any more; the setting stays as chosen)
             if (m === 'risk') riskAsk = true;
             if (m !== mode) { dirty = true; if (laid.mode === mode && laid.where[focusKey]) backKey[mode] = focusKey; }   // (a tile of this page)
+            if (m !== mode) langOpen = false;   // (BCS: the Settings page's language list)
             mode = m;
             if (m !== 'player' && m !== 'logs' && m !== 'clock' && m !== 'risk' && m !== 'news' && m !== 'signin') browse = m; else if (m === 'player') wake();
             openFeed(); sync(); labels();
@@ -278,13 +279,15 @@ mgu.run({
         ui.onClick('BTN_LOGS', () => { openLogs(); ui.open('VIEW'); });
         // Sign in: the Home tab shows how (after a failed try, asks again). Sign out: pressed twice within 5 s
         let signOutArmed = null;
-        ui.onClick('BTN_ACCOUNT', () => {
+        // (BCS: also the Settings page's Account button)
+        function accountPress() {
             if (model.auth.state !== 'signed_in') { show(offlineSecs().length ? 'signin' : 'home'); model.authStart(true); ui.open('VIEW'); return; }
-            if (!signOutArmed) { signOutArmed = setTimeout(() => { signOutArmed = null; labels(); }, 5000); labels(); return; }
+            if (!signOutArmed) { signOutArmed = setTimeout(() => { signOutArmed = null; labels(); dirty = true; kick(); }, 5000); labels(); dirty = true; return; }
             clearTimeout(signOutArmed); signOutArmed = null;
             model.signOut();
-            labels();
-        });
+            labels(); dirty = true;
+        }
+        ui.onClick('BTN_ACCOUNT', accountPress);
         showSlots();
 
         function info() {
@@ -324,7 +327,7 @@ mgu.run({
         const QUALITIES = ['auto', '1080', '720', '480', '360'];   // app.json's Video quality values, in the list's order (BCS: 1080)
         // BCS: the picture size - Fit (the whole picture, bars), Stretch (the whole picture over the whole screen), Fill (crops)
         const PICTURES = ['fit', 'stretch', 'fill'];
-        const picMode = () => { const p = settings.get('picture'); return PICTURES.indexOf(p) >= 0 ? p : 'stretch'; };
+        const picMode = () => { const p = settings.get('picture'); return PICTURES.indexOf(p) >= 0 ? p : 'fit'; };   // (BCS: Fit by default, the choice kept)
         const PIC_LABEL = { fit: 'Fit', stretch: 'Stretch', fill: 'Fill' };
         let picker = null;                                 // BCS: the list open over Quality ('q') or Picture size ('z')
         // queue: the list's videos after the one playing (next first); prevs: those before it (the nearest last)
@@ -558,7 +561,9 @@ mgu.run({
         const again = () => { if (model.id) play(model.id, model.item(model.id)); };
         /* ---------- SponsorBlock: per category Skip, a Skip button (ask) or Off (Settings) ---------- */
         const SB = [['sponsor', 'sponsor'], ['selfpromo', 'self-promotion'], ['interaction', 'subscribe reminder'], ['intro', 'intro'], ['outro', 'end cards'], ['music_offtopic', 'non-music part']];
-        const sbMode = (cat) => settings.get('sb_' + cat) || 'off';
+        // BCS: one Skip ads switch (on by default) in place of a setting per category
+        const SB_ON = ['sponsor', 'selfpromo', 'interaction', 'intro'];
+        const sbMode = (cat) => (settings.get('skip_ads') === false ? 'off' : SB_ON.indexOf(cat) >= 0 ? 'skip' : cat === 'outro' ? 'ask' : 'off');   // (end cards: a Skip button)
         const sbSkip = () => SB.map((c) => c[0]).filter((c) => sbMode(c) === 'skip');
         const sbName = (cat) => (SB.find((c) => c[0] === cat) || [0, 'segment'])[1];
         const sbSegs = (ex) => ex.segments.filter((g) => sbMode(g[2]) !== 'off');
@@ -976,7 +981,7 @@ mgu.run({
         const PAGES = {};
         // while something plays: back to the player (the bar's Now playing, where the kit runs the screen)
         const PLAYING = ['player', 'Playing', (cv, x, y, c) => { [10, 20, 14].forEach((h, k) => cv.roundRect(x - 15 + k * 11, y + 8 - h, 8, h + 8, 2, c)); }];
-        const railSel = () => (mode === 'results' ? 'search' : mode === 'channel' ? 'subs' : ['list','pl','wl','hist','library','collection'].indexOf(mode) >= 0 ? 'collection' : mode === 'signin' ? 'home' : mode);   // the entry lit
+        const railSel = () => (mode === 'settings' ? 'more' : mode === 'results' ? 'search' : mode === 'channel' ? 'subs' : ['list','pl','wl','hist','library','collection'].indexOf(mode) >= 0 ? 'collection' : mode === 'signin' ? 'home' : mode);   // the entry lit
         function drawRail(cv) {
             const sel = railSel(), bottom = H + (cv.own ? cv.extra : 0);
             const rail = [RAIL[1], RAIL[0], RAIL[2], ['collection', 'Library', RAIL[4][2]]];
@@ -990,7 +995,7 @@ mgu.run({
                 glyph(cv, cx, cy - 8, c, bg);
                 cv.text(fit(cv, translate(name === 'Subscriptions' ? 'Subs' : name === 'Watch later' && dict.Later ? 'Later' : name === 'Library' && dict.Lib ? 'Lib' : name), 18, 90, { literal: true, font: on ? 'bold' : 'label' }), cx, cy + 34, 18, c, { literal: true, align: 'center', font: on ? 'bold' : 'label' });
                 const th = Math.min(84, Math.floor(pitch));     // (more entries: the targets as tall as the pitch, never overlapping)
-                if (cv.own) cv.target(16 + RX, cy + 4 - th / 2, 92, th, () => m === 'more' ? ui.open('MAIN') : m === 'home' ? homeTop() : show(m === 'search' ? 'results' : m), 'rail:' + m, 16);
+                if (cv.own) cv.target(16 + RX, cy + 4 - th / 2, 92, th, () => m === 'more' ? show('settings') : m === 'home' ? homeTop() : show(m === 'search' ? 'results' : m), 'rail:' + m, 16);
             });
         }
 
@@ -1477,6 +1482,129 @@ mgu.run({
             return undefined;
         }
         // the Video while driving disclaimer: I agree turns the setting on for real, Cancel (or any other page) turns it off
+        /*
+         * BCS: the Settings page (the rail's Settings): three groups - Playback (picture size, quality, what follows
+         * a video, language), Driving (skip ads, video while driving, Shorts, the 12 V battery) and Account (sign in /
+         * out, phone remote, health check, send logs). A press picks; everything is kept in the settings (the next start
+         * too). The controller goes through the buttons in reading order. Keys: set:<setting>:<value>, set:btn:<name>.
+         */
+        function drawSettings(cv) {
+            const bottom = H + (cv.own ? cv.extra : 0), colGap = 48, colW = Math.floor((W - X0 - 40 - colGap) / 2);
+            const LX = X0, RX2 = X0 + colW + colGap, PH = 46, GAPX = 12;
+            const f = (k) => focusKey === k;
+            const pills = [];   // drawn after the language list's targets are recorded (its targets first: they win)
+            const later = [];
+            // a row of choices: the one chosen filled, the controller's white
+            function choices(key, x, y, opts, cur, pick) {
+                let px = x;
+                opts.forEach(([v, label]) => {
+                    const k = 'set:' + key + ':' + v, w = Math.round(cv.textWidth(label, 24, LITB) + 44), on = v === cur;
+                    pills.push(() => {
+                        cv.roundRect(px, y, w, PH, PH / 2, f(k) ? '#ffffff' : on ? C.red : '#2a2a2a');
+                        cv.text(label, px + w / 2, y + 31, 24, f(k) ? '#0f0f0f' : '#ffffff', { literal: true, font: on ? 'bold' : undefined, align: 'center' });
+                    });
+                    const x0 = px;
+                    later.push(() => cv.target(x0 - 4, y - 4, w + 8, PH + 8, () => { if (v !== cur) pick(v); dirty = true; }, k, PH / 2));
+                    px += w + GAPX;
+                });
+            }
+            // an on / off switch at the right end of its row
+            function sw(key, x, y, on, set) {
+                const k = 'set:' + key, w = 84, h = 44, fx = x - w;
+                pills.push(() => {
+                    if (f(k)) cv.roundRect(fx - 6, y - 6, w + 12, h + 12, (h + 12) / 2, '#ffffff');
+                    cv.roundRect(fx, y, w, h, h / 2, on ? C.red : '#3a3a3a');
+                    cv.circle(on ? fx + w - h / 2 : fx + h / 2, y + h / 2, h / 2 - 6, '#ffffff');
+                });
+                later.push(() => cv.target(fx - 10, y - 10, w + 20, h + 20, () => { set(!on); dirty = true; }, k, h / 2));
+            }
+            const label = (x, y, text) => cv.text(text, x, y, 24, C.dim, LIT);
+            const head = (x, y, text) => cv.text(text, x, y, 30, '#ffffff', LITB);
+            let y = TOP + 44;
+            head(LX, y, translate('Playback'));
+            head(RX2, y, translate('Driving'));
+            // left: Playback
+            const ROW = 86;
+            let ly = y + 30;
+            label(LX, ly, translate('Picture size'));
+            choices('picture', LX, ly + 12, PICTURES.map((v) => [v, translate(PIC_LABEL[v])]), picMode(),
+                (v) => { settings.set('picture', v); });
+            ly += ROW;
+            label(LX, ly, translate('Video quality'));
+            choices('quality', LX, ly + 12, QUALITIES.map((v) => [v, v === 'auto' ? translate('Auto') : v + 'p']), String(settings.get('quality') || 'auto'),
+                (v) => { settings.set('quality', v); model.quality(v); });
+            ly += ROW;
+            label(LX, ly, translate('When a video ends'));
+            choices('repeat', LX, ly + 12, [['next', translate('Play next')], ['repeat', translate('Repeat')]], repeatOn() ? 'repeat' : 'next',
+                (v) => { if ((v === 'repeat') !== repeatOn()) toggleRepeat(); });
+            ly += ROW;
+            label(LX, ly, translate('Language'));
+            const langs = (settings.item('language') || { options: [['auto', 'Auto']] }).options;
+            const lv = settings.get('language') || 'auto', lname = (langs.find((o) => o[0] === lv) || langs[0])[1];
+            const lk = 'set:btn:language', lw = Math.round(cv.textWidth(lname, 24, LITB) + 84), lyy = ly + 12;
+            pills.push(() => {
+                cv.roundRect(LX, lyy, lw, PH, PH / 2, f(lk) ? '#ffffff' : '#2a2a2a');
+                const c = f(lk) ? '#0f0f0f' : '#ffffff';
+                cv.text(lv === 'auto' ? translate('Auto') : lname, LX + 24, lyy + 31, 24, c, LITB);
+                const ax = LX + lw - 30, ay = lyy + PH / 2;
+                cv.polyline(langOpen ? [[ax - 8, ay + 4], [ax, ay - 4], [ax + 8, ay + 4]] : [[ax - 8, ay - 4], [ax, ay + 4], [ax + 8, ay - 4]], 3, c);
+            });
+            later.push(() => cv.target(LX - 4, lyy - 4, lw + 8, PH + 8, () => { langOpen = !langOpen; dirty = true; }, lk, PH / 2));
+            // right: Driving
+            let ry = y + 30;
+            const swRow = (key, title, sub, on, set) => {
+                cv.text(title, RX2, ry + 22, 26, '#ffffff', LIT);
+                if (sub) cv.text(fit(cv, sub, 20, colW - 120, LIT), RX2, ry + 50, 20, C.dim, LIT);
+                sw(key, RX2 + colW, ry + 4, on, set);
+                ry += ROW;
+            };
+            swRow('skip_ads', translate('Skip ads'), translate('Sponsors, self-promotion, reminders and intros'), settings.get('skip_ads') !== false,
+                (v) => settings.set('skip_ads', v));
+            swRow('video_driving', translate('Video while driving'), translate('For passengers; the car must be coded for video in motion'), settings.get('video_driving') === true,
+                (v) => settings.set('video_driving', v));
+            swRow('shorts', translate('Show Shorts'), null, settings.get('shorts') === true, (v) => settings.set('shorts', v));
+            label(RX2, ry, translate('12 V battery protection'));
+            const bv = String(settings.get('battery') === undefined ? '65' : settings.get('battery'));
+            choices('battery', RX2, ry + 12, [['60', '60 %'], ['65', '65 %'], ['70', '70 %'], ['0', translate('Never')]], bv, (v) => settings.set('battery', v));
+            // bottom: Account
+            const by = Math.min(bottom - PH - 18, ly + ROW + 18);
+            const acct = model.auth.state !== 'signed_in' ? translate('Sign in') : signOutArmed ? translate('Press again to sign out') : translate('Sign out');
+            const btns = [['account', acct, accountPress, true]];
+            if (model.can('remote') && remote) btns.push(['remote', translate('Phone remote'), () => { remote.refresh(); show('remote'); }]);
+            if (model.can('health')) btns.push(['health', translate('Health check'), () => { model.runHealth(); show('health'); }]);
+            if (!LOGS_OFF) btns.push(['logs', translate('Send logs'), openLogs]);
+            let bx = LX;
+            btns.forEach(([n, text, fn, main]) => {
+                const k = 'set:btn:' + n, w = Math.round(cv.textWidth(text, 24, LITB) + 56), x0 = bx;
+                pills.push(() => {
+                    cv.roundRect(x0, by, w, PH, PH / 2, f(k) ? '#ffffff' : main ? '#3a3a3a' : '#2a2a2a');
+                    cv.text(text, x0 + w / 2, by + 31, 24, f(k) ? '#0f0f0f' : '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                });
+                later.push(() => cv.target(x0 - 4, by - 4, w + 8, PH + 8, () => { fn(); dirty = true; }, k, PH / 2));
+                bx += w + 16;
+            });
+            // the language list over the rest: its targets recorded first (the first target under a tap wins)
+            let langDraw = null;
+            if (langOpen) {
+                const cols = 3, cw = 200, rh = 52, rows = Math.ceil(langs.length / cols), pw = cols * cw + 16, ph = rows * rh + 16;
+                const px = LX + lw + 16, py = Math.max(TOP + 8, Math.min(lyy + PH - ph, bottom - ph - 8));
+                langs.forEach(([v, name], i) => {
+                    const k = 'set:language:' + v, x = px + 8 + (i % cols) * cw, yy = py + 8 + Math.floor(i / cols) * rh;
+                    cv.target(x, yy, cw - 8, rh - 6, () => { settings.set('language', v); langOpen = false; dirty = true; }, k, 10);
+                });
+                langDraw = () => {
+                    cv.roundRect(px, py, pw, ph, 18, '#1c1c1cf5');
+                    langs.forEach(([v, name], i) => {
+                        const k = 'set:language:' + v, x = px + 8 + (i % cols) * cw, yy = py + 8 + Math.floor(i / cols) * rh, on = v === lv;
+                        if (f(k) || on) cv.roundRect(x, yy, cw - 8, rh - 6, 12, f(k) ? '#ffffff' : '#3f3f3f');
+                        cv.text(v === 'auto' ? translate('Auto') : name, x + (cw - 8) / 2, yy + 32, 22, f(k) ? '#0f0f0f' : '#ffffff', { literal: true, align: 'center', font: on ? 'bold' : undefined });
+                    });
+                };
+            }
+            later.forEach((fn) => fn());
+            pills.forEach((fn) => fn());
+            if (langDraw) langDraw();
+        }
         function drawRisk(cv) {
             const lines = paragraph(cv, whole(RISK_MSG), 28, 1240);
             cv.text(whole('Video while driving'), MID, 104, 34, C.amber, { literal: true, font: 'bold', align: 'center' });
@@ -2183,7 +2311,7 @@ mgu.run({
                 else {
                     if (browsing()) drawRail(cv);
                     if (mode === 'player') drawPlayer(cv); else if (mode === 'channel') drawChannel(cv); else if (mode === 'results') drawResults(cv);
-                    else if (mode === 'pl') drawPlaylists(cv); else if (mode === 'list') drawPlaylist(cv); else if (mode === 'logs') drawLogs(cv); else if (mode === 'clock') drawClock(cv); else if (mode === 'risk') drawRisk(cv); else if (mode === 'news') drawNews(cv); else if (PAGES[mode]) PAGES[mode](cv); else drawFeed(cv, isFeed(mode) ? mode : 'home');
+                    else if (mode === 'pl') drawPlaylists(cv); else if (mode === 'list') drawPlaylist(cv); else if (mode === 'logs') drawLogs(cv); else if (mode === 'clock') drawClock(cv); else if (mode === 'risk') drawRisk(cv); else if (mode === 'settings') drawSettings(cv); else if (mode === 'news') drawNews(cv); else if (PAGES[mode]) PAGES[mode](cv); else drawFeed(cv, isFeed(mode) ? mode : 'home');
                     if (browsing() && note && now < note.until) {
                         const nt = note.text, nw = cv.textWidth(nt, 26, LIT) + 60, ny = H + (cv.own ? cv.extra : 0) - 96;
                         cv.roundRect(MID - nw / 2, ny, nw, 64, 32, '#4a3a10');
@@ -2221,8 +2349,7 @@ mgu.run({
         if (settings.onChange) settings.onChange((key) => {
             if (key === 'language') relang();
             if (key !== 'video_driving') return;
-            if (settings.get('video_driving') !== true) { riskAgreed = false; if (mode === 'risk' && riskAsk) { riskAsk = false; goBack(riskFrom); } }
-            else if (!riskAgreed && mode !== 'risk') { riskFrom = mode; show('risk'); }
+            riskAgreed = settings.get('video_driving') === true;   // BCS: on by default, taken as it is - no question page
         });
         if (ctx.hmiLanguage) ctx.hmiLanguage(() => relang());   // the country follows the car in every mode
         log.info('ridetube app started');
