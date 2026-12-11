@@ -61,3 +61,9 @@ BCS TUBE 1.0.6 (iDrive 7), 2026-12-11:
 - Stretch only where the service has it (bcs-youtube-d 0.5.14+, told by its captions cap): with an older service the
   Zoom button goes Fit -> Fill and Settings shows "Update the BCS TUBE service" next to Picture size. A Stretch chosen
   earlier plays as Fit until the service is updated.
+- Tools removable after their source is gone: our tool packages (bcs-youtube-d, Full-width touch; ID8: bcs-youtube-d,
+  jap-node22 kit from this repo) now carry "uninstallable": true in their own component.json too (release.py
+  mark_uninstallable). mgu-store's packer leaves it to the catalog, and the updater reads the installed copy once no
+  source lists the tool (a USB stick out, a source removed) - so BCS Store showed no Remove. Takes effect from the next
+  install of each tool; a 0.5.12 already on a car shows Remove again once its source lists it (stick back in, or the
+  id7 catalog.json source).

@@ -64,6 +64,27 @@ def strip_sdk(src, dst, mtime):
         assert not any('oap-sdk' in n for n in t.getnames()), 'oap-sdk left in the package'
 
 
+def mark_uninstallable(path, mtime):
+    """BCS: the tool package's own component.json says uninstallable too. mgu-store's packer leaves it to the catalog,
+    but once no source lists the tool (a USB stick taken out, a source removed) the updater reads the installed
+    component.json, and without the flag the Store offers no Remove."""
+    with tarfile.open(path, 'r:gz') as t:
+        members = [(m, t.extractfile(m).read() if m.isfile() else None) for m in t.getmembers()]
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w', format=tarfile.USTAR_FORMAT) as out:
+        for m, d in members:
+            if m.name in ('component.json', './component.json'):
+                c = json.loads(d)
+                if c.get('uninstallable') is True:
+                    return
+                c['uninstallable'] = True
+                d = (json.dumps(c, indent=2) + '\n').encode()
+                m.size = len(d)
+            out.addfile(m, io.BytesIO(d) if d is not None else None)
+    with open(path, 'wb') as f, gzip.GzipFile(fileobj=f, mode='wb', mtime=mtime, filename='') as g:
+        g.write(buf.getvalue())
+
+
 def artifact(path, base):
     name = os.path.basename(path)
     return {'name': name, 'size': os.path.getsize(path), 'sha256': sha256(path), 'url': base + name}
@@ -118,6 +139,8 @@ def main():
         if not os.path.isfile(kit):
             sys.exit('release.py: %s missing (cd native/%s && ./build.sh)' % (kit, t))
         shutil.copy(kit, out)
+        if c.get('uninstallable'):
+            mark_uninstallable(os.path.join(out, os.path.basename(kit)), mtime)
     icon = APP + '.png'
     shutil.copy(os.path.join(ROOT, 'apps', APP, 'icon.png'), os.path.join(out, icon))
     assert os.path.getsize(os.path.join(out, icon)) <= 128 * 1024
@@ -145,6 +168,8 @@ def main():
             if os.path.isfile(src):
                 s = json.load(open(src))
                 c = dict(c, requires=s.get('requires', {}), uninstallable=s.get('uninstallable', False))
+                if c['uninstallable']:
+                    mark_uninstallable(os.path.join(out, os.path.basename(kit)), mtime)
                 break
         tools[c['id']] = c
     for t, c in tools.items():
