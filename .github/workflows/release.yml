@@ -124,3 +124,32 @@ jobs:
           gh release view id8 >/dev/null 2>&1 || gh release create id8 --title "BCS YouTube for iDrive 8" \
             --notes "BCS Store catalog for iDrive 8: https://github.com/${{ github.repository }}/releases/download/id8/catalog.json"
           gh release upload id8 id8/dist/release/* --clobber
+
+  usb:
+    # The USB stick folder for BCS Store's USB page, from what this run built (works before anything is published)
+    needs: [id7, id8]
+    if: always() && (needs.id7.result == 'success' || needs.id8.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+      - name: Stick folder
+        run: |
+          git clone --depth 1 https://github.com/robertnisipeanu/mgu-store "$RUNNER_TEMP/mgu-store"
+          id7=-; id8=-
+          [ -f built/bcs-youtube-id7/catalog.json ] && id7=built/bcs-youtube-id7
+          [ -f built/bcs-youtube-id8/catalog.json ] && id8=built/bcs-youtube-id8
+          mkdir stick
+          MGU_STORE="$RUNNER_TEMP/mgu-store" sh tools/make_usb.sh stick "$id7" "$id8"
+          cp tools/USB-README.txt stick/README-BCS-YouTube.txt
+          find stick -type f | sort | xargs ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BCS-YouTube-USB
+          path: stick/
