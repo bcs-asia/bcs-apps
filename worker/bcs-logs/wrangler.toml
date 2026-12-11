@@ -1,0 +1,19 @@
+name = "bcs-logs"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+LOGS_REPO = "bcs-asia/bcs-logs"
+LOGS_CLOSED = "0"
+RATE_MAX = "5"
+
+# Rate limit per car (optional but recommended). Create it once with
+#   npx wrangler kv namespace create RATE
+# then put the id it prints here and remove the leading "# ".
+# [[kv_namespaces]]
+# binding = "RATE"
+# id = "PASTE_KV_ID_HERE"
+
+# The GitHub token is a secret, never in this file:
+#   npx wrangler secret put GITHUB_TOKEN
