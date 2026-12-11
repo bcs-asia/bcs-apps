@@ -403,6 +403,17 @@ async function appFrames() {
     process.env.MGU_RENDERD_FILE = file;
     const vfile = process.env.MGU_YT_VIDEO = path.join(dir, 'mgu-video-ridetube');
     const { headUnit } = require('./hu-stub');
+    // BCS activation (bcs_activation_check.js): a test car holds no signed token - the check says active here, the
+    // real check is tested on its own (apps/bcs_youtube/test_activation_check.js); the lock screen is checked below
+    const gateMod = require(path.join(stage, 'source', 'javascript', 'bcs_activation_check.js'));
+    const realStatus = gateMod.status;
+    let gateSays = { active: true, reason: 'test car' };
+    gateMod.status = () => gateSays;
+    {   // a car with no token: the lock screen, nothing asked of the service
+        const lockDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bcs-lock-'));
+        assert.strictEqual(realStatus(lockDir, path.join(lockDir, 'settings.json')).active, false, 'no token, a fresh install: locked');
+        console.log('ok   activation: a fresh install with no token is locked');
+    }
     const hu = headUnit(stage, { dataDir: dir, fresh: true, image: () => Promise.resolve(), log: quiet });
     const disp = hu.display;
     { const pres = disp.present.bind(disp); disp.present = (n, cv, si) => { hu.lastCv = cv; return pres(n, cv, si); }; }
@@ -1797,21 +1808,25 @@ async function wp5Frames(x) {
     let nP = plays().length, nS = d.cmds('seek').length;
     await wheel();
     assert.deepStrictEqual([plays().length, d.cmds('seek').slice(nS)], [nP, [{ cmd: 'seek', ms: 60000 }]], 'in an asked segment (end cards): skipped, before the list and the chapter');
+    // BCS: past the segment the wheel's next is the screen's Next - YouTube's up next (the same channel first), the list only when that has nothing
     await on('WHEEL000001', 61000, { chapters: [[0, 'A'], [300000, 'B']], segments: [] });
+    nS = d.cmds('seek').length;
     await wheel();
-    assert.deepStrictEqual(plays().slice(nP), ['WHEEL000002'], 'a video in the list: it plays, before the next chapter');
-    await on('WHEEL000002', 40000, { chapters: [[0, 'A'], [90000, 'B']], segments: [] });
-    nP = plays().length; nS = d.cmds('seek').length;
+    await lastIs(d, { cmd: 'related', id: 'WHEEL000001' }, 'up next: related asked');
+    assert.deepStrictEqual([plays().length, d.cmds('seek').length], [nP, nS], 'nothing played (no chapter jump) before it comes');
+    d.send({ ev: 'related', id: 'WHEEL000001', items: [{ id: 'WHEEL000001', title: 'Itself', channel: 'C' }, { id: 'SHORT000002', title: 'Short', channel: 'C', short: true },
+        { id: 'OTHERCH0001', title: 'Other channel', channel: 'Z' }, { id: 'RELATED0001', title: 'Same channel', channel: 'C' }] });
+    await until(() => plays().length > nP, 2000, 'the up-next video plays when it comes');
+    assert.deepStrictEqual(plays().slice(nP), ['RELATED0001'], 'the same channel first: not itself, not a Short');
+    await on('RELATED0001', 40000);
+    nP = plays().length;
     await wheel();
-    assert.deepStrictEqual([plays().length, d.cmds('seek').slice(nS)], [nP, [{ cmd: 'seek', ms: 90000 }]], 'the list done: the next chapter');
-    await on('WHEEL000002', 95000);
-    await wheel();
-    await lastIs(d, { cmd: 'related', id: 'WHEEL000002' }, 'no later chapter: related asked');
-    assert.strictEqual(plays().length, nP, 'nothing played before it comes');
-    d.send({ ev: 'related', id: 'WHEEL000002', items: [{ id: 'WHEEL000002', title: 'Itself' }, { id: 'WHEEL000001', title: 'Just played' }, { id: 'SHORT000002', title: 'Short', short: true }, { id: 'RELATED0001', title: 'Related', channel: 'R' }] });
-    await until(() => plays().length > nP, 2000, 'the related video plays when it comes (no frame needed)');
-    assert.deepStrictEqual(plays().slice(nP), ['RELATED0001'], 'the first worth playing: not itself, not the one before, not a Short');
-    console.log('ok   WP5 steering wheel next: segment, list, chapter, related - first match wins');
+    await lastIs(d, { cmd: 'related', id: 'RELATED0001' }, 'related asked for the new one');
+    d.send({ ev: 'related', id: 'RELATED0001', items: [{ id: 'RELATED0001', title: 'Itself' }, { id: 'WHEEL000001', title: 'Just played' }] });
+    await until(() => plays().length > nP, 2000, 'the list next');
+    assert.deepStrictEqual(plays().slice(nP), ['WHEEL000002'], 'nothing new in up next: the list\'s next');
+    await on('RELATED0001', 1000);
+    console.log('ok   WP5 steering wheel next: segment, then YouTube up next (same channel first), then the list');
     // watch-next: a video ends with the list done -> related asked, its first video after 5 s
     await on('RELATED0001', 1000);
     hu.handlers.BTN_HOME(); await sleep(50); await drawn();     // browsing while it plays: History and Playing fit
@@ -1820,7 +1835,7 @@ async function wp5Frames(x) {
     d.send({ ev: 'state', state: 'ended', id: 'RELATED0001' });
     await sleep(80); await drawn();
     await lastIs(d, { cmd: 'related', id: 'RELATED0001' }, 'the list ends: related asked');
-    d.send({ ev: 'related', id: 'RELATED0001', items: [{ id: 'WHEEL000002', title: 'Seen' }, { id: 'RELNEXT0001', title: 'Watch next' }] });
+    d.send({ ev: 'related', id: 'RELATED0001', items: [{ id: 'WHEEL000001', title: 'Seen' }, { id: 'RELNEXT0001', title: 'Watch next' }] });
     await sleep(100); await drawn();
     assert.ok(texts.some((t) => /^Up next in \d s: Watch next$/.test(t)), 'up next shown: ' + texts.join('|'));
     nP = plays().length;
@@ -1986,13 +2001,13 @@ async function wp7Frames(x) {
     const words = new Set();
     rideTubeWords().forEach((w) => words.add(w));
     const seen = [];
-    const english = () => texts.filter((t) => t.split(/[^A-Za-z]+/).some((w) => words.has(w.toLowerCase())));
+    const english = () => texts.filter((t) => t.replace(/BCS TUBE/g, '').split(/[^A-Za-z]+/).some((w) => words.has(w.toLowerCase())));
     const page = async (what, open) => { await open(); await sleep(300); await drawn(); seen.push(what + ': ' + texts.join(' | ')); assert.deepStrictEqual(english(), [], what + ' in Russian: ' + texts.join(' | ')); };
     hu.ui.text = ot;
     assert.deepStrictEqual([hmi.BTN_S1, hmi.BTN_S3, hmi.BTN_PLAY, hmi.BTN_ACCOUNT, hmi.MAIN_INFO], ['News', 'Музыка', 'Смотреть', 'Выйти', 'Найдите видео или выберите недавний запрос ниже'],
         'the HMI menu\'s own texts again in Russian (the recent searches as typed, then the suggestions): ' + JSON.stringify(hmi));
     await page('home', async () => hu.handlers.BTN_HOME());
-    assert.ok(texts.indexOf('Главная') >= 0 && texts.indexOf('Позже') >= 0 && texts.indexOf('Подписки') >= 0, 'the rail in Russian, the short Позже: ' + texts.join('|'));
+    assert.ok(texts.indexOf('Главная') >= 0 && texts.indexOf('Медиатека') >= 0 && texts.indexOf('Настройки') >= 0 && texts.indexOf('Подписки') >= 0, 'the rail in Russian, Library and Settings (BCS rail): ' + texts.join('|'));
     await page('subs', async () => hu.handlers.BTN_SUBS());
     await page('wl', async () => hu.handlers.BTN_WL());
     await page('pl', async () => { hu.handlers.BTN_PL(); d.send({ ev: 'playlists', items: [{ id: 'PLru', title: 'Мой плейлист', count: 5 }] }); });
@@ -2023,7 +2038,7 @@ async function wp7Frames(x) {
     await until(() => d.cmds('hello').slice(-1)[0].lang === 'en', 2000, 'hello en');
     assert.deepStrictEqual(d.cmds('hello').slice(-1)[0], { cmd: 'hello', app: ver, lang: 'en', region: 'GB' }, 'hello: en, the car\'s GB');
     hu.handlers.BTN_HOME(); await sleep(300); await drawn();
-    assert.ok(texts.indexOf('Home') >= 0 && texts.indexOf('Watch later') >= 0 && texts.indexOf('Subs') >= 0 && !texts.some((t) => /[\u0400-\u04ff]/.test(t) && !/Новости|Первый|просмотров/.test(t)), 'English again: ' + texts.join('|'));
+    assert.ok(texts.indexOf('Home') >= 0 && texts.indexOf('Library') >= 0 && texts.indexOf('Settings') >= 0 && texts.indexOf('Subs') >= 0 && !texts.some((t) => /[\u0400-\u04ff]/.test(t) && !/Новости|Первый|просмотров/.test(t)), 'English again: ' + texts.join('|'));
     // Auto: follows the car's language, at the switch and when the car changes it (one listener, from the start)
     assert.strictEqual(hmiLang.fns.length, 1, 'one languageChanged listener');
     hmiLang.now = 'ru_RU'; set.set('language', 'auto');
@@ -2149,12 +2164,14 @@ async function wp10Frames(x) {
     tgt('rail:search').run();
     await sleep(50); await drawn();
     assert.ok(opened.indexOf('MAIN') < 0, 'the rail\'s Search opens the page, not the menu');
-    ['Search', 'Type a search', 'Opens the keyboard', 'Menu', 'Account, settings, logs'].forEach((t) => assert.ok(texts.indexOf(t) >= 0, t + ': ' + texts.join('|')));
+    ['Recent', 'Clear all'].forEach((t) => assert.ok(texts.indexOf(t) >= 0, t + ': ' + texts.join('|')));   // BCS search page
+    assert.ok(tgt('r:0:::type'), 'the search bar');
+    assert.ok(texts.indexOf('Menu') < 0, 'no Menu tile on the search page');
     assert.ok(keys().indexOf('r:0:::recent0') >= 0 && tgt('r:0:::clear'), 'the earlier searches: ' + keys());
     // empty: Clear, the row has Type a search and Menu only; the HMI menu's slots go back to the suggestions
     tgt('r:0:::clear').run();
     await drawn();
-    assert.deepStrictEqual(keys().filter((k) => /^r:0:/.test(k)), ['r:0:::type'], 'cleared: ' + keys());
+    assert.deepStrictEqual(keys().filter((k) => /^r:0:/.test(k) && k !== 'r:0:x'), ['r:0:::type'], 'cleared (the X stays while a search is on the page): ' + keys());
     assert.deepStrictEqual([hu.ctx.settings.get('recent'), hmi.BTN_S1, hmi.BTN_S6], [[], 'Music', 'Trailers'], 'saved empty; the menu: the suggestions');
     // typed while parked: searched, saved first, the results under the row; the controller (in use) onto the first
     disp.onPageFocus('r:0:::type');
@@ -2186,7 +2203,7 @@ async function wp10Frames(x) {
     await drawn();
     d.send({ ev: 'error', msg: 'search offline' });
     await sleep(100); await drawn();
-    assert.ok(texts.indexOf('Search: search offline') >= 0 && texts.indexOf('Try again from Search') >= 0 && !keys().some((k) => /^r:1:/.test(k)), 'the error: ' + texts.join('|'));
+    assert.ok(texts.indexOf('Search: search offline') >= 0 && !keys().some((k) => /^r:1:/.test(k)), 'the error: ' + texts.join('|'));
     disp.onPageFocus(null);
     const rk = keys().filter((k) => /^r:0:::recent/.test(k));
     assert.strictEqual(rk.length >= 3, true, 'the recents: ' + keys());
@@ -2201,12 +2218,12 @@ async function wp10Frames(x) {
     speed(50 * 64);
     disp.onPageFocus('r:0:::type');
     await sleep(300); await drawn();
-    assert.ok(texts.indexOf('Typing works only while parked') >= 0, 'driving: ' + texts.join('|'));
+    assert.ok(texts.indexOf('kittens') >= 0, 'driving: the bar keeps the search: ' + texts.join('|'));
     const sp = wp5.spells;
     tgt('r:0:::type').run();
     await sleep(100); await drawn();
     assert.strictEqual(wp5.spells, sp, 'driving: no keyboard');
-    assert.strictEqual(texts.filter((t) => t === 'Typing works only while parked').length, 2, 'the tile and the note: ' + texts.join('|'));
+    assert.ok(texts.indexOf('Typing works only while parked') >= 0, 'the press says why: ' + texts.join('|'));
     disp.onPageFocus('r:0:::recent1'); await drawn();
     tgt('r:0:::recent1').run();
     await until(() => d.cmds('search').slice(-1)[0].q === 'birds', 2000, 'a recent runs while driving');
@@ -2215,9 +2232,8 @@ async function wp10Frames(x) {
     assert.deepStrictEqual([wp5.spells, hmi.MAIN_INFO], [sp, 'Typing works only while parked'], 'the menu\'s Search too: no keyboard, why in the info line');
     // Video while driving agreed to (parked): typing works while driving too, as the picture does
     speed(0); await sleep(50);
-    hu.ctx.settings.set('video_driving', true); await sleep(300); await drawn();
-    await until(() => disp.pageTargets.some((t) => t.key === 'risk:ok'), 2000, 'the disclaimer');
-    disp.pageTargets.find((t) => t.key === 'risk:ok').run(); await sleep(300); await drawn();
+    hu.ctx.settings.set('video_driving', true); await sleep(300); await drawn();   // BCS: no disclaimer to agree to
+    assert.ok(!disp.pageTargets.some((t) => t.key === 'risk:ok'), 'no disclaimer');
     speed(50 * 64); await sleep(50);
     hu.handlers.BTN_SEARCH(); await sleep(50);
     assert.strictEqual(wp5.spells, sp + 1, 'agreed: the menu\'s Search opens the keyboard while driving');
@@ -2365,7 +2381,7 @@ async function wp12Frames(x) {
     d.send({ ev: 'feed', which: 'wl', items: vids('LATER', 6) });
     await sleep(80); await settle();
     // Home: three shelves (two of them past the screen's edge), Watch later, the rail
-    const home = await sweep('Home', ['rail:search', 'rail:hist', vid('HOMEA', 8), vid('HOMEB', 8), vid('HOMEC', 4)]);
+    const home = await sweep('Home', ['rail:search', 'rail:collection', 'rail:more', vid('HOMEA', 8), vid('HOMEB', 8), vid('HOMEC', 4)]);
     // the knob goes tile to tile from its first turn: no page-wide scroll place, so no frame round the page
     disp._focus(null); await turn(1);
     assert.ok(here() && here() !== 'scroll' && keys().indexOf(here()) >= 0, 'first turn on Home: a tile or the rail, not the page frame: ' + here());
@@ -2492,6 +2508,8 @@ async function wp12Frames(x) {
     assert.ok(here().endsWith(':' + vid('HOMEB', 2)), 'pushed left: back on the tile: ' + here());
     // the rail pushed: each page, the controller kept (on the rail), every target reached
     const railTo = async (m) => { disp.focusPage('rail:' + m); await settle(); await push(); await sleep(50); await settle(); kept('rail to ' + m); };
+    // BCS: Watch later, Playlists and History on the Library page
+    const libTo = async (m) => { await railTo('collection'); disp.focusPage('c:0:::' + m); await settle(); await push(); await sleep(50); await settle(); kept('Library to ' + m); };
     await railTo('subs');
     d.send({ ev: 'feed', which: 'subs', items: vids('SUBSA', 7) });
     d.send({ ev: 'channels', items: Array.from({ length: 6 }, (_, i) => ({ id: ('UCchan' + i + 'x'.repeat(24)).slice(0, 24), title: 'Chan ' + i })) });
@@ -2504,9 +2522,9 @@ async function wp12Frames(x) {
     d.send({ ev: 'channel', id: ('UCchan2' + 'x'.repeat(24)).slice(0, 24), items: vids('CHANV', 6) });
     await sleep(80); await settle();
     await sweep('a channel', ['::hide', vid('CHANV', 5)]);
-    await railTo('wl');
+    await libTo('wl');
     await sweep('Watch later', [vid('LATER', 0), vid('LATER', 5)]);
-    await railTo('pl');
+    await libTo('pl');
     d.send({ ev: 'playlists', items: Array.from({ length: 5 }, (_, i) => ({ id: 'PLtest' + i + 'aaaaaaaaaa', title: 'List ' + i, count: 3 })) });
     await sleep(80); await settle();
     await sweep('Playlists', ['PLtest0aaaaaaaaaa', 'PLtest4aaaaaaaaaa']);
@@ -2515,7 +2533,7 @@ async function wp12Frames(x) {
     d.send({ ev: 'playlist', id: 'PLtest4aaaaaaaaaa', items: vids('PLV', 6) });
     await sleep(80); await settle();
     await sweep('a playlist', [vid('PLV', 0), vid('PLV', 5)]);
-    await railTo('hist');
+    await libTo('hist');
     d.send({ ev: 'feed', which: 'hist', items: vids('HISTV', 5) });
     await sleep(80); await settle();
     await sweep('History', [vid('HISTV', 4)]);
@@ -2533,12 +2551,11 @@ async function wp12Frames(x) {
     await tilt('W');
     assert.ok(keys().indexOf('health:run') >= 0 && keys().indexOf('logs:send') < 0, 'logs pushed left: back to the health check: ' + keys());
     kept('logs left');
+    // BCS: Video while driving has no disclaimer page - switched on, nothing opens, the controller stays
     hu.ctx.settings.set('video_driving', true); await sleep(50); await settle(); await sleep(10); await settle();
-    assert.strictEqual(here(), 'risk:cancel', 'the disclaimer: the controller on Cancel, never I agree');
-    await sweep('Video while driving', ['risk:ok', 'risk:cancel']);
-    await tilt('W');
-    assert.strictEqual(hu.ctx.settings.get('video_driving'), false, 'pushed left: as Cancel, the setting off');
-    kept('disclaimer left');
+    assert.ok(keys().indexOf('risk:ok') < 0 && keys().indexOf('risk:cancel') < 0, 'no disclaimer: ' + keys());
+    assert.strictEqual(hu.ctx.settings.get('video_driving'), true, 'the setting stays on');
+    kept('video while driving on');
     // (the clock warning shows once a session: its controller checks are in the wrong-clock block above)
     console.log('ok   WP12 controller: every target of Home, Subs, a channel, Later, Playlists, a playlist, History, Search, health, logs, the disclaimer, the player and podcast mode reached by turning; focus kept on every page change; pushed left goes back');
 }

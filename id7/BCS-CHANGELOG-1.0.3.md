@@ -23,8 +23,7 @@ BCS YouTube 1.0.3 (iDrive 7), service bcs-youtube-d 0.5.13, 2026-12-11:
   what matches the search it came from; the list it was picked from only when there is none.
 - Pull a page down to refresh it; the rail's Home goes back to the top of Home and reloads it.
 - What's new notes for 1.0; translations for every new line; 13 Chinese characters added to the Chinese menu font.
-- Known: test_ridetube.js's full-screen part (it runs once the app is built) still expects RideTube's original rail
-  (Watch later / Playlists / History on the rail), which the 1.0.2 reskin replaced with Library.
+- (test_ridetube.js's full-screen part updated for the Library rail in 1.0.5.)
 
 BCS YouTube 1.0.4 (iDrive 7), 2026-12-11:
 - Picture size defaults to Fit; Stretch and Fill are options. Every choice is kept in the app's settings.json and used
@@ -36,3 +35,21 @@ BCS YouTube 1.0.4 (iDrive 7), 2026-12-11:
 - Skip ads: one switch, on by default: sponsors, self-promotion, reminders and intros skipped; end cards keep their
   Skip button.
 - Video while driving: on by default ("reset": 1 for cars that saved it off), no question page.
+
+BCS TUBE 1.0.5 (iDrive 7), service bcs-youtube-d 0.5.14, 2026-12-11:
+- Renamed BCS TUBE (title, menus, every translation); BCS's own icon (red play on black glass).
+- Player: bigger buttons for a moving car - Previous, Back 10 s, Play, Forward 10 s, Next on one bottom row; CC,
+  Quality and one Zoom button (the expand icon: Fit -> Stretch -> Fill, no list) as pills above it; Close in the top bar.
+  No Repeat button (When a video ends: Play next / Repeat stays in Settings).
+- Closed captions (CC): YouTube's own track in the app's language (else the car's), else auto captions; on/off kept.
+  Service: `captions` cmd (yt-dlp, run as the fetch user), cached per video.
+- Loading a video shows its thumbnail, title, channel and length with a progress ring.
+- Volume: a new pill at the right edge; shown only when the driver changes the volume (no longer on navigation prompts
+  or chimes, which move the active volume only).
+- Search page redesigned: a search bar, Recent chips with Clear all, results as a two-column list; X clears.
+- Settings page: "Developed by BCS" with the version.
+- Activation gate from PR #6 kept (merged): a car with no valid token sees the lock screen; installs that already ran
+  keep working.
+- Tests: test_ridetube.js passes in full (the harness says active for the activation check, which has its own test).
+- Not tested on a car: captions download (no network here), the volume fix, pull-to-refresh, the activation lock and
+  grandfathering on a real update.
