@@ -1,3 +1,6 @@
+Activation 2026-12-11:
+- Checks the same signed activation token as BCS Store (one token per car, written by the BCS Installer to /var/opt/bcs-activation/token.json): a copy installed outside the BCS Installer's activation step shows a lock screen instead of the normal app. A car already running this app keeps working (it is grandfathered from its own settings file the first time this version runs), so no action is needed on any car activated before this shipped. See apps/bcs_youtube/bcs_activation_check.js.
+
 BCS modifications 2026-12-11. GPL notices retained.
 - Explicit previous/next player controls; Fit/Fill labels.
 - Strict no-crop Fit decoder source changes (requires rebuilding native decoder, do not reuse upstream binary).
