@@ -89,6 +89,9 @@ async function main() {
     };
     const tapTarget = async (t) => { const k = disp.place.scale; await tap((t.x + t.w / 2) * k + disp.place.ox, (t.y + t.h / 2) * k + disp.place.oy); };
     const target = (key) => disp.pageTargets.find((t) => t.key === key);
+    // BCS: Previous / Next are player controls too, so with the controls hidden they stay as whole-screen "show the
+    // controls" targets like the others: a control is shown when it is drawn at its own size
+    const shownCtl = (key) => { const t = target(key); return !!t && t.w < 600; };
     const sheetTarget = (i) => disp.sheetTargets[i];
 
     assert.deepStrictEqual([pl.x, pl.y, pl.w, pl.h, pl.full], [0, 76, 2880, 764, true], 'the surface: the app area, under the status strip and over the climate bar');
@@ -262,17 +265,17 @@ async function main() {
     const parkedFor = async (ms) => { for (let t = 0; t < ms; t += 300) { drive(0); await sleep(300); } };   // (the car keeps saying it stands)
     await parkedFor(4200);
     await hu.loopFn();
-    assert.ok(target('tap:l') && target('tap:r') && !target('ov:next'), 'the controls are away: ' + disp.pageTargets.map((t) => t.key).join(' '));
+    assert.ok(target('tap:l') && target('tap:r') && !shownCtl('ov:next'), 'the controls are away: ' + disp.pageTargets.map((t) => t.key).join(' '));
     const seeks = () => d.got.filter((m) => m.cmd === 'seek' || m.cmd === 'skip').length;
     let sk = seeks();
     await tapTarget(target('tap:r'));
     await hu.loopFn();
     assert.strictEqual(seeks(), sk, 'one tap seeks nothing');
-    assert.ok(target('ov:prev'), 'it shows the controls');
+    assert.ok(shownCtl('ov:prev'), 'it shows the controls');
     await tapTarget(target('tap:r'));
     await until(() => seeks() === sk + 1, 1000, 'the second tap seeks');
     await hu.loopFn();
-    assert.ok(target('tap:l') && !target('ov:prev'), 'and the controls are away again: ' + disp.pageTargets.map((t) => t.key).join(' '));
+    assert.ok(target('tap:l') && !shownCtl('ov:prev'), 'and the controls are away again: ' + disp.pageTargets.map((t) => t.key).join(' '));
     snap('player-double-tap');
     await parkedFor(900);
     await hu.loopFn();
@@ -443,9 +446,9 @@ async function main() {
     await until(() => d.cmds('diag').length === 1, 1000, 'the service asked for its diagnostics');
     disp._paintSheet();
     let rows = disp.sheet.laid.rows.map((r) => r.s);
-    assert.ok(/^BeeMTube2 app \d+\.\d+\.\d+ \(iDrive 8\) \| service: connected \| player: /.test(rows[0]), rows[0]);
+    assert.ok(/^BCS YouTube app \d+\.\d+\.\d+ \(iDrive 8\) \| service: connected \| player: /.test(rows[0]), rows[0]);
     assert.ok(/^Screen: renderer connected.*2880x960, IterioDev dialect \| car: standing \(speed 0 km\/h\)$/.test(rows[1]), rows[1]);
-    assert.strictEqual(rows[2], 'Asking the RideTube service...');
+    assert.strictEqual(rows[2], 'Asking the BCS YouTube service...');
     const long = 'NOT READY - no org_genivi_am_commandinterface_CommandControl.json in /usr/lib/oap-mainapp/src-gen, /usr/lib/oap-mainapp/src-gen/someip, /usr/lib/oap-mainapp21/src-gen/someip, /usr/lib/oap-mainapp21/src-gen | stopped at: finding the CommandControl description | try 12';
     const svc = ['RideTube service 0.4.1 | Node v8.17.0 | running 3 min | player: idle', '# Sound', long, 'SOME/IP binding: /usr/lib/someip.node',
         'A_path_with_no_space_in_it_' + '/usr/lib/oap-mainapp21/src-gen/someip/de_bmw_infotainment_entertainment_mediaplayer_MediaPlayer.json'.repeat(3)]
@@ -478,7 +481,7 @@ async function main() {
     await tapTarget(top()[3]);                     // Refresh
     await until(() => d.cmds('diag').length === 2, 1000, 'Refresh asks again');
     disp._paintSheet();
-    assert.strictEqual(disp.sheet.laid.rows[2].s, 'Asking the RideTube service...');
+    assert.strictEqual(disp.sheet.laid.rows[2].s, 'Asking the BCS YouTube service...');
     assert.strictEqual(disp.sheet.page, 0, 'fewer pages: back on the first');
     // a service older than its diagnostics
     d.send({ ev: 'error', msg: 'unknown cmd diag' });

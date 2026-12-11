@@ -1,5 +1,5 @@
 {
-  "BCS YouTube search": "BCS YouTube 搜索",
+  "YouTube search": "YouTube 搜索",
   "Video in the car: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History and playlists (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the bcs-youtube-d tool.": "ID7 非官方 YouTube 客户端，支持搜索、频道、章节及登录后的首页、订阅、稍后观看、历史记录和播放列表。通过车机播放声音，默认停车时显示画面。需要 bcs-youtube-d 服务。",
   "Play": "播放",
   "Pause": "暂停",
@@ -17,7 +17,7 @@
   "Press again to sign out": "再按一次退出登录",
   "Settings": "设置",
   "Skip data: SponsorBlock (sponsor.ajay.app), CC BY-NC-SA 4.0": "跳过片段数据来自 SponsorBlock（sponsor.ajay.app），CC BY-NC-SA 4.0",
-  "Fill the screen (crops the video; off: black side bars)": "填满屏幕（裁剪画面；关闭时保留黑边）",
+  "Picture size: Fit (off) / Fill (on, crops video)": "画面大小：适应屏幕（关）/ 填满屏幕（开，裁剪画面）",
   "Video quality": "视频画质",
   "Auto (720p on Wi-Fi, 480p on phone data)": "自动（Wi-Fi 720p，移动网络 480p）",
   "480p (less data)": "480p（较省流量）",
@@ -149,7 +149,6 @@
   "Up next in {seconds} s: {title}": "{seconds} 秒后播放：{title}",
   "Auto": "自动",
   "Zoom": "放大",
-  "Unzoom": "取消放大",
   "Playlists": "播放列表",
   "Playlist": "播放列表",
   "Close video": "关闭视频",

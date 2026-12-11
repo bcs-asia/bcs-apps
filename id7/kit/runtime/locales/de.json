@@ -1,5 +1,5 @@
 {
-  "BCS YouTube search": "BCS YouTube-Suche",
+  "YouTube search": "YouTube-Suche",
   "Video in the car: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History and playlists (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the bcs-youtube-d tool.": "Video im Auto: ein inoffizieller Client für YouTube. Startseite, Abos, Später ansehen, Verlauf und Playlists (im Auto angemeldet), Suche, Kanäle und Kapitel; Ton über den Mediaplayer des Autos, Bild nur im Stand (Podcast-Ansicht während der Fahrt). Benötigt das Tool bcs-youtube-d.",
   "Play": "Abspielen",
   "Pause": "Pause",
@@ -33,7 +33,7 @@
   "Version": "Version",
   "Language": "Sprache",
   "Auto": "Auto",
-  "Fill the screen (crops the video; off: black side bars)": "Bild füllen (schneidet das Video zu; aus: schwarze Ränder)",
+  "Picture size: Fit (off) / Fill (on, crops video)": "Bildgröße: Einpassen (aus) / Füllen (an, schneidet das Video zu)",
   "Video quality": "Videoqualität",
   "Auto (720p on Wi-Fi, 480p on phone data)": "Auto (720p mit Wi-Fi, 480p mit Handydaten)",
   "480p (less data)": "480p (weniger Daten)",
@@ -131,7 +131,6 @@
   "Scan with the camera to go on from": "Mit der Kamera scannen, weiter ab",
   "Quality": "Qualität",
   "Zoom": "Zoom",
-  "Unzoom": "Zoom aus",
   "Try again": "Wiederholen",
   "Close": "Schließen",
   "Resumed at {time}": "Fortgesetzt bei {time}",
@@ -280,5 +279,7 @@
   "A video with no chapters gets chapters from Ask": "Ein Video ohne Kapitel bekommt Kapitel von Fragen",
   "Repeat plays the video again and again": "Wiederholen spielt das Video immer wieder",
   "The cluster and head-up display show what plays next": "Kombiinstrument und Head-up-Display zeigen, was als Nächstes läuft",
-  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "Im Player zeigt das Touchpad seinen Zeiger, zwei Finger scrollen Kommentare und Fragen"
+  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "Im Player zeigt das Touchpad seinen Zeiger, zwei Finger scrollen Kommentare und Fragen",
+  "Fit": "Einpassen",
+  "Fill": "Füllen"
 }

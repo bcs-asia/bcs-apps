@@ -1,5 +1,5 @@
 {
-  "BCS YouTube search": "Pesquisa BCS YouTube",
+  "YouTube search": "Pesquisa YouTube",
   "Video in the car: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History and playlists (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the bcs-youtube-d tool.": "Vídeo no carro: um cliente não oficial do YouTube. O seu Início, Inscrições, Ver mais tarde, Histórico e playlists (com a sua conta no carro), pesquisa, canais e capítulos; o som pelo sistema de som do carro, a imagem só com o carro estacionado (vista podcast em movimento). Requer a ferramenta bcs-youtube-d.",
   "Play": "Tocar",
   "Pause": "Pausa",
@@ -33,7 +33,7 @@
   "Version": "Versão",
   "Language": "Idioma",
   "Auto": "Auto",
-  "Fill the screen (crops the video; off: black side bars)": "Preencher o visor (corta o vídeo; desligado: barras pretas laterais)",
+  "Picture size: Fit (off) / Fill (on, crops video)": "Tamanho da imagem: Ajustar (desligado) / Preencher (ligado, corta o vídeo)",
   "Video quality": "Qualidade",
   "Auto (720p on Wi-Fi, 480p on phone data)": "Auto (720p em Wi-Fi, 480p em dados móveis)",
   "480p (less data)": "480p (menos dados)",
@@ -131,7 +131,6 @@
   "Scan with the camera to go on from": "Leia o código para retomar em",
   "Quality": "Qualidade",
   "Zoom": "Zoom",
-  "Unzoom": "Normal",
   "Try again": "Repetir",
   "Close": "Fechar",
   "Resumed at {time}": "Retomado em {time}",
@@ -280,5 +279,7 @@
   "A video with no chapters gets chapters from Ask": "Um vídeo sem capítulos recebe capítulos do Perguntar",
   "Repeat plays the video again and again": "Repetir reproduz o vídeo vezes sem conta",
   "The cluster and head-up display show what plays next": "O painel de instrumentos e o head-up display mostram o que vem a seguir",
-  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "No leitor, o touchpad mostra o ponteiro e dois dedos deslizam Comentários e Perguntar"
+  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "No leitor, o touchpad mostra o ponteiro e dois dedos deslizam Comentários e Perguntar",
+  "Fit": "Ajustar",
+  "Fill": "Preencher"
 }

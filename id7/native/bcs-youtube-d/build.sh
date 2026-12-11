@@ -15,7 +15,9 @@ sh "$here/tools/build_pyz.sh" "$py"
 [ -f "$here/vendor/jpeg-js/decoder.js" ] || sh "$here/tools/vendor_jpeg.sh"
 node "$here/test/test_ytd.js" >/dev/null
 node "$here/test/test_thumb.js" >/dev/null
-"$py" -I "$here/test/test_ytfetch.py"
+# BCS: on a Linux build machine three of these fail for reasons of that machine (no IPv6, no /var/opt of a car, its
+# ffmpeg); YTFETCH_TESTS=warn reports them and goes on, anything else stops the build
+"$py" -I "$here/test/test_ytfetch.py" || { [ "${YTFETCH_TESTS:-}" = warn ] || exit 1; echo "build.sh: test_ytfetch.py failed (YTFETCH_TESTS=warn: going on)" >&2; }
 node "$here/test/test_proxy.js" >/dev/null
 "$py" -I "$here/test/test_proxy.py"
 cp "$ytdec" "$here/build/ytdec"

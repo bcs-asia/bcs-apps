@@ -20,28 +20,14 @@ ID7 and ID8 share this repository, so each has its own GitHub release tag. The S
 - iDrive 7: `https://github.com/bcs-asia/bcs-apps/releases/download/id7/catalog.json`
 - iDrive 8: `https://github.com/bcs-asia/bcs-apps/releases/download/id8/catalog.json`
 
-Building an installable package needs the OAP SDK and the `ytdec` cross build (Docker). This was not done in the cloud
-session that prepared this branch; nothing here has been run on a car yet.
+GitHub builds and publishes them: **Actions → "Build and release BCS YouTube" → Run workflow**
+(`.github/workflows/release.yml`). Choose `both`, `id7` or `id8`; tick **publish** to put the files on the
+release cars install from. Without publish it only builds, and the files can be downloaded from the run's
+Artifacts to check first. The workflow builds the `ytdec` video decoder in Docker, packs the app and the service,
+runs the tests and writes `catalog.json`.
 
-iDrive 7:
-
-```
-cd id7
-python3 kit/tools/build.py bcs_youtube
-(cd native/ytdec && make target)
-(cd native/bcs-youtube-d && MGU_STORE=/path/to/mgu-store ./build.sh)
-python3 tools/release.py
-```
-
-iDrive 8 (builds and checks everything, then lays out `dist/release/`):
-
-```
-cd id8
-(cd native/ytdec && make target)
-MGU_STORE=/path/to/mgu-store tools/release_id8.sh
-```
-
-Upload every file of `dist/release/` to the release tagged `id7` or `id8`.
+To build on your own Linux machine instead (Docker, Node 22, Python 3.12, ffmpeg, a clone of
+`robertnisipeanu/mgu-store` as `MGU_STORE`), follow the steps in the workflow file.
 
 ## Before shipping
 

@@ -1,5 +1,5 @@
 {
-  "BCS YouTube search": "Поиск BCS YouTube",
+  "YouTube search": "Поиск YouTube",
   "Video in the car: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History and playlists (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the bcs-youtube-d tool.": "Видео в машине: неофициальный клиент YouTube. Ваши главная, подписки, «Смотреть позже», история и плейлисты (после входа в машине), поиск, каналы и главы; звук через медиаплеер машины, картинка только на стоянке (в движении — режим подкаста). Нужна служба bcs-youtube-d.",
   "Play": "Смотреть",
   "Pause": "Пауза",
@@ -33,7 +33,7 @@
   "Version": "Версия",
   "Language": "Язык",
   "Auto": "Авто",
-  "Fill the screen (crops the video; off: black side bars)": "Заполнять экран (обрезает видео; выкл.: чёрные полосы по бокам)",
+  "Picture size: Fit (off) / Fill (on, crops video)": "Размер изображения: Вписать (выкл.) / Заполнить (вкл., обрезает видео)",
   "Video quality": "Качество видео",
   "Auto (720p on Wi-Fi, 480p on phone data)": "Авто (720p по Wi-Fi, 480p по мобильной сети)",
   "480p (less data)": "480p (меньше трафика)",
@@ -131,7 +131,6 @@
   "Scan with the camera to go on from": "Отсканируйте камерой, чтобы продолжить с",
   "Quality": "Качество",
   "Zoom": "Увеличить",
-  "Unzoom": "Уменьшить",
   "Try again": "Повторить",
   "Close": "Закрыть",
   "Resumed at {time}": "Продолжено с {time}",
@@ -280,5 +279,7 @@
   "A video with no chapters gets chapters from Ask": "Видео без глав получает главы из «Спросить»",
   "Repeat plays the video again and again": "«Повтор» воспроизводит видео снова и снова",
   "The cluster and head-up display show what plays next": "Приборная панель и проекционный дисплей показывают, что будет дальше",
-  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "В плеере тачпад показывает указатель, а двумя пальцами можно листать комментарии и «Спросить»"
+  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "В плеере тачпад показывает указатель, а двумя пальцами можно листать комментарии и «Спросить»",
+  "Fit": "Вписать",
+  "Fill": "Заполнить"
 }

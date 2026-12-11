@@ -301,7 +301,7 @@ mgu.run({
             const g = ctx.display && ctx.display.gpu, dg = model.diag;
             const key = [model.connected, dg && dg.t, model.state, model.error, parked.moving(), parked.speed() === null, g && g.ready].join('|');
             if (diagMemo && diagMemo.key === key) return diagMemo.lines;
-            const lines = ['YouTube app ' + mgu.SPEC.version + (mgu.SPEC.hmi ? ' (' + (mgu.SPEC.hmi === 'ID8' ? 'iDrive 8' : mgu.SPEC.hmi) + ')' : '') +
+            const lines = ['BCS YouTube app ' + mgu.SPEC.version + (mgu.SPEC.hmi ? ' (' + (mgu.SPEC.hmi === 'ID8' ? 'iDrive 8' : mgu.SPEC.hmi) + ')' : '') +
                 ' | service: ' + (model.connected ? 'connected' : 'NOT RUNNING') + ' | player: ' + model.state + (model.error ? ' | last error: ' + model.error : '')];
             lines.push('Screen: ' + (!g ? 'no GPU renderer' : (g.ready ? 'renderer connected' : 'renderer not connected') + (g.path ? ' ' + g.path : '') +
                 (g.screen ? ', ' + g.screen.w + 'x' + g.screen.h : '') + (g.native ? ', mgu-render/1' : g.iterio ? ', IterioDev dialect' : '')) +

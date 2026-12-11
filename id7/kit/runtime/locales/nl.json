@@ -1,5 +1,5 @@
 {
-  "BCS YouTube search": "BCS YouTube zoeken",
+  "YouTube search": "YouTube zoeken",
   "Video in the car: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History and playlists (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the bcs-youtube-d tool.": "Video in de auto: een onofficiële client voor YouTube. Je Home, Abonnementen, Later bekijken, Geschiedenis en playlists (ingelogd in de auto), zoeken, kanalen en hoofdstukken; het geluid via de mediaspeler van de auto, het beeld alleen bij stilstand (een podcastweergave tijdens het rijden). Vereist de tool bcs-youtube-d.",
   "Play": "Afspelen",
   "Pause": "Pauze",
@@ -33,7 +33,7 @@
   "Version": "Versie",
   "Language": "Taal",
   "Auto": "Auto",
-  "Fill the screen (crops the video; off: black side bars)": "Scherm vullen (snijdt de video bij; uit: zwarte balken opzij)",
+  "Picture size: Fit (off) / Fill (on, crops video)": "Beeldformaat: Passend (uit) / Vullen (aan, snijdt de video bij)",
   "Video quality": "Videokwaliteit",
   "Auto (720p on Wi-Fi, 480p on phone data)": "Auto (720p op Wi-Fi, 480p op mobiele data)",
   "480p (less data)": "480p (minder data)",
@@ -131,7 +131,6 @@
   "Scan with the camera to go on from": "Scan met de camera om verder te gaan vanaf",
   "Quality": "Kwaliteit",
   "Zoom": "Zoom",
-  "Unzoom": "Zoom uit",
   "Try again": "Opnieuw",
   "Close": "Sluiten",
   "Resumed at {time}": "Verder vanaf {time}",
@@ -280,5 +279,7 @@
   "A video with no chapters gets chapters from Ask": "Een video zonder hoofdstukken krijgt hoofdstukken van Vragen",
   "Repeat plays the video again and again": "Herhalen speelt de video steeds opnieuw",
   "The cluster and head-up display show what plays next": "Het instrumentenpaneel en het head-up display tonen wat hierna komt",
-  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "In de speler toont het touchpad zijn aanwijzer en scrollen twee vingers door Reacties en Vragen"
+  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "In de speler toont het touchpad zijn aanwijzer en scrollen twee vingers door Reacties en Vragen",
+  "Fit": "Passend",
+  "Fill": "Vullen"
 }
