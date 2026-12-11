@@ -13,3 +13,6 @@ BCS rebrand to own IDs 2026-12-11:
 - Logging IDs (OAA6 / RTB8) kept: ID8 audio was confirmed on a car with RTB8 and the service reads it to start BMW's player.
 - Release scripts publish to bcs-asia/bcs-apps (tag id7 / id8), not upstream. ID8: ytdec is built from native/ytdec (BCS Fit change), never taken from the upstream release.
 - ID7 "Send logs to the developer" goes to BCS's relay (bcs-logs.bcs-asia.workers.dev, worker/bcs-logs), which files the report in the private repo bcs-asia/bcs-logs. ID8 (service 0.5.3) has no log sending.
+
+Activation removed 2026-12-11: BCS no longer uses the activation token; the token check (bcs_activation_check.js) and
+its lock screen are gone from BCS YouTube / BCS TUBE. Nothing reads /var/opt/bcs-activation/token.json any more.

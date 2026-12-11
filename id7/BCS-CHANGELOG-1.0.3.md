@@ -48,8 +48,9 @@ BCS TUBE 1.0.5 (iDrive 7), service bcs-youtube-d 0.5.14, 2026-12-11:
   or chimes, which move the active volume only).
 - Search page redesigned: a search bar, Recent chips with Clear all, results as a two-column list; X clears.
 - Settings page: "Developed by BCS" with the version.
-- Activation gate from PR #6 kept (merged): a car with no valid token sees the lock screen; installs that already ran
-  keep working.
-- Tests: test_ridetube.js passes in full (the harness says active for the activation check, which has its own test).
-- Not tested on a car: captions download (no network here), the volume fix, pull-to-refresh, the activation lock and
-  grandfathering on a real update.
+- No activation check (the PR #6 token gate was removed before release: BCS dropped the activation token).
+- Tests: test_ridetube.js passes in full.
+- Not tested on a car: captions download (no network here), the volume fix, pull-to-refresh.
+
+Activation removed 2026-12-11: BCS no longer uses the activation token; the token check (bcs_activation_check.js) and
+its lock screen are gone from BCS YouTube / BCS TUBE. Nothing reads /var/opt/bcs-activation/token.json any more.
