@@ -1334,7 +1334,7 @@ async function appFrames() {
     // OK (or any page) closes it; the menu's info line says it while it lasts; nothing from a service that never says
     {
         const WARN = 'Security warning', tgt = (k) => disp.pageTargets.find((x) => x.key === k);
-        const MSG = 'The head unit\'s clock is wrong (it says 2026-10-13). RideTube is skipping the certificate date check so videos still play. While the clock is wrong, the security of the app and of your car can be compromised. Set the car\'s date and time to fix it.';
+        const MSG = 'The head unit\'s clock is wrong (it says 2026-10-13). BCS YouTube is skipping the certificate date check so videos still play. While the clock is wrong, the security of the app and of your car can be compromised. Set the car\'s date and time to fix it.';
         const infos = [], ut = hu.ui.text;
         hu.ui.text = function (n, t) { if (n === 'MAIN_INFO') infos.push(String(t)); return ut.apply(this, arguments); };
         hu.handlers.BTN_HOME();
@@ -1371,7 +1371,7 @@ async function appFrames() {
     }
     // Send logs to the developer: the menu entry asks first (Send / Cancel), then the code; the error screen's second button
     {
-        const ASK = 'Send RideTube\'s recent logs to the developer?', tgt = (k) => disp.pageTargets.find((x) => x.key === k);
+        const ASK = 'Send BCS YouTube\'s recent logs to the developer?', tgt = (k) => disp.pageTargets.find((x) => x.key === k);
         const sends = () => d.cmds('send_logs').length;
         const APP = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'bcs_youtube', 'app.json'), 'utf8')).version;
         hu.handlers.BTN_LOGS();

@@ -1,5 +1,5 @@
 {
-  "BCS YouTube search": "BCS YouTube 검색",
+  "YouTube search": "YouTube 검색",
   "Video in the car: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History and playlists (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the bcs-youtube-d tool.": "차에서 보는 동영상: 비공식 YouTube 클라이언트입니다. 차에서 로그인하면 홈, 구독, 나중에 볼 동영상, 시청 기록, 재생목록을 보고, 검색·채널·챕터를 쓸 수 있습니다. 소리는 차의 미디어 플레이어로 나오고, 화면은 주차 중에만 나옵니다(주행 중에는 팟캐스트 화면). bcs-youtube-d 도구가 필요합니다.",
   "Play": "재생",
   "Pause": "일시정지",
@@ -33,7 +33,7 @@
   "Version": "버전",
   "Language": "언어",
   "Auto": "자동",
-  "Fill the screen (crops the video; off: black side bars)": "화면 채우기 (동영상을 잘라 맞춤, 끄면 양옆 검은 띠)",
+  "Picture size: Fit (off) / Fill (on, crops video)": "화면 크기: 맞춤 (끔) / 채우기 (켜짐, 동영상 잘림)",
   "Video quality": "동영상 화질",
   "Auto (720p on Wi-Fi, 480p on phone data)": "자동 (Wi-Fi에서 720p, 휴대폰 데이터에서 480p)",
   "480p (less data)": "480p (데이터 적게)",
@@ -131,7 +131,6 @@
   "Scan with the camera to go on from": "카메라로 스캔해서 여기서부터 이어 보기",
   "Quality": "화질",
   "Zoom": "확대",
-  "Unzoom": "확대 해제",
   "Try again": "다시 시도",
   "Close": "닫기",
   "Resumed at {time}": "{time}부터 이어서 재생",
@@ -281,5 +280,7 @@
   "A video with no chapters gets chapters from Ask": "챕터가 없는 동영상은 질문하기에서 챕터를 받습니다",
   "Repeat plays the video again and again": "반복 재생은 동영상을 계속 다시 재생합니다",
   "The cluster and head-up display show what plays next": "계기판과 헤드업 디스플레이에 다음 재생 항목이 표시됩니다",
-  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "플레이어에서 터치패드 포인터가 보이고 두 손가락으로 댓글과 질문하기를 스크롤합니다"
+  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "플레이어에서 터치패드 포인터가 보이고 두 손가락으로 댓글과 질문하기를 스크롤합니다",
+  "Fit": "맞춤",
+  "Fill": "채우기"
 }

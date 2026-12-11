@@ -1,5 +1,5 @@
 {
-  "BCS YouTube search": "Ricerca BCS YouTube",
+  "YouTube search": "Ricerca YouTube",
   "Video in the car: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History and playlists (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the bcs-youtube-d tool.": "Video in auto: un client non ufficiale per YouTube. Home, Iscrizioni, Guarda dopo, Cronologia e playlist (con accesso in auto), ricerca, canali e capitoli; l'audio dal lettore multimediale dell'auto, l'immagine solo da fermi (vista podcast in marcia). Richiede lo strumento bcs-youtube-d.",
   "Play": "Avvia",
   "Pause": "Pausa",
@@ -33,7 +33,7 @@
   "Version": "Versione",
   "Language": "Lingua",
   "Auto": "Auto",
-  "Fill the screen (crops the video; off: black side bars)": "Riempi lo schermo (taglia il video; no: bande nere ai lati)",
+  "Picture size: Fit (off) / Fill (on, crops video)": "Dimensione immagine: Adatta (off) / Riempi (on, ritaglia il video)",
   "Video quality": "Qualità video",
   "Auto (720p on Wi-Fi, 480p on phone data)": "Auto (720p su Wi-Fi, 480p con dati mobili)",
   "480p (less data)": "480p (meno dati)",
@@ -131,7 +131,6 @@
   "Scan with the camera to go on from": "Inquadra con la fotocamera per riprendere da",
   "Quality": "Qualità",
   "Zoom": "Zoom",
-  "Unzoom": "No zoom",
   "Try again": "Riprova",
   "Close": "Chiudi",
   "Resumed at {time}": "Ripreso da {time}",
@@ -280,5 +279,7 @@
   "A video with no chapters gets chapters from Ask": "Un video senza capitoli riceve i capitoli da Chiedi",
   "Repeat plays the video again and again": "Ripeti riproduce il video ancora e ancora",
   "The cluster and head-up display show what plays next": "Quadro strumenti e head-up display mostrano cosa viene dopo",
-  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "Nel lettore il touchpad mostra il suo puntatore e due dita scorrono Commenti e Chiedi"
+  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "Nel lettore il touchpad mostra il suo puntatore e due dita scorrono Commenti e Chiedi",
+  "Fit": "Adatta",
+  "Fill": "Riempi"
 }

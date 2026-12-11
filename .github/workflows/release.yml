@@ -1,0 +1,126 @@
+# Builds BCS YouTube for iDrive 7 and/or iDrive 8 and publishes the GitHub releases the BCS Store reads:
+#   https://github.com/bcs-asia/bcs-apps/releases/download/id7/catalog.json
+#   https://github.com/bcs-asia/bcs-apps/releases/download/id8/catalog.json
+# Run it from the Actions tab: "Build and release BCS YouTube" -> Run workflow.
+# publish = false only builds and keeps the files as a workflow artifact (to look at before cars can get them).
+name: Build and release BCS YouTube
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which head unit
+        type: choice
+        options: [both, id7, id8]
+        default: both
+      publish:
+        description: Publish to the id7 / id8 releases (cars can install it)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  id7:
+    if: inputs.target == 'both' || inputs.target == 'id7'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SOURCE_DATE_EPOCH: "0"
+      PYTHON: python3.12
+      YTFETCH_TESTS: warn
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg file python3.12 >/dev/null
+          git clone --depth 1 https://github.com/robertnisipeanu/mgu-store "$RUNNER_TEMP/mgu-store"
+          echo "MGU_STORE=$RUNNER_TEMP/mgu-store" >> "$GITHUB_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: oap-sdk placeholder (the car links BMW's own; release.py strips it from the package)
+        working-directory: id7
+        run: |
+          mkdir -p oap-sdk
+          echo "module.exports = {}; // placeholder" > oap-sdk/index.js
+          echo '{"name":"oap-sdk","version":"0.0.0-placeholder"}' > oap-sdk/package.json
+      - name: Tests
+        working-directory: id7
+        run: |
+          for t in kit/tools/test_life.js kit/tools/test_loop.js kit/tools/test_parked.js kit/tools/test_qr.js kit/tools/test_ridetube.js tools/test_sequences.js; do
+            echo "== $t"; node "$t" | tail -1
+          done
+      - name: ytdec (head-unit video decoder, built in Docker)
+        working-directory: id7/native/ytdec
+        run: make target && file build/target/ytdec
+      - name: App package
+        working-directory: id7
+        run: |
+          python3 kit/tools/build.py bcs_youtube
+          node kit/tools/test_runtime.js | tail -1
+      - name: Service bcs-youtube-d
+        working-directory: id7/native/bcs-youtube-d
+        run: ./build.sh
+      - name: Full-width touch tool
+        working-directory: id7/native/mgu-render-id7-touch
+        run: node "$MGU_STORE/deploy/hu" artifact . --out dist
+      - name: Release files
+        working-directory: id7
+        run: python3 tools/release.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bcs-youtube-id7
+          path: id7/dist/release/
+      - name: Publish release id7
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view id7 >/dev/null 2>&1 || gh release create id7 --title "BCS YouTube for iDrive 7" \
+            --notes "BCS Store catalog for iDrive 7: https://github.com/${{ github.repository }}/releases/download/id7/catalog.json"
+          gh release upload id7 id7/dist/release/* --clobber
+
+  id8:
+    if: inputs.target == 'both' || inputs.target == 'id8'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SOURCE_DATE_EPOCH: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg file >/dev/null
+          git clone --depth 1 https://github.com/robertnisipeanu/mgu-store "$RUNNER_TEMP/mgu-store"
+          echo "MGU_STORE=$RUNNER_TEMP/mgu-store" >> "$GITHUB_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: ytdec (head-unit video decoder, built in Docker)
+        working-directory: id8/native/ytdec
+        run: make target && file build/target/ytdec
+      - name: Build, test and lay out the release (tools/release_id8.sh)
+        working-directory: id8
+        run: sh tools/release_id8.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bcs-youtube-id8
+          path: id8/dist/release/
+      - name: Publish release id8
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view id8 >/dev/null 2>&1 || gh release create id8 --title "BCS YouTube for iDrive 8" \
+            --notes "BCS Store catalog for iDrive 8: https://github.com/${{ github.repository }}/releases/download/id8/catalog.json"
+          gh release upload id8 id8/dist/release/* --clobber

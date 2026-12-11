@@ -1,5 +1,5 @@
 {
-  "BCS YouTube search": "Recherche BCS YouTube",
+  "YouTube search": "Recherche YouTube",
   "Video in the car: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History and playlists (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the bcs-youtube-d tool.": "Vidéo en voiture : un client non officiel pour YouTube. Votre Accueil, Abonnements, À regarder plus tard, Historique et playlists (connecté dans la voiture), recherche, chaînes et chapitres ; le son par le lecteur multimédia, l'image seulement à l'arrêt (vue podcast en roulant). Requiert l'outil bcs-youtube-d.",
   "Play": "Lire",
   "Pause": "Pause",
@@ -33,7 +33,7 @@
   "Version": "Version",
   "Language": "Langue",
   "Auto": "Auto",
-  "Fill the screen (crops the video; off: black side bars)": "Remplir l'écran (rogne la vidéo ; sinon : bandes noires)",
+  "Picture size: Fit (off) / Fill (on, crops video)": "Taille de l'image : Ajuster (non) / Remplir (oui, rogne la vidéo)",
   "Video quality": "Qualité vidéo",
   "Auto (720p on Wi-Fi, 480p on phone data)": "Auto (720p en Wi-Fi, 480p en données mobiles)",
   "480p (less data)": "480p (économe)",
@@ -131,7 +131,6 @@
   "Scan with the camera to go on from": "Scannez avec la caméra pour reprendre depuis",
   "Quality": "Qualité",
   "Zoom": "Zoom",
-  "Unzoom": "Dézoom",
   "Try again": "Réessayer",
   "Close": "Fermer",
   "Resumed at {time}": "Reprise à {time}",
@@ -281,5 +280,7 @@
   "A video with no chapters gets chapters from Ask": "Une vidéo sans chapitres reçoit des chapitres de Demander",
   "Repeat plays the video again and again": "Répéter relit la vidéo en boucle",
   "The cluster and head-up display show what plays next": "Le combiné et l'affichage tête haute montrent la suite",
-  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "Dans le lecteur, le pavé tactile montre son pointeur et deux doigts font défiler Commentaires et Demander"
+  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "Dans le lecteur, le pavé tactile montre son pointeur et deux doigts font défiler Commentaires et Demander",
+  "Fit": "Ajuster",
+  "Fill": "Remplir"
 }

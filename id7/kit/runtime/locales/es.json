@@ -1,5 +1,5 @@
 {
-  "BCS YouTube search": "Buscar en BCS YouTube",
+  "YouTube search": "Buscar en YouTube",
   "Video in the car: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History and playlists (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the bcs-youtube-d tool.": "Vídeo en el coche: un cliente no oficial de YouTube. Tu Inicio, Suscripciones, Ver más tarde, Historial y listas (con sesión iniciada en el coche), búsqueda, canales y capítulos; el sonido por el reproductor del coche, la imagen solo aparcado (vista de podcast al conducir). Requiere la herramienta bcs-youtube-d.",
   "Play": "Reproducir",
   "Pause": "Pausa",
@@ -33,7 +33,7 @@
   "Version": "Versión",
   "Language": "Idioma",
   "Auto": "Auto",
-  "Fill the screen (crops the video; off: black side bars)": "Llenar la pantalla (recorta el vídeo; no: barras negras laterales)",
+  "Picture size: Fit (off) / Fill (on, crops video)": "Tamaño de imagen: Ajustar (no) / Rellenar (sí, recorta el vídeo)",
   "Video quality": "Calidad de vídeo",
   "Auto (720p on Wi-Fi, 480p on phone data)": "Auto (720p con Wi-Fi, 480p con datos móviles)",
   "480p (less data)": "480p (menos datos)",
@@ -131,7 +131,6 @@
   "Scan with the camera to go on from": "Escanea con la cámara para seguir desde",
   "Quality": "Calidad",
   "Zoom": "Zoom",
-  "Unzoom": "Sin zoom",
   "Try again": "Reintentar",
   "Close": "Cerrar",
   "Resumed at {time}": "Reanudado en {time}",
@@ -280,5 +279,7 @@
   "A video with no chapters gets chapters from Ask": "Un vídeo sin capítulos recibe capítulos de Preguntar",
   "Repeat plays the video again and again": "Repetir reproduce el vídeo una y otra vez",
   "The cluster and head-up display show what plays next": "El cuadro de instrumentos y el head-up display muestran lo que sigue",
-  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "En el reproductor, el touchpad muestra su puntero y dos dedos desplazan Comentarios y Preguntar"
+  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "En el reproductor, el touchpad muestra su puntero y dos dedos desplazan Comentarios y Preguntar",
+  "Fit": "Ajustar",
+  "Fill": "Rellenar"
 }
