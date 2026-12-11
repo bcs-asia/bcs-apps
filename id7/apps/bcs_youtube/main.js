@@ -53,7 +53,6 @@ const path = require('path');
 const mgu = require('./kit/mgu');
 const G = require('./kit/gauges');
 const QR = require('./kit/qr');
-const activation = require('./bcs_activation_check');
 const { t: translate, plural, dict, getLanguage, setLanguage, languages, BAKED } = require('./kit/i18n');
 
 function message(key, values) {
@@ -120,29 +119,6 @@ process.on('uncaughtException', (e) => { try { mgu.log.error('uncaught', e); } c
 
 mgu.run({
     async start(ctx) {
-        // Activation (bcs_activation_check.js): the same signed token BCS Store checks, written once for the whole
-        // car by the BCS Installer. Checked before anything else touches ctx.settings - the grandfathering evidence
-        // is whether this app's own settings file already existed, which the next few lines would otherwise create.
-        const gate = activation.status(ctx.dataDir, ctx.settings.file);
-        if (!gate.active) {
-            ctx.log.warn('bcs youtube: not activated for this vehicle (' + gate.reason + ')');
-            const LOCK = ['BCS YouTube', '', 'Not activated for this vehicle.', 'Activate with the BCS Installer.'];
-            ctx.loop('VIEW', 1, () => {
-                const cv = ctx.canvas(1600, 520).clear('#0f0f0f');
-                const sizes = { 0: 34 }, lineH = 36;
-                let y = 520 / 2 - (LOCK.length * lineH) / 2;
-                LOCK.forEach((line, i) => {
-                    if (line) {
-                        const size = sizes[i] || 22;
-                        const w = cv.textWidth(line, size, { literal: true, font: i === 0 ? 'bold' : 'regular' });
-                        cv.text(line, (1600 - w) / 2, y, size, '#ffffff', { literal: true, font: i === 0 ? 'bold' : 'regular' });
-                    }
-                    y += lineH;
-                });
-                return ctx.ui.image('VIEW_GFX', cv);
-            });
-            return;
-        }
         const { ui, settings, log } = ctx;
         // What's new (news.js): read before anything is saved, so a first install is told from an update
         const news = require('./news'), newsAt = news.due(settings.get('seen_series'), fs.existsSync(settings.file), APP_VERSION);

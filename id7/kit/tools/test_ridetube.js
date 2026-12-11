@@ -403,17 +403,6 @@ async function appFrames() {
     process.env.MGU_RENDERD_FILE = file;
     const vfile = process.env.MGU_YT_VIDEO = path.join(dir, 'mgu-video-ridetube');
     const { headUnit } = require('./hu-stub');
-    // BCS activation (bcs_activation_check.js): a test car holds no signed token - the check says active here, the
-    // real check is tested on its own (apps/bcs_youtube/test_activation_check.js); the lock screen is checked below
-    const gateMod = require(path.join(stage, 'source', 'javascript', 'bcs_activation_check.js'));
-    const realStatus = gateMod.status;
-    let gateSays = { active: true, reason: 'test car' };
-    gateMod.status = () => gateSays;
-    {   // a car with no token: the lock screen, nothing asked of the service
-        const lockDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bcs-lock-'));
-        assert.strictEqual(realStatus(lockDir, path.join(lockDir, 'settings.json')).active, false, 'no token, a fresh install: locked');
-        console.log('ok   activation: a fresh install with no token is locked');
-    }
     const hu = headUnit(stage, { dataDir: dir, fresh: true, image: () => Promise.resolve(), log: quiet });
     const disp = hu.display;
     { const pres = disp.present.bind(disp); disp.present = (n, cv, si) => { hu.lastCv = cv; return pres(n, cv, si); }; }
