@@ -514,6 +514,12 @@ async function appFrames() {
         // BCS: Zoom (the expand button) - each press the next of Fit, Stretch, Fill, no list; kept
         hu.ctx.settings.set('picture', 'fit');
         await hu.loopFn();
+        // a service before 0.5.14 (no captions cap) has no Stretch: Fit -> Fill
+        disp.pageTargets.find((t) => t.key === 'ov:zoom').run();
+        await lastIs(d, { cmd: 'fill', on: true, stretch: false }, 'Zoom, older service: Fill after Fit (no Stretch)');
+        hu.ctx.settings.set('picture', 'fit');
+        d.send({ ev: 'hello', service: '0.5.14', caps: ['loop', 'captions'] });
+        await sleep(50); await hu.loopFn();
         disp.pageTargets.find((t) => t.key === 'ov:zoom').run();
         await lastIs(d, { cmd: 'fill', on: false, stretch: true }, 'Zoom: Stretch after Fit');
         await hu.loopFn();
@@ -522,6 +528,8 @@ async function appFrames() {
         await lastIs(d, { cmd: 'fill', on: true, stretch: false }, 'Zoom: Fill after Stretch');
         assert.strictEqual(hu.ctx.settings.get('picture'), 'fill');
         await hu.loopFn();
+        d.send({ ev: 'hello', service: '0.5.8', caps: ['loop'] });   // back to the older service for the checks below (no CC key)
+        await sleep(50); await hu.loopFn();
         hu.ctx.settings.set('quality', 'auto'); hu.ctx.settings.set('picture', 'stretch');
         await hu.loopFn();
         disp.pageTargets.find((t) => t.key === 'ov:qr').run();
@@ -660,7 +668,13 @@ async function appFrames() {
             speedH({ speedVehicleCentreOfGravity: 0 }); await sleep(300); await hu.loopFn();   // (parked: the full overlay)
             disp.pageTargets.find((t) => t.key === 'ov:back').run();
             await sleep(100); await hu.loopFn();
+            // an older service: no Stretch on the page (it needs bcs-youtube-d 0.5.14+)
+            strs.length = 0;
             disp.pageTargets.find((t) => t.key === 'rail:more').run();
+            await sleep(100); await hu.loopFn();
+            assert.ok(keys().indexOf('set:picture:stretch') < 0 && keys().indexOf('set:picture:fit') >= 0, 'older service: no Stretch: ' + keys());
+            assert.ok(strs.some((t) => /^Update the BCS TUBE service/.test(t)), 'and why: ' + strs.slice(-40).join('|'));
+            d.send({ ev: 'hello', service: '0.5.14', caps: ['loop', 'captions'] });
             await sleep(100); await hu.loopFn();
             const k = keys();
             ['set:picture:fit', 'set:picture:stretch', 'set:picture:fill', 'set:quality:1080', 'set:repeat:next', 'set:repeat:repeat', 'set:btn:language',
@@ -670,6 +684,20 @@ async function appFrames() {
             await lastIs(d, { cmd: 'fill', on: false, stretch: false }, 'Settings: Fit applied to the video playing');
             assert.strictEqual(hu.ctx.settings.get('picture'), 'fit', 'Fit kept');
             await hu.loopFn();
+            {   // each choice row: its pills side by side, none on another (the drawing once put every pill at the row's end)
+                const row = (re) => disp.pageTargets.filter((t) => re.test(t.key)).sort((a1, b1) => a1.x - b1.x);
+                [/^set:picture:/, /^set:quality:/, /^set:repeat:/, /^set:battery:/].forEach((re) => {
+                    const r = row(re);
+                    r.slice(1).forEach((t, i) => assert.ok(t.x >= r[i].x + r[i].w - 8, re + ' pills apart'));
+                });
+                const pl = [], rr = RecP.roundRect;
+                RecP.roundRect = function (x, y, w, h) { if (h === 46) pl.push(Math.round(x) + ':' + Math.round(y)); return rr.apply(this, arguments); };
+                dirtyFrame: { disp.onPageFocus(null); await sleep(300); await hu.loopFn(); }
+                RecP.roundRect = rr;
+                assert.ok(new Set(pl).size >= 16, 'the pills drawn at their own places: ' + Array.from(new Set(pl)).join(','));
+            }
+            d.send({ ev: 'hello', service: '0.5.8', caps: ['loop'] });   // the older service again for the checks below
+            await sleep(100); await hu.loopFn();
             disp.pageTargets.find((t) => t.key === 'set:skip_ads').run();
             assert.strictEqual(hu.ctx.settings.get('skip_ads'), false, 'Skip ads off');
             await hu.loopFn();

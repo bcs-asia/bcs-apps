@@ -327,7 +327,10 @@ mgu.run({
         const QUALITIES = ['auto', '1080', '720', '480', '360'];   // app.json's Video quality values, in the list's order (BCS: 1080)
         // BCS: the picture size - Fit (the whole picture, bars), Stretch (the whole picture over the whole screen), Fill (crops)
         const PICTURES = ['fit', 'stretch', 'fill'];
-        const picMode = () => { const p = settings.get('picture'); return PICTURES.indexOf(p) >= 0 ? p : 'fit'; };   // (BCS: Fit by default, the choice kept)
+        // BCS: Stretch needs bcs-youtube-d 0.5.14+ (its ytdec --stretch); 0.5.14 is also the first with captions, so that cap tells
+        const canStretch = () => model.can('captions');
+        const picList = () => (canStretch() ? PICTURES : PICTURES.filter((v) => v !== 'stretch'));
+        const picMode = () => { const p = settings.get('picture'); return picList().indexOf(p) >= 0 ? p : 'fit'; };   // (BCS: Fit by default, the choice kept)
         const PIC_LABEL = { fit: 'Fit', stretch: 'Stretch', fill: 'Fill' };
         let picker = null;                                 // BCS: the list open over Quality ('q') or Picture size ('z')
         // BCS: subtitles (CC) - offered when the service has them (cap captions); on or off kept in the settings ("cc").
@@ -847,14 +850,14 @@ mgu.run({
             const cb = SH - 168, h = 76, qv = String(settings.get('quality') || 'auto');
             const cc = ccCan(), ccw = 140, x0 = LX + 40;
             const qw = Math.round(cv.textWidth(translate('Quality'), 22, LIT) + cv.textWidth(qv === 'auto' ? translate('Auto') : qv + 'p', 24, LITB) + 84);
-            const zt = translate('Fit') + ' · ' + translate('Stretch') + ' · ' + translate('Fill');
+            const zt = picList().map((v) => translate(PIC_LABEL[v])).join(' · ');
             const zw = Math.round(110 + Math.max(cv.textWidth(translate(PIC_LABEL[picMode()]), 26, LITB), cv.textWidth(zt, 17, LIT)));
             const y = pane ? cb - 150 : cb - h / 2;
             return { cb, h, y, cc, ccx: x0, ccw, qx: x0 + (cc ? ccw + 14 : 0), qw, zx: SW - 40 - zw, zw };
         }
         // BCS: the rows of the open list (kind 'q': Video quality, 'z': Picture size), upwards from above its button at qx / zx
         function pickList(kind, qx, zx, cy) {
-            const vals = kind === 'q' ? QUALITIES : PICTURES, cur = kind === 'q' ? String(settings.get('quality') || 'auto') : picMode();
+            const vals = kind === 'q' ? QUALITIES : picList(), cur = kind === 'q' ? String(settings.get('quality') || 'auto') : picMode();
             const rh = 58, w = kind === 'q' ? 150 : 170, h = vals.length * rh + 12, bx = kind === 'q' ? qx : zx;
             const x = Math.round(bx - w / 2), y = Math.max(8, cy - 60 - h);
             const rows = vals.map((v, i) => ({
@@ -1654,11 +1657,11 @@ mgu.run({
                 let px = x;
                 opts.forEach(([v, label]) => {
                     const k = 'set:' + key + ':' + v, w = Math.round(cv.textWidth(label, 24, LITB) + 44), on = v === cur;
+                    const x0 = px;   // (each pill at its own x: the drawing runs after the loop, when px is past the row)
                     pills.push(() => {
-                        cv.roundRect(px, y, w, PH, PH / 2, f(k) ? '#ffffff' : on ? C.red : '#2a2a2a');
-                        cv.text(label, px + w / 2, y + 31, 24, f(k) ? '#0f0f0f' : '#ffffff', { literal: true, font: on ? 'bold' : undefined, align: 'center' });
+                        cv.roundRect(x0, y, w, PH, PH / 2, f(k) ? '#ffffff' : on ? C.red : '#2a2a2a');
+                        cv.text(label, x0 + w / 2, y + 31, 24, f(k) ? '#0f0f0f' : '#ffffff', { literal: true, font: on ? 'bold' : undefined, align: 'center' });
                     });
-                    const x0 = px;
                     later.push(() => cv.target(x0 - 4, y - 4, w + 8, PH + 8, () => { if (v !== cur) pick(v); dirty = true; }, k, PH / 2));
                     px += w + GAPX;
                 });
@@ -1682,7 +1685,9 @@ mgu.run({
             const ROW = 86;
             let ly = y + 30;
             label(LX, ly, translate('Picture size'));
-            choices('picture', LX, ly + 12, PICTURES.map((v) => [v, translate(PIC_LABEL[v])]), picMode(),
+            if (!canStretch() && model.connected) cv.text(fit(cv, translate('Update the BCS TUBE service in the MGU Store'), 18, colW - cv.textWidth(translate('Picture size'), 24, LIT) - 24, LIT),
+                LX + cv.textWidth(translate('Picture size'), 24, LIT) + 16, ly, 18, C.amber, LIT);
+            choices('picture', LX, ly + 12, picList().map((v) => [v, translate(PIC_LABEL[v])]), picMode(),
                 (v) => { settings.set('picture', v); });
             ly += ROW;
             label(LX, ly, translate('Video quality'));
@@ -2142,7 +2147,7 @@ mgu.run({
                 });
                 // right: Zoom - the expand icon and the mode; each press the next of Fit, Stretch, Fill (kept)
                 const pm = picMode();
-                pctl('ov:zoom', G.zx, G.y, G.zw, G.h + 8, () => { const nx = PICTURES[(PICTURES.indexOf(pm) + 1) % PICTURES.length]; settings.set('picture', nx); }, (c, f) => {
+                pctl('ov:zoom', G.zx, G.y, G.zw, G.h + 8, () => { const pl = picList(), nx = pl[(pl.indexOf(pm) + 1) % pl.length]; settings.set('picture', nx); }, (c, f) => {
                     const ix = G.zx + 46, iy = G.y + (G.h + 8) / 2;
                     if (!f) cv.circle(ix, iy, 28, '#ffffff1f');
                     cv.polyline([[ix - 15, iy - 4], [ix - 15, iy - 15], [ix - 4, iy - 15]], 3, c); cv.line(ix - 15, iy - 15, ix - 4, iy - 4, 3, c);

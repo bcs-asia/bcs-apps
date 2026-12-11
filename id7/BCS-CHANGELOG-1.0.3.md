@@ -54,3 +54,10 @@ BCS TUBE 1.0.5 (iDrive 7), service bcs-youtube-d 0.5.14, 2026-12-11:
 
 Activation removed 2026-12-11: BCS no longer uses the activation token; the token check (bcs_activation_check.js) and
 its lock screen are gone from BCS YouTube / BCS TUBE. Nothing reads /var/opt/bcs-activation/token.json any more.
+
+BCS TUBE 1.0.6 (iDrive 7), 2026-12-11:
+- Settings: the choice rows (Picture size, Video quality, When a video ends, 12 V battery) drew every pill at the row's
+  end, one over another; each is drawn at its own place again (the taps were already right). A test now checks it.
+- Stretch only where the service has it (bcs-youtube-d 0.5.14+, told by its captions cap): with an older service the
+  Zoom button goes Fit -> Fill and Settings shows "Update the BCS TUBE service" next to Picture size. A Stretch chosen
+  earlier plays as Fit until the service is updated.
