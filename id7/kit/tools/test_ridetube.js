@@ -495,20 +495,25 @@ async function appFrames() {
         assert.deepStrictEqual(bar(), [], 'no bar where the kit runs the screen');
         assert.ok(pl.extra > 0, 'so the page reaches the screen bottom: extra ' + pl.extra);
         assert.deepStrictEqual(frame().vrect, [0, 0, pl.w, pl.h], 'the player: the video over the whole screen at once');
-        assert.deepStrictEqual(keys(), ['ov:back', 'ov:qr', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:bar'], 'the overlay controls');
+        assert.deepStrictEqual(keys(), ['ov:back', 'ov:qr', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:prev', 'ov:next', 'ov:q', 'ov:zoom', 'ov:bar'], 'the overlay controls (BCS: Previous, Next)');
         {   // Repeat sits between Close and -10 s, apart from both
             const r = (k) => disp.pageTargets.find((t) => t.key === k), apart = (a, b) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
             assert.ok(apart(r('ov:repeat'), r('ov:close')) && apart(r('ov:repeat'), r('ov:rw')), 'Repeat clear of Close and -10 s');
         }
-        // Quality: auto -> 720 (the setting too); zoom: whole picture (default, 0.3.6) -> fill
+        // BCS: Quality and Picture size open a list upwards; a row picks (auto, 1080, 720, 480, 360 / fit, stretch, fill)
         disp.pageTargets.find((t) => t.key === 'ov:q').run();
-        await lastIs(d, { cmd: 'quality', quality: '720' }, 'Quality: the next one');
-        assert.strictEqual(hu.ctx.settings.get('quality'), '720');
         await hu.loopFn();
+        disp.pageTargets.find((t) => t.key === 'ov:pk:1').run();
+        await lastIs(d, { cmd: 'quality', quality: '1080' }, 'Quality: 1080p picked from the list');
+        assert.strictEqual(hu.ctx.settings.get('quality'), '1080');
+        await hu.loopFn();
+        assert.ok(!disp.pageTargets.some((t) => /^ov:pk:/.test(t.key)), 'the list closed');
         disp.pageTargets.find((t) => t.key === 'ov:zoom').run();
-        await lastIs(d, { cmd: 'fill', on: true }, 'Zoom: fill the screen');
-        assert.strictEqual(hu.ctx.settings.get('fill'), true);
-        hu.ctx.settings.set('quality', 'auto'); hu.ctx.settings.set('fill', false);
+        await hu.loopFn();
+        disp.pageTargets.find((t) => t.key === 'ov:pk:2').run();
+        await lastIs(d, { cmd: 'fill', on: true, stretch: false }, 'Picture size: Fill picked');
+        assert.strictEqual(hu.ctx.settings.get('picture'), 'fill');
+        hu.ctx.settings.set('quality', 'auto'); hu.ctx.settings.set('picture', 'stretch');
         await hu.loopFn();
         disp.pageTargets.find((t) => t.key === 'ov:qr').run();
         await hu.loopFn();
@@ -575,15 +580,15 @@ async function appFrames() {
         nS = d.cmds('seek').length;
         tap(Z); await hu.loopFn(); tap(Z);
         await sleep(500);
-        assert.deepStrictEqual([d.cmds('seek').length, d.cmds('fill').slice(nFill).map((x) => x.on)], [nS, [true, false]], 'a double tap on Zoom: Zoom twice, no seek');
+        assert.deepStrictEqual([d.cmds('seek').length, d.cmds('fill').length], [nS, nFill], 'a double tap on Picture size: its list opened and closed, no seek');
         parkedNow(); disp.onTap(800, 300); await sleep(300); await hu.loopFn();    // (controls hidden)
         assert.ok(disp.pageTargets.every((t) => t.w > 1000), 'controls hidden');
         tap(Z); await hu.loopFn(); tap(Z);
         await sleep(500);
         assert.deepStrictEqual(d.cmds('seek').slice(nS), [{ cmd: 'seek', ms: 60000 }], 'controls hidden: a double tap where Zoom shows is +10 s');
-        assert.strictEqual(d.cmds('fill').length, nFill + 2, 'and not a Zoom');
+        assert.strictEqual(d.cmds('fill').length, nFill, 'and not a Picture size');
         assert.strictEqual(d.cmds('pause').length, nPause1, 'double taps never pause');
-        hu.ctx.settings.set('fill', false);
+        hu.ctx.settings.set('picture', 'stretch');
         d.send({ ev: 'time', elapsed: 21000, total: 200000 });
         await sleep(300); await hu.loopFn();
         console.log('ok   double tap on the picture\'s left / right third: -10 s / +10 s a tap, the controls keep theirs');
@@ -604,7 +609,7 @@ async function appFrames() {
         disp.onTap(800, 300);
         await hu.loopFn();
         const hid = disp.pageTargets;
-        assert.ok(hid.length === 10 && hid.every((t) => t.w > 1000 && t.h > 500), 'a tap beside them: hidden, each key the whole screen');
+        assert.ok(hid.length === 12 && hid.every((t) => t.w > 1000 && t.h > 500), 'a tap beside them: hidden, each key the whole screen');
         assert.deepStrictEqual(frame().vrect, [0, 0, pl.w, pl.h], 'the video stays whole');
         const pauses = d.cmds('pause').length;
         hid.find((t) => t.key === 'ov:play').run();       // (as the controller pressed on its key, or a tap)
@@ -722,7 +727,7 @@ async function appFrames() {
         hu.handlers.BTN_RESULTS();           // (the search's results page)
         await hu.loopFn();
         const ks = keys();
-        assert.deepStrictEqual(ks.slice(0, 4), ['rail:search', 'rail:home', 'rail:subs', 'rail:wl'], 'the rail first: ' + ks);
+        assert.deepStrictEqual(ks.slice(0, 4), ['rail:home', 'rail:search', 'rail:subs', 'rail:collection'], 'the rail first (BCS order): ' + ks);
         assert.ok(ks.indexOf('rail:library') < 0, 'no Library');
         assert.ok(ks.indexOf('rail:player') < 0, 'nothing playing: no Playing');
         assert.ok(ks.indexOf('r:1:lib1') > 3 && ks.indexOf('r:1:lib2') > 3, 'then the tiles: ' + ks);
@@ -2038,14 +2043,14 @@ function wp10Unit() {
         moving: () => moving, type: () => typed++, run: (q) => ran.push(q), menu: () => ran.push('MENU'), flash: (s) => flashed.push(s), changed: () => changed++, glyphs: () => ({ KEYS: X, ALL: X, X }) });
     assert.deepStrictEqual([page.list(), store.recent], [['old one', 'old two'], ['old one', 'old two']], '0.4\'s recent.json taken over once (bad rows dropped), into the settings');
     const ids = () => page.sections((x) => x)[0].items.map((r) => r.id);
-    assert.deepStrictEqual(ids(), ['::type', '::menu', '::recent0', '::recent1', '::clear'], 'Type a search, Menu, the recents, Clear');
-    page.sections((x) => x)[0].items[4].act();
-    assert.deepStrictEqual([page.list(), store.recent, changed, ids()], [[], [], 1, ['::type', '::menu']], 'Clear: none left (saved, the HMI menu told), no Clear tile');
+    assert.deepStrictEqual(ids(), ['::type', '::recent0', '::recent1', '::clear'], 'Type a search, the recents, Clear (BCS: no Menu tile)');
+    page.sections((x) => x)[0].items[3].act();
+    assert.deepStrictEqual([page.list(), store.recent, changed, ids()], [[], [], 1, ['::type']], 'Clear: none left (saved, the HMI menu told), no Clear tile');
     assert.strictEqual(page.sections((x) => x).length, 1, 'empty: no search yet, the row alone');
     for (let i = 0; i < 12; i++) page.add('q' + i);
     page.add('Q3');
     assert.deepStrictEqual(store.recent, ['Q3', 'q11', 'q10', 'q9', 'q8', 'q7', 'q6', 'q5', 'q4', 'q2'], 'at most 10, newest first, one row per search (case aside)');
-    page.sections((x) => x)[0].items[3].act();
+    page.sections((x) => x)[0].items[2].act();
     assert.deepStrictEqual(ran, ['q11'], 'a recent pressed runs it');
     // typing: parked, the keyboard; driving, why not (the keyboard never asked)
     const typeTile = () => page.sections((x) => x)[0].items[0];
@@ -2055,8 +2060,7 @@ function wp10Unit() {
     assert.strictEqual(typeTile().sub, 'Typing works only while parked', 'driving: the tile says why');
     typeTile().act();
     assert.deepStrictEqual([typed, flashed], [2, []], 'driving: the press goes to type(), which says why (main.js, the frame test)');
-    page.sections((x) => x)[0].items[1].act();
-    assert.strictEqual(ran.slice(-1)[0], 'MENU', 'Menu: the HMI menu');
+    assert.strictEqual(page.sections((x) => x)[0].items[1].id, '::recent0', 'BCS: no Menu tile, the recents follow Type a search');
     // the results row: searching, an error, nothing found, results (shown() applied)
     const second = () => page.sections((r) => r.filter((x) => !x.hide))[1];
     model.q = 'cats'; model.searching = true;
@@ -2067,6 +2071,11 @@ function wp10Unit() {
     assert.deepStrictEqual([second().title, second().sub], ['Nothing found for "cats"', 'Try other words']);
     model.results = [{ id: 'a' }, { id: 'b', hide: true }];
     assert.deepStrictEqual([second().title, second().items, second().grid], ['Results for “cats”', [{ id: 'a' }], true]);
+    // BCS: the X in the results' heading clears the search and its results (the page told)
+    model.clearSearch = () => { model.q = null; model.results = []; model.searchError = null; model.searching = false; };
+    const before = changed;
+    second().close();
+    assert.deepStrictEqual([model.q, model.results, page.sections((x) => x).length, changed], [null, [], 1, before + 1], 'X: no search left, the row alone');
     // a later start reads the settings, not the old file
     fs.writeFileSync(legacy, JSON.stringify(['stale']));
     const again = require('../../apps/bcs_youtube/search')({ settings, legacy, model, t: id });
@@ -2104,7 +2113,7 @@ async function wp10Frames(x) {
     // empty: Clear, the row has Type a search and Menu only; the HMI menu's slots go back to the suggestions
     tgt('r:0:::clear').run();
     await drawn();
-    assert.deepStrictEqual(keys().filter((k) => /^r:0:/.test(k)), ['r:0:::type', 'r:0:::menu'], 'cleared: ' + keys());
+    assert.deepStrictEqual(keys().filter((k) => /^r:0:/.test(k)), ['r:0:::type'], 'cleared: ' + keys());
     assert.deepStrictEqual([hu.ctx.settings.get('recent'), hmi.BTN_S1, hmi.BTN_S6], [[], 'Music', 'Trailers'], 'saved empty; the menu: the suggestions');
     // typed while parked: searched, saved first, the results under the row; the controller (in use) onto the first
     disp.onPageFocus('r:0:::type');
@@ -2174,10 +2183,8 @@ async function wp10Frames(x) {
     hu.ctx.settings.set('video_driving', false); await sleep(300); await drawn();
     hu.handlers.BTN_SEARCH(); await sleep(50);
     assert.strictEqual(wp5.spells, sp + 1, 'switched off: no keyboard while driving again');
-    // Menu: the HMI menu (the account, Settings, Send logs)
-    tgt('r:0:::menu').run();
-    await sleep(50);
-    assert.strictEqual(opened.slice(-1)[0], 'MAIN', 'Menu opens the HMI menu');
+    // BCS: no Menu tile on the Search page (the rail's Settings opens the HMI menu)
+    assert.ok(!tgt('r:0:::menu'), 'no Menu tile');
     speed(0);
     hu.ui.open = oo; hu.ui.text = ot;
     console.log('ok   WP10 search page: from the rail, Clear, typed parked (saved, results, the controller on the first), cancelled, error, nothing found, driving: no keyboard (page and menu), Menu');
@@ -2463,7 +2470,7 @@ async function wp12Frames(x) {
     await sleep(80); await settle();
     await sweep('History', [vid('HISTV', 4)]);
     await railTo('search');
-    await sweep('Search', ['::type', '::menu', '::clear']);
+    await sweep('Search', ['::type', '::clear']);
     // the health check (from the HMI menu): the controller onto the page
     hu.handlers.BTN_HEALTH(); d.send({ ev: 'health', key: 'dns', ok: true, text: 'ok' }); d.send({ ev: 'health', done: true });
     await sleep(80); await settle(); await sleep(10); await settle();

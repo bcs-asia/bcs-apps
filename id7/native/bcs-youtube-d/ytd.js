@@ -26,7 +26,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.12';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.13';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
@@ -130,9 +130,9 @@ function monoMs() {
     const t = process.hrtime(); // CLOCK_MONOTONIC on Linux
     return Math.floor(t[0] * 1000 + t[1] / 1e6);
 }
-// the app's Video quality: 360 | 480 | 720, else auto: 720 on Wi-Fi (the uplink's wlan*) or no uplink known, 480 on phone data
+// the app's Video quality: 360 | 480 | 720 | 1080 (BCS), else auto: 720 on Wi-Fi (the uplink's wlan*) or no uplink known, 480 on phone data
 function qualityHeight(q, lease) {
-    if ([360, 480, 720].indexOf(Number(q)) >= 0) return Number(q);
+    if ([360, 480, 720, 1080].indexOf(Number(q)) >= 0) return Number(q);
     return lease && lease.interface && !/^wlan/.test(String(lease.interface)) ? 480 : 720;
 }
 // members-only (or members-first) videos: a badge somewhere in the tile, its shape unknown (no capture) - matched on the text
@@ -2052,13 +2052,14 @@ Daemon.prototype.onLine = function (line) {
     case 'ytdlp': return typeof m.auto === 'boolean' ? this.setYtdlpAuto(m.auto) : this.sendYtdlp();
     case 'search': return this.search(m.q);
     case 'thumb': return this.thumb(m.id);
-    case 'play': return this.play(m.id, m.rect, !!m.fill, m.at, m.quality, m.skip, undefined, m.noUpscale === true, m.next);
+    // BCS: fill is the picture size: true (Fill, crops), 'stretch' (the whole picture over the whole box) or false (Fit)
+    case 'play': return this.play(m.id, m.rect, m.stretch === true ? 'stretch' : !!m.fill, m.at, m.quality, m.skip, undefined, m.noUpscale === true, m.next);
     case 'pause': return this.pause();
     case 'resume': return this.resume();
     case 'seek': return this.seek(m.ms);
     case 'stop': return this.stop('idle');
     case 'video': return this.setVideo(!!m.on);
-    case 'fill': return this.setFill(!!m.on);
+    case 'fill': return this.setFill(m.stretch === true ? 'stretch' : !!m.on);
     case 'loop': this.loop = !!m.on; this.log('loop ' + (this.loop ? 'on' : 'off')); return undefined;
     case 'quality': return this.requality(m.quality);
     case 'auth': return this.account.start();
@@ -3902,7 +3903,7 @@ Daemon.prototype.hudList = async function () {
 Daemon.prototype.spawnYtdec = function (seekMs) {
     const c = this.cur;
     const args = ['--dir', c.vdir || c.dir, '--rect', c.rect];
-    if (c.fill) args.push('--fill');
+    if (c.fill === 'stretch') args.push('--stretch'); else if (c.fill) args.push('--fill');
     if (c.noUpscale) args.push('--no-upscale');
     args.push('--log', path.join(this.opts.logDir, 'ytdec.log'));
     let child;

@@ -30,6 +30,14 @@ const NOTES = {
         'The cluster and head-up display show what plays next',
         'In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask',
     ],
+    // BCS YouTube 1.0.3 (the BCS series start at 1.0)
+    '1.0': [
+        'Next plays what YouTube would play next: the same channel first',
+        'Quality and Picture size open a list to pick from, with 1080p',
+        'Picture size Stretch: the whole picture over the whole screen',
+        'Pull a page down to load it again; Home takes you back to the top',
+        'An X next to the results clears your search',
+    ],
 };
 const TITLE = 'What\'s new in BCS YouTube {version}';
 

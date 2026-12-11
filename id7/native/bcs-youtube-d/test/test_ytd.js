@@ -1825,6 +1825,11 @@ async function main() {
         c.send({ cmd: 'fill', on: true });
         await sleep(300);
         assert.strictEqual(ytdecLines().filter((l) => / argv /.test(l)).length, 2);
+        // BCS: Stretch - the whole picture over the whole box (ytdec --stretch, never --fill with it)
+        c.send({ cmd: 'fill', on: false, stretch: true });
+        await waitUntil(() => ytdecLines().filter((l) => / argv /.test(l)).length === 3);
+        const argv3 = ytdecLines().filter((l) => / argv /.test(l))[2];
+        assert.ok(/--rect 1280x720 --stretch /.test(argv3) && !/--fill/.test(argv3), argv3);
         assert.ok(!c.evs.some((x) => x.ev === 'error'));
         c.send({ cmd: 'stop' });
         await c.waitFor((x) => x.ev === 'state' && x.state === 'idle');
@@ -2286,7 +2291,7 @@ async function main() {
         const items = feedItems({ a: [tile('MMMMMMMMMM1', 'TILE_CONTENT_TYPE_VIDEO', 'Perk', 'Chan', '9:00', [mb]), tile('MMMMMMMMMM2', 'TILE_CONTENT_TYPE_VIDEO', 'Free', 'Chan', '9:00')] });
         assert.deepStrictEqual(items.map((x) => !!x.members), [true, false]);
         const { qualityHeight } = require('../ytd.js');
-        assert.deepStrictEqual([qualityHeight('360'), qualityHeight(480), qualityHeight('720'), qualityHeight('1080', null)], [360, 480, 720, 720]);
+        assert.deepStrictEqual([qualityHeight('360'), qualityHeight(480), qualityHeight('720'), qualityHeight('1080', null), qualityHeight('2160', null)], [360, 480, 720, 1080, 720]);   // BCS: 1080p
         assert.strictEqual(qualityHeight('auto', { interface: 'wlan0' }), 720);
         assert.strictEqual(qualityHeight('auto', { interface: 'usb0' }), 480);
         assert.strictEqual(qualityHeight(undefined, null), 720, 'no uplink known: as before');

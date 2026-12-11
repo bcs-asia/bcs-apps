@@ -372,6 +372,10 @@ class Model {
         this._changed();
         return true;
     }
+    // BCS: the X beside the results: the last search and what it found go (a reply still on its way is dropped too)
+    clearSearch() {
+        this.q = null; this.searching = false; this.searchError = null; this.results = [];
+    }
     search(q) {
         q = String(q || '').trim();
         if (!q) return false;
@@ -443,6 +447,8 @@ class Model {
     quality(q) { return this.active() ? this.send({ cmd: 'quality', quality: q }) : false; }
     /** fill (crop to the screen) or fit (the whole picture) for the playing video */
     fill(on) { return this.active() ? this.send({ cmd: 'fill', on: !!on }) : false; }
+    /** BCS: the picture size, 'fit' | 'stretch' | 'fill' (the service from BCS 0.5.13: stretch) */
+    picture(mode) { return this.active() ? this.send({ cmd: 'fill', on: mode === 'fill', stretch: mode === 'stretch' }) : false; }
     /** the "Use the MGU Store's proxy" switch: kept for the next connect, told now when connected */
     setStoreProxy(on) { this.storeProxy = !!on; return this.connected && this.can('proxy') ? this.send({ cmd: 'proxy', mode: this.storeProxy ? 'store' : 'off' }) : false; }
     /** the yt-dlp updates setting: kept for the next connect, told now when connected */

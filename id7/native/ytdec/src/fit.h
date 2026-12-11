@@ -2,7 +2,8 @@
  * the source rect it reads, by display aspect (sample aspect ratio included,
  * 0 = square). The decoder's start() uses it; player_test checks it (host).
  *
- * Fit: the entire picture inside out_w x out_h, black bars around. fill: always cropped to fill it. out_w 0: the source's own size.
+ * Fit: the entire picture inside out_w x out_h, black bars around. fill: always cropped to fill it. stretch (BCS): the
+ * entire picture scaled to out_w x out_h, nothing cropped, no bars (its aspect is not kept). out_w 0: the source's own size.
  * no_upscale: the frame is the picture alone (no bars), at most the source's
  * resolution: the renderer scales it on the GPU into the same place. */
 #ifndef YTDEC_FIT_H
@@ -21,7 +22,7 @@ struct Fit {
 inline uint16_t fit_even(double v) { return (uint16_t)((uint32_t)(v + 0.5) & ~1u); }
 
 inline Fit fit_frame(uint16_t cx, uint16_t cy, uint16_t cw, uint16_t ch, uint16_t sar_w, uint16_t sar_h,
-                     uint32_t out_w, uint32_t out_h, bool fill, bool no_upscale)
+                     uint32_t out_w, uint32_t out_h, bool fill, bool no_upscale, bool stretch = false)
 {
     Fit f;
     f.w = out_w ? out_w : cw;
@@ -30,6 +31,18 @@ inline Fit fit_frame(uint16_t cx, uint16_t cy, uint16_t cw, uint16_t ch, uint16_
     f.src_x = cx, f.src_y = cy, f.src_w = cw, f.src_h = ch;
     if (!out_w || !cw || !ch)
         return f;
+    if (stretch) {
+        /* the whole source over the whole frame; no_upscale: the frame at most the source's rows, the out aspect
+         * kept (the renderer fits it into the same box, so it covers it) */
+        if (no_upscale && f.h > ch) {
+            f.h = (uint32_t)(ch & ~1u);
+            f.w = (uint32_t)((uint32_t)((double)f.h * out_w / out_h / 2 + 0.5) * 2);
+            if (f.w < 16) f.w = 16;
+            if (f.h < 16) f.h = 16;
+        }
+        f.pic_x = f.pic_y = 0, f.pic_w = (uint16_t)f.w, f.pic_h = (uint16_t)f.h;
+        return f;
+    }
     const double sar = sar_w && sar_h ? (double)sar_w / sar_h : 1.0;
     const double src = (double)cw * sar / ch, dst = (double)f.w / f.h;
     if (fill) {

@@ -13,7 +13,7 @@
  *                    Home shelves (daemon `feed` shelves; an older daemon: its flat list as a grid), Watch later
  *           subs     the account's Subscriptions shelves (or the flat list as a grid)
  *           wl       a grid, four a row: Watch later
- *           results  the Search page (search.js): Type a search (parked only), Menu (the HMI menu), the recent
+ *           results  the Search page (search.js): Type a search (parked only), the recent
  *                    searches, Clear; then the last search's results, a grid
  *           pl       the account's playlists, a grid (the first video's picture, the video count); one opens as
  *           list     its videos, a grid (the controller pushed left at the rail: back to Playlists)
@@ -149,7 +149,7 @@ mgu.run({
         model.ytdlpAuto = settings.get('ytdlp_auto') !== false;
         const proxySwitch = followStoreProxy(settings, model);   // the MGU Store's proxy for BCS YouTube too (the address is the Store's)
         model.autoDl = Number(settings.get('auto_download')) || 0;   // (0.6.0) new Subscriptions videos kept on the car, on Wi-Fi
-        settings.onChange((key, value) => { if (key === 'ytdlp_auto') model.setYtdlpAuto(value !== false); proxySwitch(key, value); if (key === 'auto_download') model.setAutoDl(value); });
+        settings.onChange((key, value) => { if (key === 'picture') model.picture(PICTURES.indexOf(value) >= 0 ? value : 'stretch'); if (key === 'ytdlp_auto') model.setYtdlpAuto(value !== false); proxySwitch(key, value); if (key === 'auto_download') model.setAutoDl(value); });
         let mode = 'home', browse = 'home', dirty = true;   // browse: the list the player goes back to
         // the page's loop (ctx.loop, end of run): input that comes through signals, not the kit, kicks it
         let viewLoop = null;
@@ -321,7 +321,12 @@ mgu.run({
         }
         // it: the tile tapped (its title and channel show while the video is prepared)
         // list: the shelf, or the whole grid, it was picked from; the videos after it play next when one ends (autoplay)
-        const QUALITIES = ['auto', '720', '480', '360'];   // app.json's Video quality values, in the button's order
+        const QUALITIES = ['auto', '1080', '720', '480', '360'];   // app.json's Video quality values, in the list's order (BCS: 1080)
+        // BCS: the picture size - Fit (the whole picture, bars), Stretch (the whole picture over the whole screen), Fill (crops)
+        const PICTURES = ['fit', 'stretch', 'fill'];
+        const picMode = () => { const p = settings.get('picture'); return PICTURES.indexOf(p) >= 0 ? p : 'stretch'; };
+        const PIC_LABEL = { fit: 'Fit', stretch: 'Stretch', fill: 'Fill' };
+        let picker = null;                                 // BCS: the list open over Quality ('q') or Picture size ('z')
         // queue: the list's videos after the one playing (next first); prevs: those before it (the nearest last)
         let queue = [], prevs = [], nextAt = 0;
         const playable = (r) => r && !r.act && !r.live && /^[\w-]{11}$/.test(r.id);
@@ -338,7 +343,8 @@ mgu.run({
             nextAt = 0;
             if (model.id === id && model.active()) return;
             playRect = rect();
-            model.play(id, playRect, settings.get('fill') === true, it, { quality: settings.get('quality'), skip: sbSkip(), noUpscale: true, next: upcoming() });
+            setTimeout(() => { if (model.id === id) model.loadRelated(id); }, 4000);   // BCS: up next ready before Next is pressed
+            model.play(id, playRect, picMode() === 'fill', it, { quality: settings.get('quality'), skip: sbSkip(), noUpscale: true, next: upcoming(), stretch: picMode() === 'stretch' });
         }
         // what plays next, for the cluster's and head-up display's list (the service lists them after the one playing)
         function upcoming() {
@@ -356,7 +362,17 @@ mgu.run({
             if (!model.can('related') || !model.id) return null;
             if (!r || r.id !== model.id) return model.loadRelated(model.id) ? undefined : null;
             if (r.loading) return undefined;
-            return r.items.find((x) => playable(x) && x.id !== model.id && !prevs.some((p) => p.id === x.id) && (!x.short || settings.get('shorts'))) || null;
+            // BCS: as YouTube's up next - its watch-next list, the same channel first (the next episode), then what matches
+            // the search the video came from; else one of YouTube's first three (not always the same one)
+            const seen = new Set(prevs.map((p) => p.id).concat([model.id]));
+            const cands = r.items.filter((x) => playable(x) && !seen.has(x.id) && (!x.short || settings.get('shorts')));
+            if (!cands.length) return null;
+            const low = (v) => String(v || '').toLowerCase();
+            const ch = low(model.channel || (current() || {}).channel), q = browse === 'results' ? low(model.q).trim() : '';
+            const words = q ? [q].concat(q.split(/\s+/).filter((w) => w.length > 1)) : [];
+            const score = (x) => (ch && low(x.channel) === ch ? 2 : 0) + (words.some((w) => low(x.title).indexOf(w) >= 0) ? 1 : 0);
+            const best = Math.max.apply(null, cands.map(score)), top = cands.filter((x) => score(x) === best);
+            return best >= 2 ? top[0] : top[Math.floor(Math.random() * Math.min(3, top.length))];
         }
         // a next waiting for that list {id, stay, until}: played when it comes (also hidden: the wheel works then),
         // dropped once another video plays, it was closed, or after 20 s
@@ -367,11 +383,12 @@ mgu.run({
             if (w && w.id === model.id && Date.now() < w.until && (model.active() || model.state === 'ended')) { skipNext(w.stay, true); changed(); }
         };
         // related: with the list done, the first related video (a steering-wheel tap, autoplay)
+        // BCS: related first (YouTube's up next, relatedNext), the list it was picked from only when there is none
         function skipNext(stay, related) {
-            if (!queue.length && related) {
+            if (related && model.id) {
                 const r = relatedNext();
                 if (r === undefined) { relWait = { id: model.id, stay, until: Date.now() + 20000 }; return true; }
-                if (r) queue.push(r);
+                if (r) { prevs.push(current()); play(r.id, r, null, stay); return true; }
             }
             if (!queue.length) return false;
             if (model.id) prevs.push(current());
@@ -417,7 +434,8 @@ mgu.run({
         // from render: ended with a next one -> 5 s to see what comes, then it plays (back to the list cancels)
         // the list done: the first related video instead (watch-next)
         function autoNext() {
-            const up = model.state === 'ended' && mode === 'player' ? queue[0] || relatedNext() : null;
+            const rn = model.state === 'ended' && mode === 'player' ? relatedNext() : null;
+            const up = model.state === 'ended' && mode === 'player' ? rn || queue[0] || null : null;   // (BCS: up next first)
             if (!up) { nextAt = 0; return null; }
             if (!nextAt) { nextAt = Date.now() + 5000; wake(); }
             if (Date.now() < nextAt) return up;
@@ -593,11 +611,7 @@ mgu.run({
         function wheelNext(stay) {
             const seg = askSeg();
             if (seg) { sbJump(seg)(); return; }
-            if (queue.length) { skipNext(stay); return; }
-            const ex = live() && model.extras && model.extras.id === model.id ? model.extras : null;
-            const ch = ex && !ex.ask ? ex.chapters.find((k) => k[0] > model.elapsed + 1000) : null;   // (Ask's moments are highlights: Next stays the next video)
-            if (ch) { model.skip(ch[0] - model.elapsed); return; }
-            skipNext(stay, true);
+            skipNext(stay, true);   // BCS: YouTube's up next, as the screen's Next
         }
         function steer(v) {
             const raw = v && typeof v === 'object' ? v.operationPushButtonAudioAutomaticTuningSteeringWheel : v;
@@ -784,6 +798,19 @@ mgu.run({
         function togglePane(m) { paneMode = paneMode === m ? null : m; paneTop = 0; }
         let ovUntil = 0, qrUntil = 0, qrAt = 0;   // qrUntil: the On phone QR card shows until then; qrAt: the time it links to
         function wake() { ovUntil = Date.now() + OVERLAY_MS; dirty = true; kick(); }
+        // BCS: the rows of the open list (kind 'q': Video quality, 'z': Picture size), upwards from above its button at qx / zx
+        function pickList(kind, qx, zx, cy) {
+            const vals = kind === 'q' ? QUALITIES : PICTURES, cur = kind === 'q' ? String(settings.get('quality') || 'auto') : picMode();
+            const rh = 58, w = kind === 'q' ? 150 : 170, h = vals.length * rh + 12, bx = kind === 'q' ? qx : zx;
+            const x = Math.round(bx - w / 2), y = Math.max(8, cy - 60 - h);
+            const rows = vals.map((v, i) => ({
+                key: 'ov:pk:' + i, y: y + 6 + i * rh, on: v === cur,
+                label: kind === 'q' ? (v === 'auto' ? translate('Auto') : v + 'p') : translate(PIC_LABEL[v]),
+                pick: kind === 'q' ? () => { if (v !== cur) { settings.set('quality', v); model.quality(v); } }
+                    : () => { if (v !== cur) { settings.set('picture', v); model.picture(v); } },
+            }));
+            return { x, y, w: w, h, rh, rows };
+        }
         // the overlay's -10 s / +10 s (#18): a tap (finger or controller press) seeks 10 s; held SKIP_HOLD_MS the
         // button turns into previous / next video, and letting go takes it. skipHold: {dir, armed, t} while held
         let skipHold = null;
@@ -808,10 +835,10 @@ mgu.run({
             wake();
         };
         // it stays while there is no moving picture to look at
-        const pinned = () => model.state !== 'playing' || !videoShown || noVideo() || !!askSeg() || !!scrub || !!model.resumedNow(Date.now()) || !!paneBody;   // (paneBody: the pane drawn in the last frame)
+        const pinned = () => model.state !== 'playing' || !videoShown || noVideo() || !!askSeg() || !!scrub || !!model.resumedNow(Date.now()) || !!paneBody || !!picker;   // (paneBody: the pane drawn in the last frame)
         const overlay = () => pinned() || Date.now() < ovUntil || Date.now() < qrUntil;
         // a tap beside the controls (no target): hides them
-        if (ctx.onTap) ctx.onTap(() => { if (mode === 'player' && !pinned() && overlay()) { ovUntil = 0; dirty = true; } });
+        if (ctx.onTap) ctx.onTap(() => { if (mode === 'player' && picker) { picker = null; wake(); return; } if (mode === 'player' && !pinned() && overlay()) { ovUntil = 0; dirty = true; } });   // (BCS: a tap beside an open list closes it)
         // the controller pushed left in the player: back to the list it came from; pushed left at a channel's
         // edge (the rail): back to Subscriptions (a playlist's: to Playlists). Both put the controller back on the tile it left from
         if (ctx.onBack) ctx.onBack((edge) => {
@@ -963,7 +990,7 @@ mgu.run({
                 glyph(cv, cx, cy - 8, c, bg);
                 cv.text(fit(cv, translate(name === 'Subscriptions' ? 'Subs' : name === 'Watch later' && dict.Later ? 'Later' : name === 'Library' && dict.Lib ? 'Lib' : name), 18, 90, { literal: true, font: on ? 'bold' : 'label' }), cx, cy + 34, 18, c, { literal: true, align: 'center', font: on ? 'bold' : 'label' });
                 const th = Math.min(84, Math.floor(pitch));     // (more entries: the targets as tall as the pitch, never overlapping)
-                if (cv.own) cv.target(16 + RX, cy + 4 - th / 2, 92, th, () => m === 'more' ? ui.open('MAIN') : show(m === 'search' ? 'results' : m), 'rail:' + m, 16);
+                if (cv.own) cv.target(16 + RX, cy + 4 - th / 2, 92, th, () => m === 'more' ? ui.open('MAIN') : m === 'home' ? homeTop() : show(m === 'search' ? 'results' : m), 'rail:' + m, 16);
             });
         }
 
@@ -1139,7 +1166,7 @@ mgu.run({
                 chunks.forEach((items, k) => {
                     const title = k === 0 ? sc.title : null, h = (title ? HEAD_H : 0) + TILE_H + (sc.grid && k < chunks.length - 1 ? GRID_GAP : SHELF_GAP);
                     // all: what a tile played goes on with (autoplay): a grid's whole list, not its row of four
-                    rows.push({ title, sub: k === 0 ? sc.sub : null, items, all: sc.items, y, h, hs: !sc.grid && items.length > PER_ROW, chan: !!sc.chan, pl: !!sc.pl });
+                    rows.push({ title, sub: k === 0 ? sc.sub : null, close: k === 0 ? sc.close : null, items, all: sc.items, y, h, hs: !sc.grid && items.length > PER_ROW, chan: !!sc.chan, pl: !!sc.pl });
                     y += h;
                 });
             });
@@ -1150,7 +1177,8 @@ mgu.run({
             st.max = Math.max(0, L.h - viewH);
             st.sy = Math.max(0, Math.min(st.max, st.sy));
             const where = {}, letter = mode[0];
-            const ys = L.rows.map((r) => TOP + r.y - st.sy);
+            const pd = canPull() ? Math.round(pull * 0.6) : 0;   // BCS: the page follows a pull
+            const ys = L.rows.map((r) => TOP + r.y - st.sy + pd);
             const vis = L.rows.map((r, i) => ys[i] + r.h > TOP && ys[i] < bottom);
             const after = [];
             cv.clip(RAIL_W, TOP, W - RAIL_W, bottom - TOP);
@@ -1158,7 +1186,14 @@ mgu.run({
                 const y = ys[ri], shown = vis[ri], n = row.items.length, ty = y + (row.title ? HEAD_H : 0);
                 if (row.title && shown) {
                     const tw = cv.text(fit(cv, row.title, 30, 1100, LITB), X0, y + 34, 30, '#ffffff', LITB);
-                    if (row.sub) cv.text(row.sub, X0 + tw + 18, y + 34, 22, C.dim, LIT);
+                    const sw = row.sub ? cv.text(row.sub, X0 + tw + 18, y + 34, 22, C.dim, LIT) + 18 : 0;
+                    // BCS: an X after the heading (the Search page's results: clears them)
+                    if (row.close && cv.own) {
+                        const kx = letter + ':' + ri + ':x', bx = X0 + tw + sw + 40, by = y + 24, f = kx === focusKey;
+                        cv.target(bx - 28, by - 28, 56, 56, () => { row.close(); dirty = true; }, kx, 28);
+                        cv.circle(bx, by, 24, f ? '#ffffff' : '#303030');
+                        xGlyph(cv, bx, by, 16, f ? '#0f0f0f' : '#ffffff');
+                    }
                 }
                 const max = row.hs ? n - PER_ROW : 0, off = Math.max(0, Math.min(max, st.off[ri] || 0));
                 st.off[ri] = off;
@@ -1179,10 +1214,19 @@ mgu.run({
                 }
             });
             after.forEach((fn) => fn());
+            if (pd > 0) {
+                // BCS: the pull's sign - an arrow that turns round once it is far enough, and what letting go does
+                const ready = pull >= PULL_AT, px = (RAIL_W + W) / 2, py = TOP + Math.min(pd, 70) / 2 + 14;
+                cv.circle(px - 150, py, 20, ready ? '#ffffff' : '#303030');
+                const c = ready ? '#0f0f0f' : '#ffffff';
+                if (ready) cv.polyline([[px - 159, py + 5], [px - 150, py - 5], [px - 141, py + 5]], 4, c);
+                else cv.polyline([[px - 159, py - 5], [px - 150, py + 5], [px - 141, py - 5]], 4, c);
+                cv.text(translate(ready ? 'Release to refresh' : 'Pull down to refresh'), px - 116, py + 8, 24, '#dddddd', LIT);
+            }
             cv.noclip();
             laid = { mode, rows: L.rows, viewH, where };
             // a finger drags the page; the knob goes tile to tile (onPageFocus scrolls), no page-wide scroll place
-            if (cv.own && st.max > 0) cv.scroll = { tiles: true };
+            if (cv.own && (st.max > 0 || canPull())) cv.scroll = { tiles: true };   // (BCS: a page that fits can still be pulled)
         }
         // the controller on a tile: its shelf turned and the page scrolled so that it shows whole
         if (ctx.onPageFocus) ctx.onPageFocus((key, how) => {
@@ -1206,8 +1250,40 @@ mgu.run({
             if (top < st.sy) st.sy = Math.max(0, top); else if (bot > st.sy + laid.viewH) st.sy = Math.min(st.max, bot - laid.viewH);
             dirty = true;
         });
+        // BCS: pull to refresh - a finger dragging a refreshable page down past its top pulls (pull px, shown over the
+        // page); lifted at PULL_AT or more, the page goes to its top and loads again. A pull with no lift (the touchpad's
+        // two fingers) lets go by itself after PULL_IDLE ms
+        const PULL_AT = 110, PULL_MAX = 180, PULL_IDLE = 700;
+        let pull = 0, pullT = null;
+        const canPull = () => isFeed(mode) || mode === 'pl' || (mode === 'results' && !!model.q);
+        function refreshPage() {
+            const st = vs(mode);
+            st.sy = 0; st.off = {};
+            if (mode === 'results' && model.q) model.search(model.q);
+            else openFeed();
+            flash(translate('Refreshing...'));
+        }
+        // the rail's Home: back to the top of Home (shelves at their start), loaded again
+        function homeTop() {
+            const st = vs('home');
+            st.sy = 0; st.off = {}; backKey.home = null;
+            if (mode === 'home') { openFeed(); flash(translate('Refreshing...')); dirty = true; } else show('home');   // (show loads it)
+        }
+        if (ctx.onScrollEnd) ctx.onScrollEnd(() => {
+            if (!pull) return false;
+            const go = pull >= PULL_AT && canPull();
+            pull = 0; clearTimeout(pullT); dirty = true;
+            if (go) refreshPage();
+            return true;
+        });
         if (ctx.onScroll) ctx.onScroll((dy) => {
             if (!browsing()) return false;
+            if (canPull() && (pull > 0 || (dy < 0 && vs(mode).sy <= 0))) {
+                pull = Math.max(0, Math.min(PULL_MAX, pull - dy));
+                clearTimeout(pullT); pullT = setTimeout(() => { pull = 0; dirty = true; kick(); }, PULL_IDLE);
+                dirty = true;
+                return true;
+            }
             const st = vs(mode), y = Math.max(0, Math.min(st.max, st.sy + dy)), moved = y !== st.sy;
             st.sy = y;
             if (moved) dirty = true;
@@ -1469,7 +1545,10 @@ mgu.run({
         const ovKeys = () => {
             const k = OVK.filter((x) => (x !== 'ov:repeat' || canRepeat()) && (x !== 'ov:notes' || (canPane('comments') && model.id)) && (x !== 'ov:ask' || (canPane('ask') && model.id)));
             const q = k.indexOf('ov:qr');
-            return model.can('download') && model.id ? k.slice(0, q).concat('ov:dl', k.slice(q)) : k;
+            const k2 = model.can('download') && model.id ? k.slice(0, q).concat('ov:dl', k.slice(q)) : k;
+            if (!picker) return k2;
+            const at = k2.indexOf(picker === 'q' ? 'ov:q' : 'ov:zoom'), n = picker === 'q' ? QUALITIES.length : PICTURES.length;
+            return k2.slice(0, at + 1).concat(Array.from({ length: n }, (_, i) => 'ov:pk:' + i), k2.slice(at + 1));
         };
         // a play failed with no internet while downloads are on the car: where they are
         const offlineHint = () => (model.state === 'error' && model.errorOffline && model.downloaded().length ? translate('Downloaded videos still play - Library') : null);
@@ -1604,8 +1683,13 @@ mgu.run({
                 const f = focusKey === key;
                 cv.circle(x, y, r, f ? '#ffffff' : '#00000099');
                 glyph(f ? '#0f0f0f' : '#ffffff');
-                tg(x - r - 6, y - r - 6, 2 * r + 12, 2 * r + 12, run(fn), key, r + 6, undefined, hold);
+                tg(x - r - 6, y - r - 6, 2 * r + 12, 2 * r + 12, run(key === 'ov:q' || key === 'ov:zoom' ? fn : () => { picker = null; fn(); }), key, r + 6, undefined, hold);
             };
+            // BCS: an open Quality / Picture size list takes taps first (the first target recorded wins); a tap beside it closes it
+            if (picker && live && act) {
+                const L = pickList(picker, SW - (pane ? 260 : 330), SW - (pane ? 110 : 150), cy);
+                L.rows.forEach((r) => tg(L.x, r.y, L.w, L.rh, () => { picker = null; r.pick(); wake(); }, r.key, 12));
+            }
             // top: back to the list, the title and channel over a scrim
             cv.gradientRect(0, 0, SW, 160, [[0, '#000000d8'], [1, '#00000000']]);
             const bx = LX + 44, by = 52, topAt = cv.targets.length;
@@ -1724,15 +1808,30 @@ mgu.run({
                 step('ov:prev',cx-220,-1,()=>skipPrev(false));
                 step('ov:next',cx+220,1,()=>{ if (!skipNext(false,true)) flash('No next video available'); });
                 // right: Video quality (a press takes the next one; the video starts again there) and zoom (fill crops)
-                const qv = String(settings.get('quality') || 'auto'), fl = settings.get('fill') === true, qx = SW - (pane ? 260 : 330), zx = SW - (pane ? 110 : 150);
-                ctl('ov:q', qx, cy, 42, () => { const q = QUALITIES[(QUALITIES.indexOf(qv) + 1) % QUALITIES.length]; settings.set('quality', q); model.quality(q); },
+                // right: Video quality and Picture size, each a list that opens upwards (BCS: picked, not stepped through)
+                // a small arrow under the label: up while its list is open, down when it can be opened
+                const updown = (x, y, open) => cv.polyline(open ? [[x - 9, y + 4], [x, y - 4], [x + 9, y + 4]] : [[x - 9, y - 4], [x, y + 4], [x + 9, y - 4]], 3, '#bbbbbb');
+                const qv = String(settings.get('quality') || 'auto'), pm = picMode(), qx = SW - (pane ? 260 : 330), zx = SW - (pane ? 110 : 150), was = picker;
+                ctl('ov:q', qx, cy, 42, () => { picker = was === 'q' ? null : 'q'; },
                     (c) => cv.text(qv === 'auto' ? translate('Auto') : qv + 'p', qx, cy + 8, 22, c, { literal: true, font: 'bold', align: 'center' }));
-                cv.text(translate('Quality'), qx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
-                ctl('ov:zoom', zx, cy, 42, () => { settings.set('fill', !fl); model.fill(!fl); }, (c) => {
+                cv.text(translate('Quality'), qx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' }); updown(qx, cy + 100, was === 'q');
+                ctl('ov:zoom', zx, cy, 42, () => { picker = was === 'z' ? null : 'z'; }, (c) => {
                     cv.strokeRoundRect(zx - 22, cy - 15, 44, 30, 4, 3, c);
-                    if (fl) cv.fillRect(zx - 22, cy - 15, 44, 30, c); else cv.fillRect(zx - 12, cy - 15, 24, 30, c);
+                    if (pm === 'fill') cv.fillRect(zx - 22, cy - 15, 44, 30, c);
+                    else if (pm === 'stretch') { cv.fillRect(zx - 18, cy - 11, 36, 22, c); }
+                    else cv.fillRect(zx - 12, cy - 15, 24, 30, c);
                 });
-                cv.text(translate(fl ? 'Fill' : 'Fit'), zx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
+                cv.text(translate(PIC_LABEL[pm]), zx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' }); updown(zx, cy + 100, was === 'z');
+                if (was) {
+                    // the list above its button, drawn last; its targets were recorded first (pickerTargets), so a tap on it is its
+                    const L = pickList(was, qx, zx, cy), f = (k) => focusKey === k;
+                    cv.roundRect(L.x, L.y, L.w, L.h, 16, '#1c1c1cf2');
+                    L.rows.forEach((r) => {
+                        if (f(r.key)) cv.roundRect(L.x + 6, r.y + 3, L.w - 12, L.rh - 6, 12, '#ffffff');
+                        else if (r.on) cv.roundRect(L.x + 6, r.y + 3, L.w - 12, L.rh - 6, 12, '#3f3f3f');
+                        cv.text(r.label, L.x + L.w / 2, r.y + L.rh / 2 + 9, 24, f(r.key) ? '#0f0f0f' : '#ffffff', { literal: true, font: r.on ? 'bold' : undefined, align: 'center' });
+                    });
+                }
             } else if (model.state === 'error' && model.id && model.connected) {
                 const tx = LOGS_OFF ? cx : cx - 105, lx = cx + 105; // the pair centred under the title
                 ctl('ov:play', tx, cy, 58, again, (c) => retryGlyph(cv, tx, cy, 26, c));

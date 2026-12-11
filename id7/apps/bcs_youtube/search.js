@@ -42,14 +42,15 @@ module.exports = function searchPage(o) {
             act: o.type };                                    // (type: parked only, else the note why)
         const recents = list.map((q, i) => ({ id: '::recent' + i, title: q, glyph: LENS, act: () => o.run(q) }));
         const clr = list.length ? [{ id: '::clear', title: t('Clear recent searches'), glyph: g.X, act: () => { clear(); o.changed(); } }] : [];
-        const menu = { id: '::menu', title: t('Menu'), sub: t('Account, settings, logs'), glyph: g.ALL, act: o.menu };
-        const out = [{ title: t('Search'), items: [type, menu].concat(recents, clr), chan: true }];
+        const out = [{ title: t('Search'), items: [type].concat(recents, clr), chan: true }];
         // the last search: its results, or a line saying what became of it (no row of tiles under it)
         const q = model.q;
-        if (model.searching) out.push({ title: o.message('Searching "{query}"...', { query: q }), items: [] });
-        else if (model.searchError) out.push({ title: t('Search: ') + o.whole(model.searchError), sub: t('Try again from Search'), items: [] });
-        else if (q && !model.results.length) out.push({ title: o.message('Nothing found for "{query}"', { query: q }), sub: t('Try other words'), items: [] });
-        else if (q) out.push({ title: o.message('Results for “{query}”', { query: q }), items: shown(model.results), grid: true });
+        // BCS: an X in the heading clears the last search and its results
+        const close = () => { model.clearSearch(); o.changed(); };
+        if (model.searching) out.push({ title: o.message('Searching "{query}"...', { query: q }), items: [], close });
+        else if (model.searchError) out.push({ title: t('Search: ') + o.whole(model.searchError), sub: t('Try again from Search'), items: [], close });
+        else if (q && !model.results.length) out.push({ title: o.message('Nothing found for "{query}"', { query: q }), sub: t('Try other words'), items: [], close });
+        else if (q) out.push({ title: o.message('Results for “{query}”', { query: q }), items: shown(model.results), grid: true, close });
         return out;
     }
     return { add, clear, sections, list: () => list, MAX };

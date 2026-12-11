@@ -550,7 +550,12 @@ class Display {
             } else if (phase === 3) {
                 const was = this.ownDown;
                 this.ownDown = null;
-                if (this.dragging) { this.dragging = false; if (this.sheet && this.sheet.release) this.sheet.release(); return; }
+                if (this.dragging) {
+                    this.dragging = false;
+                    if (this.sheet && this.sheet.release) this.sheet.release();
+                    else if (!this.sheet && this.onScrollEnd) { try { if (this.onScrollEnd()) this._next(); } catch (e) { this.log.error('scroll end', e); } }   // BCS
+                    return;
+                }
                 if (bar && was === key) { this._click(bar.id); return; }
                 if (this.sheet) {
                     const i = (this.sheetTargets || []).findIndex(inside);
