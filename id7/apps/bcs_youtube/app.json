@@ -1,8 +1,8 @@
 {
   "id": "bcs_youtube",
-  "title": "YouTube",
-  "description": "Unofficial YouTube client, BCS reskin. Video in the car: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History and playlists (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the bcs-youtube-d tool.",
-  "version": "1.0.4",
+  "title": "BCS TUBE",
+  "description": "BCS TUBE by BCS Automotive Solutions. Video in the car: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History and playlists (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the bcs-youtube-d tool.",
+  "version": "1.0.5",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "OAA6",
@@ -20,7 +20,7 @@
     },
     "de.bmw.infotainment.controlelements.FrontCCU": {
       "ccsControlTouchCCU": "w",
-      "_optional": "touch mode on the controller's touchpad while BCS YouTube shows (two fingers scroll)"
+      "_optional": "touch mode on the controller's touchpad while BCS TUBE shows (two fingers scroll)"
     },
     "de.bmw.infotainment.ControllerElements": {
       "ZBETouchFrontSide": "rs"
@@ -43,7 +43,7 @@
     {
       "name": "VIEW",
       "kind": "canvas",
-      "title": "YouTube",
+      "title": "BCS TUBE",
       "hmi": false,
       "fill": true,
       "bg": "#0f0f0f",
@@ -73,7 +73,7 @@
     {
       "name": "MAIN",
       "kind": "menu",
-      "title": "YouTube search",
+      "title": "BCS TUBE search",
       "settings": true,
       "items": [
         [

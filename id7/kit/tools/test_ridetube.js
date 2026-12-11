@@ -495,10 +495,13 @@ async function appFrames() {
         assert.deepStrictEqual(bar(), [], 'no bar where the kit runs the screen');
         assert.ok(pl.extra > 0, 'so the page reaches the screen bottom: extra ' + pl.extra);
         assert.deepStrictEqual(frame().vrect, [0, 0, pl.w, pl.h], 'the player: the video over the whole screen at once');
-        assert.deepStrictEqual(keys(), ['ov:back', 'ov:qr', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:prev', 'ov:next', 'ov:q', 'ov:zoom', 'ov:bar'], 'the overlay controls (BCS: Previous, Next)');
-        {   // Repeat sits between Close and -10 s, apart from both
+        assert.deepStrictEqual(keys(), ['ov:back', 'ov:qr', 'ov:close', 'ov:prev', 'ov:rw', 'ov:play', 'ov:ff', 'ov:next', 'ov:q', 'ov:zoom', 'ov:bar'], 'the overlay controls (BCS: the bottom bar, no Repeat; CC only with cap captions)');
+        {   // BCS: the bottom bar's controls clear of each other and of the progress bar; Close in the top bar
             const r = (k) => disp.pageTargets.find((t) => t.key === k), apart = (a, b) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
-            assert.ok(apart(r('ov:repeat'), r('ov:close')) && apart(r('ov:repeat'), r('ov:rw')), 'Repeat clear of Close and -10 s');
+            const bar = ['ov:q', 'ov:prev', 'ov:rw', 'ov:play', 'ov:ff', 'ov:next', 'ov:zoom'];
+            bar.forEach((a, i) => bar.slice(i + 1).forEach((b) => assert.ok(apart(r(a), r(b)), a + ' clear of ' + b)));
+            assert.ok(r('ov:close').y + r('ov:close').h < r('ov:play').y, 'Close above the bar');
+            assert.ok(r('ov:play').w >= 120, 'Play big: ' + r('ov:play').w);
         }
         // BCS: Quality and Picture size open a list upwards; a row picks (auto, 1080, 720, 480, 360 / fit, stretch, fill)
         disp.pageTargets.find((t) => t.key === 'ov:q').run();
@@ -508,16 +511,22 @@ async function appFrames() {
         assert.strictEqual(hu.ctx.settings.get('quality'), '1080');
         await hu.loopFn();
         assert.ok(!disp.pageTargets.some((t) => /^ov:pk:/.test(t.key)), 'the list closed');
-        disp.pageTargets.find((t) => t.key === 'ov:zoom').run();
+        // BCS: Zoom (the expand button) - each press the next of Fit, Stretch, Fill, no list; kept
+        hu.ctx.settings.set('picture', 'fit');
         await hu.loopFn();
-        disp.pageTargets.find((t) => t.key === 'ov:pk:2').run();
-        await lastIs(d, { cmd: 'fill', on: true, stretch: false }, 'Picture size: Fill picked');
+        disp.pageTargets.find((t) => t.key === 'ov:zoom').run();
+        await lastIs(d, { cmd: 'fill', on: false, stretch: true }, 'Zoom: Stretch after Fit');
+        await hu.loopFn();
+        assert.ok(!disp.pageTargets.some((t) => /^ov:pk:/.test(t.key)), 'Zoom opens no list');
+        disp.pageTargets.find((t) => t.key === 'ov:zoom').run();
+        await lastIs(d, { cmd: 'fill', on: true, stretch: false }, 'Zoom: Fill after Stretch');
         assert.strictEqual(hu.ctx.settings.get('picture'), 'fill');
+        await hu.loopFn();
         hu.ctx.settings.set('quality', 'auto'); hu.ctx.settings.set('picture', 'stretch');
         await hu.loopFn();
         disp.pageTargets.find((t) => t.key === 'ov:qr').run();
         await hu.loopFn();
-        assert.deepStrictEqual(keys(), ['ov:back', 'ov:qr', 'ov:qrcard'], 'On phone: the QR card over the controls');
+        assert.deepStrictEqual(keys(), ['ov:back', 'ov:qr', 'ov:close', 'ov:qrcard'], 'On phone: the QR card over the controls (BCS: Close stays in the top bar)');
         disp.pageTargets.find((t) => t.key === 'ov:qrcard').run();
         await hu.loopFn();
         disp.pageTargets.find((t) => t.key === 'ov:play').run();
@@ -576,17 +585,19 @@ async function appFrames() {
         await sleep(600);
         assert.strictEqual(d.cmds('seek').length, nS, 'a single tap on the left: no seek');
         await at50();
-        const Z = ovPt(SW - 150, SH / 2 - 6);                // the Zoom control (right third)
+        const zt = disp.pageTargets.find((t) => t.key === 'ov:zoom'), Z = [zt.x + zt.w / 2, zt.y + zt.h / 2];   // (BCS: bottom right)
         nS = d.cmds('seek').length;
+        const nF0 = d.cmds('fill').length;
         tap(Z); await hu.loopFn(); tap(Z);
         await sleep(500);
-        assert.deepStrictEqual([d.cmds('seek').length, d.cmds('fill').length], [nS, nFill], 'a double tap on Picture size: its list opened and closed, no seek');
+        assert.deepStrictEqual([d.cmds('seek').length, d.cmds('fill').length], [nS, nF0 + 2], 'a double tap on Zoom: Zoom twice, no seek');
+        const nFill2 = d.cmds('fill').length;
         parkedNow(); disp.onTap(800, 300); await sleep(300); await hu.loopFn();    // (controls hidden)
         assert.ok(disp.pageTargets.every((t) => t.w > 1000), 'controls hidden');
         tap(Z); await hu.loopFn(); tap(Z);
         await sleep(500);
         assert.deepStrictEqual(d.cmds('seek').slice(nS), [{ cmd: 'seek', ms: 60000 }], 'controls hidden: a double tap where Zoom shows is +10 s');
-        assert.strictEqual(d.cmds('fill').length, nFill, 'and not a Picture size');
+        assert.strictEqual(d.cmds('fill').length, nFill2, 'and not a Zoom');
         assert.strictEqual(d.cmds('pause').length, nPause1, 'double taps never pause');
         hu.ctx.settings.set('picture', 'stretch');
         d.send({ ev: 'time', elapsed: 21000, total: 200000 });
@@ -609,7 +620,7 @@ async function appFrames() {
         disp.onTap(800, 300);
         await hu.loopFn();
         const hid = disp.pageTargets;
-        assert.ok(hid.length === 12 && hid.every((t) => t.w > 1000 && t.h > 500), 'a tap beside them: hidden, each key the whole screen');
+        assert.ok(hid.length === 11 && hid.every((t) => t.w > 1000 && t.h > 500), 'a tap beside them: hidden, each key the whole screen');
         assert.deepStrictEqual(frame().vrect, [0, 0, pl.w, pl.h], 'the video stays whole');
         const pauses = d.cmds('pause').length;
         hid.find((t) => t.key === 'ov:play').run();       // (as the controller pressed on its key, or a tap)
@@ -681,7 +692,7 @@ async function appFrames() {
             console.log('ok   BCS Settings page: Picture size, Skip ads, Language picked and kept');
         }
         ['ov:rw', 'ov:play', 'ov:ff', 'ov:close'].forEach((k) => assert.ok(disp.pageTargets.some((t) => t.key === k && t.w > 120 && t.w < 300), 'podcast control ' + k + ': ' + keys()));
-        assert.ok(disp.pageTargets.some((t) => t.key === 'ov:repeat'), 'podcast: Repeat in the header: ' + keys());
+        assert.ok(!disp.pageTargets.some((t) => t.key === 'ov:repeat'), 'podcast: no Repeat button (BCS: in Settings): ' + keys());
         disp.pageTargets.find((t) => t.key === 'ov:ff').run();
         await until(() => d.cmds('seek').length > seeks, 2000, 'a podcast +10 s');
         assert.ok(disp.pageTargets.some((t) => t.key === 'ov:bar' && t.turn), 'podcast: the knob seeks on the bar');
@@ -987,7 +998,7 @@ async function appFrames() {
         d.send({ ev: 'state', state: 'playing', id: 'ZYXWVUTSRQP' }); d.send({ ev: 'time', elapsed: 150000, total: 200000 });
         await sleep(100); disp.onPageFocus('ov:play'); await hu.loopFn();
         let r0 = d.cmds('loop').length;
-        disp.pageTargets.find((t) => t.key === 'ov:repeat').run();
+        hu.handlers.BTN_REPEAT();   // (BCS: no Repeat on the player; the menu's / Settings')
         assert.strictEqual(hu.ctx.settings.get('repeat'), true, 'Repeat on');
         await until(() => d.cmds('loop').length > r0, 2000, 'loop on sent');
         assert.deepStrictEqual(lastLoop(), { cmd: 'loop', on: true });
@@ -1004,7 +1015,7 @@ async function appFrames() {
         d.send({ ev: 'time', elapsed: 0, total: 200000 });                   // the service looped it: playing at 0 again
         await sleep(300); await hu.loopFn();
         assert.strictEqual(d.cmds('play').length, p0, 'a loop is no play of the app\'s (no autoplay)');
-        assert.ok(at(/^ov:play$/) && at(/^ov:repeat$/), 'still the player, Repeat lit: ' + disp.pageTargets.map((x) => x.key));
+        assert.ok(at(/^ov:play$/) && !at(/^ov:repeat$/), 'still the player (BCS: no Repeat button): ' + disp.pageTargets.map((x) => x.key));
         d.send({ ev: 'hello', service: '0.5.4', caps: [] });                 // an older service: no Repeat
         await sleep(100); disp.onPageFocus('ov:play'); await hu.loopFn();
         assert.ok(!at(/^ov:repeat$/), 'no Repeat without the loop cap: ' + disp.pageTargets.map((x) => x.key));
@@ -1030,7 +1041,7 @@ async function appFrames() {
         // the knob goes through the top bar as it reads, left to right (it went Back, Download, Comments, Ask, On phone)
         const rowOrder = () => { const top = disp.pageTargets.filter((t) => /^ov:/.test(t.key) && t.y + t.h / 2 < 120), ks = top.map((t) => t.key);
             assert.deepStrictEqual(ks, top.slice().sort((p, q) => p.x - q.x).map((t) => t.key), 'the top bar in the knob\'s order: ' + ks); return ks; };
-        assert.deepStrictEqual(rowOrder(), ['ov:back', 'ov:ask', 'ov:notes', 'ov:dl', 'ov:qr']);
+        assert.deepStrictEqual(rowOrder(), ['ov:back', 'ov:ask', 'ov:notes', 'ov:dl', 'ov:qr', 'ov:close']);
         at(/^ov:notes$/).run();
         const drawnUntil = async (fn, what) => { for (let k = 0; k < 20 && !fn(); k++) { await sleep(100); await hu.loopFn(); } assert.ok(fn(), what); };
         await drawnUntil(() => d.cmds('comments').length, 'comments asked');
@@ -1077,7 +1088,12 @@ async function appFrames() {
         rowOrder();
         assert.ok(at(/^ov:dl$/) && px('ov:back')[1] + 200 <= px('ov:ask')[0], 'the top bar beside the pane: Back, room for the title, then Ask: ' + px('ov:back') + ' ' + px('ov:ask'));
         ['ov:close', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:ask', 'ov:notes'].forEach((k) => assert.ok(px(k)[1] <= pane.x, k + ' left of the pane'));
-        [['ov:close', 'ov:rw'], ['ov:rw', 'ov:play'], ['ov:play', 'ov:ff'], ['ov:ff', 'ov:q'], ['ov:q', 'ov:zoom'], ['ov:ask', 'ov:notes']].forEach(([a1, b1]) => assert.ok(px(a1)[1] <= px(b1)[0], a1 + ' clear of ' + b1));
+        {   // BCS: the bar beside the pane - no two controls on each other (Quality and Zoom a row higher), the top bar in a row
+            const ks = ['ov:close', 'ov:prev', 'ov:rw', 'ov:play', 'ov:ff', 'ov:next', 'ov:q', 'ov:zoom'], R = (k) => at(new RegExp('^' + k + '$'));
+            const apart = (a1, b1) => a1.x + a1.w <= b1.x || b1.x + b1.w <= a1.x || a1.y + a1.h <= b1.y || b1.y + b1.h <= a1.y;
+            ks.forEach((a1, i) => ks.slice(i + 1).forEach((b1) => assert.ok(apart(R(a1), R(b1)), a1 + ' clear of ' + b1)));
+            assert.ok(px('ov:ask')[1] <= px('ov:notes')[0], 'ov:ask clear of ov:notes');
+        }
         // the knob: card after card, the ones below scrolled into view
         const turn = (n) => { const L = disp.ccuLast; disp._ccu({ frontRotaryEncoderOperation: ((L ? L.k : 0) + n) & 0xffff, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0 }); };
         assert.ok(!(pane || {}).turn, 'the pane leaves the knob to its cards');
@@ -1154,7 +1170,7 @@ async function appFrames() {
         await sleep(300); await hu.loopFn();
         assert.ok(at(/^ov:pane$/), 'parked again: the pane back');
         at(/^ov:pclose$/).run(); await sleep(50); await hu.loopFn();
-        assert.ok(!at(/^ov:pane$/) && at(/^ov:repeat$/), 'closed: the full picture, Repeat back');
+        assert.ok(!at(/^ov:pane$/) && at(/^ov:play$/), 'closed: the full picture, the controls back');
         // signed in: YouTube's own Ask (its words, its questions; an answer's moments seek, its videos play)
         d.send({ ev: 'gemini', set: false }); d.send({ ev: 'auth', state: 'signed_in' });
         d.send({ ev: 'state', state: 'playing', id: 'SIGNEDIN001' });
@@ -1362,7 +1378,7 @@ async function appFrames() {
     // OK (or any page) closes it; the menu's info line says it while it lasts; nothing from a service that never says
     {
         const WARN = 'Security warning', tgt = (k) => disp.pageTargets.find((x) => x.key === k);
-        const MSG = 'The head unit\'s clock is wrong (it says 2026-10-13). BCS YouTube is skipping the certificate date check so videos still play. While the clock is wrong, the security of the app and of your car can be compromised. Set the car\'s date and time to fix it.';
+        const MSG = 'The head unit\'s clock is wrong (it says 2026-10-13). BCS TUBE is skipping the certificate date check so videos still play. While the clock is wrong, the security of the app and of your car can be compromised. Set the car\'s date and time to fix it.';
         const infos = [], ut = hu.ui.text;
         hu.ui.text = function (n, t) { if (n === 'MAIN_INFO') infos.push(String(t)); return ut.apply(this, arguments); };
         hu.handlers.BTN_HOME();
@@ -1399,7 +1415,7 @@ async function appFrames() {
     }
     // Send logs to the developer: the menu entry asks first (Send / Cancel), then the code; the error screen's second button
     {
-        const ASK = 'Send BCS YouTube\'s recent logs to the developer?', tgt = (k) => disp.pageTargets.find((x) => x.key === k);
+        const ASK = 'Send BCS TUBE\'s recent logs to the developer?', tgt = (k) => disp.pageTargets.find((x) => x.key === k);
         const sends = () => d.cmds('send_logs').length;
         const APP = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'bcs_youtube', 'app.json'), 'utf8')).version;
         hu.handlers.BTN_LOGS();
@@ -1685,9 +1701,11 @@ async function wp5Frames(x) {
     d.send({ ev: 'hello', service: '0.4.0', caps: ['health', 'related', 'hist'] });
     await sleep(100); await drawn();
     assert.deepStrictEqual(wp5.visible.slice(-2), [['BTN_HIST', true], ['BTN_HEALTH', true]], 'the menu entries shown');
-    assert.deepStrictEqual(railOk(), ['rail:search', 'rail:home', 'rail:subs', 'rail:wl', 'rail:pl', 'rail:hist'], 'History on the rail');
-    // History: a feed page; a Short hidden unless the setting shows them
-    tgt('rail:hist').run();
+    assert.deepStrictEqual(railOk(), ['rail:home', 'rail:search', 'rail:subs', 'rail:collection', 'rail:more'], 'the BCS rail');
+    // History (BCS: on the Library page): a feed page; a Short hidden unless the setting shows them
+    tgt('rail:collection').run(); await drawn();
+    assert.ok(tgt('c:0:::hist'), 'History on the Library page: ' + keys());
+    tgt('c:0:::hist').run();
     await until(() => d.cmds('feed').slice(-1)[0].which === 'hist', 2000, 'History asked');
     d.send({ ev: 'feed', which: 'hist', items: [{ id: 'HIST0000001', title: 'Watched one', channel: 'C', duration_s: 60 }, { id: 'SHORT000001', title: 'A short', channel: 'C', duration_s: 30, short: true },
         { id: 'HIST0000002', title: 'Watched two', channel: 'C', duration_s: 60 }] });
@@ -1797,7 +1815,7 @@ async function wp5Frames(x) {
     // watch-next: a video ends with the list done -> related asked, its first video after 5 s
     await on('RELATED0001', 1000);
     hu.handlers.BTN_HOME(); await sleep(50); await drawn();     // browsing while it plays: History and Playing fit
-    assert.deepStrictEqual(railOk().slice(-2), ['rail:hist', 'rail:player'], 'the rail with History and Playing');
+    assert.ok(railOk().indexOf('rail:player') >= 0, 'the rail with Playing: ' + railOk());
     tgt('rail:player').run(); await drawn();
     d.send({ ev: 'state', state: 'ended', id: 'RELATED0001' });
     await sleep(80); await drawn();
@@ -1816,7 +1834,7 @@ async function wp5Frames(x) {
     hu.handlers.BTN_HIST(); await drawn(); hu.handlers.BTN_HEALTH(); await drawn();
     d.send({ ev: 'health', done: true }); await sleep(50); await drawn();
     tgt('health:run').run(); d.send({ ev: 'health', done: true });
-    tgt('rail:hist').run(); await drawn();
+    tgt('rail:collection').run(); await drawn(); tgt('c:0:::hist').run(); await drawn();
     await wheel(); await sleep(100);
     assert.strictEqual(wp5.spells, sp, 'no text entry opened while moving');
     d.send({ ev: 'state', state: 'idle' }); parked();
@@ -2243,7 +2261,8 @@ async function offlineFrames(x) {
     await sleep(100); await drawn();
     assert.ok(texts.indexOf('On this car') >= 0 && tgt(/^h:\d+:DLREADY0001$/), 'Home: the On this car shelf: ' + texts.join('|'));
     ['Downloading 42 %', 'Downloading...', 'Download failed', 'Not enough space'].forEach((t) => assert.ok(texts.indexOf(t) >= 0, t + ': ' + texts.join('|')));
-    tgt('rail:library').run();
+    tgt('rail:collection').run(); await drawn();   // (BCS: Downloads on the Library page)
+    tgt('c:0:::library').run();
     await sleep(50); await drawn();
     assert.ok(texts.indexOf('Library') >= 0 && texts.indexOf('1 video') >= 0 && tgt(/^l:\d+:DLGOING0001$/), 'the Library page, one ready: ' + texts.join('|'));
     // a download played (from its tile), then removed from the player
@@ -2419,6 +2438,14 @@ async function wp12Frames(x) {
       assert.ok((await pill()).indexOf('13') >= 0, 'unmute in raw fallback shows raw level, not stale visual seed');
       car.ev.sinkNotification({ sinkID: 1, notification: { type: 1, value: 25 } });
       assert.ok((await pill()).indexOf('25') >= 0, 'visual volume (NT 1): the pill shows 25');
+      // BCS: a navigation prompt or a chime moves the active volume (NT 91) only: no pill for it
+      await sleep(2100);
+      car.ev.sinkNotification({ sinkID: 1, notification: { type: 91, value: 70 } });
+      assert.ok((await pill()).indexOf('70') < 0, 'the active volume (a notification sound) shows no pill');
+      car.ev.sinkNotification({ sinkID: 1, notification: { type: 1, value: 25 } });
+      assert.ok((await pill()).indexOf('25') < 0, 'the same entertainment volume again: no pill');
+      car.ev.sinkMuteStateChanged({ sinkID: 1, muteState: 'MS_UNMUTED' });
+      assert.ok((await pill()).indexOf('25') < 0, 'unmuted while not muted: no pill');
       car.ev.sinkNotification({ sinkID: 1, notification: { type: 91, value: 100 } });
       car.ev.mainSinkSoundPropertyChanged({ sinkID: 1, soundProperty: { type: 44, value: 100 } });
       car.ev.volumeChanged({ sinkID: 1, volume: 60 });
@@ -2454,12 +2481,12 @@ async function wp12Frames(x) {
     d.send({ ev: 'state', state: 'playing', id: vid('HOMEB', 2), title: 'HOMEB 2' }); d.send({ ev: 'time', elapsed: 1000, total: 60000 });
     await sleep(300); await settle(); await sleep(10); await settle();
     kept('tile to the player');
-    const pl = await sweep('player', ['ov:back', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:bar']);
+    const pl = await sweep('player', ['ov:back', 'ov:close', 'ov:prev', 'ov:rw', 'ov:play', 'ov:ff', 'ov:next', 'ov:q', 'ov:zoom', 'ov:bar']);
     assert.ok(pl.size >= 8, 'the overlay');
     // driving: podcast mode, its big controls and the bar (the knob seeks there: so it comes last)
     speed(50 * 64); await sleep(300); await settle(); await sleep(10); await settle();
     kept('player to podcast mode');
-    await sweep('podcast mode', ['ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:close', 'ov:bar']);
+    await sweep('podcast mode', ['ov:rw', 'ov:play', 'ov:ff', 'ov:close', 'ov:bar']);
     speed(0); await sleep(300); await settle();
     await tilt('W');
     assert.ok(here().endsWith(':' + vid('HOMEB', 2)), 'pushed left: back on the tile: ' + here());

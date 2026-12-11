@@ -1,6 +1,6 @@
 'use strict';
 // SPDX-License-Identifier: GPL-3.0-or-later
-// bcs-youtube-d daemon (BCS YouTube): plays a video on the MGU. Audio goes through BMW's
+// bcs-youtube-d daemon (BCS TUBE): plays a video on the MGU. Audio goes through BMW's
 // MediaPlayer over SOME/IP, video through
 // ytdec, paced by the MediaPlayer clock. The app talks to it on /run/bcs-youtube-d/ctl.sock (JSON
 // lines; README.md has the protocol). Node 8: no ?. / ?? / catch without binding.
@@ -26,13 +26,13 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.13';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.14';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
-const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask'];
+const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions'];   // BCS: captions
 const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
 // the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go. MGU_YT_REPORT_URL or opts.reportUrl override it
 // BCS: BCS's own relay (worker/bcs-logs in bcs-asia/bcs-apps): it files each report in the private repo bcs-asia/bcs-logs.
@@ -80,7 +80,7 @@ function defaults() {
         warmMs: 600000,      // ... for this long after the app's last command
         infoMaxMs: 1500000,
         leaseFile: '/run/mgu-uplink/lease.json',
-        storeConf: proxy.STORE_CONF,   // the MGU Store's settings: its `proxy` line carries BCS YouTube's traffic too (proxy.js)
+        storeConf: proxy.STORE_CONF,   // the MGU Store's settings: its `proxy` line carries BCS TUBE's traffic too (proxy.js)
         ytdlpFirstMs: 120000,      // yt-dlp updates (ytfetch.py update): looked for this long after start,
         ytdlpEveryMs: 86400000,    // ... then once a day,
         ytdlpRetryMs: 3600000,     // ... an hour after a failed look, and after a failed play once this long has passed
@@ -1198,7 +1198,7 @@ Audio.prototype.fromCatalog = function (keys) {
 Audio.prototype.why = function (e) {
     const f = this.from || {};
     const guess = IFACES.some((i) => f[i.key] === 'built-in');
-    this.unsupported = guess ? 'This car\'s software (' + osVersion(this.opts.etcDir) + ') does not offer the audio connection BCS YouTube uses' : null;
+    this.unsupported = guess ? 'This car\'s software (' + osVersion(this.opts.etcDir) + ') does not offer the audio connection BCS TUBE uses' : null;
     return this.unsupported ? this.unsupported + ' (' + e.message + ')' : e.message;
 };
 // "CommandControl from catalog, MediaPlayer from MainApp; MainApp v8.3.2-pr-847.1" (the health check's audio row), '' before
@@ -1517,7 +1517,7 @@ Daemon.prototype.proxySetting = function () {
         if (this.proxyKey !== undefined) this.dropSpare();
         this.proxyKey = key;
         this.log('network: ' + (!s ? 'direct' : s.error ? s.error : 'through ' + s.proxy.kind + ' ' + s.proxy.label) + (s ? ' (the Store\'s proxy setting)'
-            : this.proxyMode() === 'off' ? ' (the Store\'s proxy is off in BCS YouTube)' : ''));
+            : this.proxyMode() === 'off' ? ' (the Store\'s proxy is off in BCS TUBE)' : ''));
     }
     // the app's switch follows the Store until the user flips it: told when a proxy is set or cleared there
     const set = raw !== null;
@@ -1899,7 +1899,7 @@ Daemon.prototype.listen = function () {
         this.log('listening on ' + sock);
     });
 };
-// the uid MainApp's registry gives BCS YouTube's app (apps/bcs_youtube.json userId), null if it cannot be read or is
+// the uid MainApp's registry gives BCS TUBE's app (apps/bcs_youtube.json userId), null if it cannot be read or is
 // not an app's: an integer (or all-digit string) inside MainApp's app uid ranges (unchecked while those are unknown),
 // never the fetch uid
 Daemon.prototype.appUid = function () {
@@ -1923,7 +1923,7 @@ Daemon.prototype.knownAppUid = function () {
     const u = this.appUid();
     if (u === null && this.lastAppUid !== null && this.appRemoved()) {
         // uninstalled (or mid-reinstall): its old uid may go to another app, so root only until an entry comes back
-        if (!this.regGone) this.log('ctl.sock: BCS YouTube is no longer in MainApp\'s registry: root only');
+        if (!this.regGone) this.log('ctl.sock: BCS TUBE is no longer in MainApp\'s registry: root only');
         this.regGone = true;
         return 0;
     }
@@ -2074,6 +2074,7 @@ Daemon.prototype.onLine = function (line) {
     case 'hello': return this.hello(m);
     case 'health': return this.health();
     case 'related': return this.related(m.id);
+    case 'captions': return this.captions(m.id, m.lang);   // BCS
     case 'comments': return this.comments(m.id, m.sort);
     case 'replies': return this.replies(m.id, m.c, m.sort);
     case 'avatar': return this.avatar(m.u);
@@ -2113,6 +2114,45 @@ Daemon.prototype.health = function () { return require('./health.js').run(this, 
 // video itself left out) or related{id, error}. Signed in when we can, anonymous otherwise (as search); kept 10 min
 // per video and language, dropped at sign-out. After marilykinson-glitch's fork (GPL-3.0)
 const RELATED_KEEP = 600000;
+// BCS: `captions` {id, lang} -> captions{id, lang, kind, cues: [[start ms, end ms, text], ...]} or captions{id, error}:
+// the video's subtitles for lang (its own track, else YouTube's automatic captions of what it says), from ytfetch's
+// subs job as the fetch uid (no spare taken: plays keep theirs). Kept in cache/ytdlp/info for infoMaxMs.
+const SUBS_MAX = 4 << 20, CUES_MAX = 6000, SUBS_LANG_RE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+Daemon.prototype.subsFile = function (id, lang) { return path.join(this.opts.cacheDir, 'ytdlp', 'info', id + '.subs.' + lang + '.json'); };
+Daemon.prototype.captions = function (id, lang) {
+    if (!ID_RE.test(String(id))) return this.emit({ ev: 'captions', id: String(id), error: 'bad id' });
+    lang = SUBS_LANG_RE.test(String(lang)) ? String(lang) : 'en';
+    const file = this.subsFile(id, lang);
+    const send = () => {
+        const b = readFetchFile(file, (n) => n <= SUBS_MAX);
+        let j = null;
+        try { j = b ? JSON.parse(b.toString('utf8')) : null; } catch (e) { j = null; }
+        if (!j || !Array.isArray(j.cues)) return false;
+        const cues = j.cues.filter((c) => Array.isArray(c) && c.length === 3 && c[0] >= 0 && c[1] > c[0] && typeof c[2] === 'string').slice(0, CUES_MAX)
+            .map((c) => [Math.round(c[0]), Math.round(c[1]), c[2].slice(0, 300)]);
+        this.emit({ ev: 'captions', id: id, lang: typeof j.lang === 'string' ? j.lang : null, kind: j.kind === 'auto' ? 'auto' : j.kind === 'manual' ? 'manual' : null, cues: cues });
+        return true;
+    };
+    let fresh = false;
+    try { fresh = Date.now() - fs.statSync(file).mtime.getTime() < this.opts.infoMaxMs; } catch (e) { fresh = false; }
+    if (fresh && send()) return undefined;
+    const jobs = this.subsJobs || (this.subsJobs = {}), k = id + '/' + lang;
+    if (jobs[k]) return undefined;   // asked already: its answer comes
+    let job = ['subs', '--cache-dir', this.ytc(), '--lang', lang].concat(this.pyzArgs(), ['--', id, file]);
+    if (this.certTime()) job = [job[0], '--no-cert-time'].concat(job.slice(1));
+    this.proxySetting();
+    let child;
+    try { child = this.spawnFetchUid(this.opts.fetcher, job, false); } catch (e) { return this.emit({ ev: 'captions', id: id, error: e.message }); }
+    jobs[k] = child;
+    child.stdout.resume();
+    readline.createInterface({ input: child.stderr }).on('line', (l) => this.log('ytfetch (subs): ' + l.slice(0, 300)));
+    child.on('error', (e) => this.log('subs: ' + e.message));
+    child.on('close', (code) => {
+        delete jobs[k];
+        if (!send()) this.emit({ ev: 'captions', id: id, error: code ? 'subtitles offline' : 'no subtitles' });
+    });
+    return undefined;
+};
 Daemon.prototype.related = async function (id) {
     if (!ID_RE.test(String(id))) return this.emit({ ev: 'related', id: String(id), error: 'bad id' });
     const key = id + '/' + (this.hl || '') + '/' + (this.gl || ''), g = this.account.gen;
@@ -3877,7 +3917,7 @@ Daemon.prototype.recover = async function () {
 // A player without createPlaylist (the built-in description, older firmware) or that refuses it: logged once, the list
 // is not asked again until the service restarts, and playback goes on as before.
 // The head-up display's top line, "Online source", is the car's own label for this player slot: setDeviceInfoName was
-// answered OK but left deviceInfo's name empty (type INT_MASS_STORAGE, set by the player), so BCS YouTube does not set it.
+// answered OK but left deviceInfo's name empty (type INT_MASS_STORAGE, set by the player), so BCS TUBE does not set it.
 Daemon.prototype.hudList = async function () {
     const mp = this.audio.mp, c = this.cur;
     if (!mp || !c || this.hudOff) return;

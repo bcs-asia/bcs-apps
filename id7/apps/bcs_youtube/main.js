@@ -1,6 +1,6 @@
 'use strict';
 /**
- * BCS YouTube - search and play videos through the car daemon bcs-youtube-d (ytd.js, a root service), which
+ * BCS TUBE - search and play videos through the car daemon bcs-youtube-d (ytd.js, a root service), which
  * fetches them on the car itself, plays the sound through BMW's own media player (the car's audio source)
  * and decodes the picture (ytdec) into
  * /dev/shm/mgu-video-ridetube, which the renderer (mgu-render) draws in this app's layer (op 19).
@@ -107,8 +107,8 @@ const helloLang = (lang, hmi, auto) => {
     const car = carLocale(hmi), l = String(lang).split('-')[0];
     return car ? { lang: auto ? car.lang : l, region: car.region } : { lang: l };
 };
-const CLOCK_MSG = 'The head unit\'s clock is wrong (it says {date}). BCS YouTube is skipping the certificate date check so videos still play. While the clock is wrong, the security of the app and of your car can be compromised. Set the car\'s date and time to fix it.';
-const RISK_MSG = 'Video while driving is only for passengers, in a car coded for video in motion. The driver must never watch it. Follow the law where you drive. You use this setting at your own risk: the authors of BCS YouTube are not responsible for any misuse, accident, fine or damage.';
+const CLOCK_MSG = 'The head unit\'s clock is wrong (it says {date}). BCS TUBE is skipping the certificate date check so videos still play. While the clock is wrong, the security of the app and of your car can be compromised. Set the car\'s date and time to fix it.';
+const RISK_MSG = 'Video while driving is only for passengers, in a car coded for video in motion. The driver must never watch it. Follow the law where you drive. You use this setting at your own risk: the authors of BCS TUBE are not responsible for any misuse, accident, fine or damage.';
 // BCS: logs go to BCS's own relay (bcs-youtube-d REPORT_URL, worker/bcs-logs). true hides the error screen's Send logs
 const LOGS_OFF = false;
 const LOGS_MS = 45000;                                   // a log report with no answer by then failed (the service gives up at 31 s)
@@ -147,7 +147,7 @@ mgu.run({
         const model = new Model((o) => ctl.send(o), JSON.parse(helloSent));
         // yt-dlp updates (the daemon fetches the newest yt-dlp release itself): the setting, told on connect and on a change
         model.ytdlpAuto = settings.get('ytdlp_auto') !== false;
-        const proxySwitch = followStoreProxy(settings, model);   // the MGU Store's proxy for BCS YouTube too (the address is the Store's)
+        const proxySwitch = followStoreProxy(settings, model);   // the MGU Store's proxy for BCS TUBE too (the address is the Store's)
         model.autoDl = Number(settings.get('auto_download')) || 0;   // (0.6.0) new Subscriptions videos kept on the car, on Wi-Fi
         settings.onChange((key, value) => { if (key === 'picture') model.picture(PICTURES.indexOf(value) >= 0 ? value : 'fit'); if (key === 'ytdlp_auto') model.setYtdlpAuto(value !== false); proxySwitch(key, value); if (key === 'auto_download') model.setAutoDl(value); });
         let mode = 'home', browse = 'home', dirty = true, langOpen = false;   // langOpen: BCS Settings' language list   // browse: the list the player goes back to
@@ -292,7 +292,7 @@ mgu.run({
 
         function info() {
             let s;
-            if (!model.connected) s = translate('The BCS YouTube service (bcs-youtube-d) is not running');
+            if (!model.connected) s = translate('The BCS TUBE service (bcs-youtube-d) is not running');
             else if (model.searchError) s = translate('Search: ') + whole(model.searchError);
             else if (model.error) s = translate('Error: ') + whole(model.error);
             else if (model.active()) s = (model.state === 'preparing' ? message('Preparing {percent} %: ', { percent: Math.round(model.pct) }) : model.state === 'paused' ? translate('Paused: ') : translate('Playing: ')) + model.title;
@@ -330,6 +330,42 @@ mgu.run({
         const picMode = () => { const p = settings.get('picture'); return PICTURES.indexOf(p) >= 0 ? p : 'fit'; };   // (BCS: Fit by default, the choice kept)
         const PIC_LABEL = { fit: 'Fit', stretch: 'Stretch', fill: 'Fill' };
         let picker = null;                                 // BCS: the list open over Quality ('q') or Picture size ('z')
+        // BCS: subtitles (CC) - offered when the service has them (cap captions); on or off kept in the settings ("cc").
+        // Their language: the app's language when one is chosen, else the car's (Malay too, which the menus lack)
+        const ccCan = () => model.can('captions');
+        const ccOn = () => settings.get('cc') === true;
+        function subsLang() {
+            const set = settings.get('language') || 'auto';
+            if (set !== 'auto') return set;
+            const hmi = String((ctx.hmiLanguage && ctx.hmiLanguage()) || '');
+            const m = /^([a-z]{2,3})(?:[_-]([A-Za-z]{2,4}))?/.exec(hmi);
+            return m ? (m[1] === 'zh' ? 'zh-' + (m[2] || 'CN').toUpperCase() : m[1]) : getLanguage();
+        }
+        function ccToggle() {
+            settings.set('cc', !ccOn());
+            if (ccOn() && model.id) model.loadCaptions(model.id, subsLang());
+            dirty = true;
+        }
+        // the subtitle line now: the clock goes on between the service's ticks while playing (1.5 s at most)
+        function ccText() {
+            if (!ccOn() || !ccCan() || !model.subs || model.subs.id !== model.id) return null;
+            const run = model.state === 'playing' && model.elapsedAt ? Math.min(1500, Date.now() - model.elapsedAt) : 0;
+            return model.cueAt(scrub ? scrub.ms : model.elapsed + run);
+        }
+        // the line(s) centred over the picture, the last one's baseline at y (screen logical px, scale s); 2 lines at most
+        function drawCaption(cv, SW, SH, s, y) {
+            const t = ccText();
+            if (!t) return;
+            cv.xf(s, 0, 0);
+            const lines = [];
+            String(t).split('\n').forEach((p) => paragraph(cv, p, 30, SW * 0.8).forEach((l) => lines.push(l)));
+            const ls = lines.slice(-2);
+            ls.forEach((l, i) => {
+                const yy = y - (ls.length - 1 - i) * 50, w = Math.min(SW * 0.84, cv.textWidth(l, 30, LIT) + 40);
+                cv.roundRect(SW / 2 - w / 2, yy - 36, w, 48, 10, '#000000b8');
+                cv.text(fit(cv, l, 30, SW * 0.8, LIT), SW / 2, yy, 30, '#ffffff', { literal: true, align: 'center' });
+            });
+        }
         // queue: the list's videos after the one playing (next first); prevs: those before it (the nearest last)
         let queue = [], prevs = [], nextAt = 0;
         const playable = (r) => r && !r.act && !r.live && /^[\w-]{11}$/.test(r.id);
@@ -347,6 +383,7 @@ mgu.run({
             if (model.id === id && model.active()) return;
             playRect = rect();
             setTimeout(() => { if (model.id === id) model.loadRelated(id); }, 4000);   // BCS: up next ready before Next is pressed
+            if (ccOn()) setTimeout(() => { if (model.id === id) model.loadCaptions(id, subsLang()); }, 1500);   // BCS: its subtitles
             model.play(id, playRect, picMode() === 'fill', it, { quality: settings.get('quality'), skip: sbSkip(), noUpscale: true, next: upcoming(), stretch: picMode() === 'stretch' });
         }
         // what plays next, for the cluster's and head-up display's list (the service lists them after the one playing)
@@ -598,9 +635,9 @@ mgu.run({
         // (previous), 2 = up / skip right (next), 0 = released, 3 = no signal (ignored); names or numbers. As a music
         // player: a tap (let go within HOLD_MS) skips to the next / previous video when it is let go; held, it seeks,
         // 10 s a step every HOLD_STEP_MS, 30 s a step after HOLD_FAST steps, the bar moving with it and one seek once
-        // it is let go (turnSeek, as the knob on the bar). Only while BCS YouTube's sound is on (playing, preparing), or its
+        // it is let go (turnSeek, as the knob on the bar). Only while BCS TUBE's sound is on (playing, preparing), or its
         // page shows (paused, finished): a press while the radio plays stays the radio's. A car without the interface
-        // installs BCS YouTube without it (app.json _optional).
+        // installs BCS TUBE without it (app.json _optional).
         const ROCKER = { 1: 'prev', 2: 'next', SUCHLAUF_ABWAERTS_MENUE_SKIP_LINKS: 'prev', SUCHLAUF_AUFWAERTS_MENUE_SKIP_RECHTS: 'next' };
         const HOLD_MS = 600, HOLD_STEP_MS = 300, HOLD_FAST = 10;
         let rocker = null, held = null;                           // held: {dir, steps, wait, rep} while pressed (ours)
@@ -695,11 +732,15 @@ mgu.run({
             vol = { v, max, dir, muted: m, until: now + VOL_MS };
             dirty = true; kick();
         }
+        // BCS: shown only when the user turns the volume - the entertainment volume (MSP 44, notification 1) changing from a
+        // value already known. The "active" volume (notification 91) follows whatever sounds (a navigation prompt, a chime,
+        // a parking beep) and the first value read is only stored: neither brings the pill up any more
         function onVisualVol(sink, v) {
             if (sink !== mainSink || !isVis(v)) return;
             const was = visVol;
             visVol = v;
             visSeen = true;
+            if (was === null || was === v) return;
             volShow(v, VOL_VIS_MAX, was, volMuted, true);
         }
         function onRawVol(sink, v) {
@@ -707,7 +748,7 @@ mgu.run({
             const was = rawVol;
             rawVol = v;
             rawMax = Math.max(rawMax, v);
-            if (visSeen) return;
+            if (visSeen || was === null || was === v) return;
             volShow(v, rawMax, was, volMuted, false);
         }
         Promise.resolve().then(() => ctx.signals.proxy('org.genivi.am.commandinterface.CommandControl', '1')).then((p) => {
@@ -731,44 +772,41 @@ mgu.run({
             }, log);
             ctx.signals.on(p, 'sinkNotification', (m) => {
                 const n = m && m.notification;
-                if (n && (n.type === NT_ACT_VOL || n.type === NT_ENT_VOL)) onVisualVol(m.sinkID, n.value);
+                if (n && n.type === NT_ENT_VOL) onVisualVol(m.sinkID, n.value);   // (BCS: not NT_ACT_VOL, which other sounds move)
             }, log);
             ctx.signals.on(p, 'volumeChanged', (m) => { if (m) onRawVol(m.sinkID, m.volume); }, log);
             ctx.signals.on(p, 'sinkMuteStateChanged', (m) => {
                 if (!m || m.sinkID !== mainSink) return;
                 const next = m.muteState === 'MS_MUTED' || m.muteState === 1;
+                if (next === volMuted) return;   // (BCS: only a real mute or unmute)
                 const cur = visSeen ? visVol : rawVol;
                 const max = visSeen ? VOL_VIS_MAX : rawMax;
                 volShow(cur, max, cur, next, visSeen);
                 volMuted = next;
             }, log);
         }).catch((e) => log.warn('volume: ' + e));
-        // the pill: a speaker, the level as a bar and a number, an arrow up or down; top middle of the screen
+        // BCS: a slim pill at the right edge - the number, an arrow up or down, the level filling in blue, a speaker
         function drawVolume(cv) {
             if (!vol || Date.now() > vol.until) return;
             const full = !!(cv.own && cv.place && cv.place.full && mode === 'player');
             if (full) cv.xf(1, 0, 0); else cv.xf();
-            const ww = full ? cv.place.w : W, w = 460, h = 84, x = ww / 2 - w / 2, y = full ? 28 : 14, my = y + h / 2;
-            cv.roundRect(x, y, w, h, h / 2, '#1f1f1ff2');
-            const sx = x + 50;
-            cv.fillRect(sx - 18, my - 9, 11, 18, '#ffffff');
-            cv.quad([[sx - 8, my - 9], [sx + 7, my - 22], [sx + 7, my + 22], [sx - 8, my + 9]], '#ffffff');
-            if (vol.muted) {
-                cv.polyline([[sx + 16, my - 10], [sx + 34, my + 10]], 4, C.red);
-                cv.polyline([[sx + 34, my - 10], [sx + 16, my + 10]], 4, C.red);
-            } else {
-                if (vol.v > 0) cv.arc(sx + 8, my, 14, 18, 40, 140, '#ffffff');
-                if (vol.v > vol.max / 2) cv.arc(sx + 8, my, 24, 28, 40, 140, '#ffffff');
-            }
-            const bx = x + 110, bw = 220, k = vol.muted || !vol.max ? 0 : Math.max(0, Math.min(1, vol.v / vol.max));
-            cv.roundRect(bx, my - 6, bw, 12, 6, '#ffffff38');
-            if (k > 0) cv.roundRect(bx, my - 6, Math.max(12, bw * k), 12, 6, C.red);
-            const nx = x + w - 76;
-            cv.text(vol.muted ? '-' : String(vol.v), nx, my + 12, 34, '#ffffff', { literal: true, font: 'bold', align: 'center' });
+            const ww = full ? cv.place.w : W, hh = full ? cv.place.h : H + (cv.own ? cv.extra : 0);
+            const w = 104, h = Math.min(420, hh - 120), x = ww - 56 - w, y = Math.round((hh - h) / 2), cx = x + w / 2;
+            cv.roundRect(x - 2, y - 2, w + 4, h + 4, (w + 4) / 2, '#ffffff26');
+            cv.roundRect(x, y, w, h, w / 2, '#0f0f0fee');
+            cv.text(vol.muted ? '-' : String(vol.v), cx, y + 54, 34, '#ffffff', { literal: true, font: 'bold', align: 'center' });
             if (vol.dir) {
-                const ax = x + w - 28, d = vol.dir > 0 ? -1 : 1;   // up: the point at the top
-                cv.quad([[ax - 11, my - 7 * d], [ax + 11, my - 7 * d], [ax, my + 10 * d], [ax - 11, my - 7 * d]], vol.dir > 0 ? '#7ddc8a' : '#ffb35c');
+                const d = vol.dir > 0 ? -1 : 1, ay = y + 78;   // up: the point at the top
+                cv.polyline([[cx - 9, ay - 4 * d], [cx, ay + 4 * d], [cx + 9, ay - 4 * d]], 3, '#4fb3ff');
             }
+            const t0 = y + 100, t1 = y + h - 70, k = vol.muted || !vol.max ? 0 : Math.max(0, Math.min(1, vol.v / vol.max));
+            cv.roundRect(cx - 8, t0, 16, t1 - t0, 8, '#ffffff26');
+            if (k > 0) { const fh = Math.max(16, (t1 - t0) * k); cv.roundRect(cx - 8, t1 - fh, 16, fh, 8, '#4fb3ff'); }
+            const sy = y + h - 36, sx = cx - 6;
+            cv.fillRect(sx - 14, sy - 7, 9, 14, '#ffffff');
+            cv.quad([[sx - 6, sy - 7], [sx + 6, sy - 17], [sx + 6, sy + 17], [sx - 6, sy + 7]], '#ffffff');
+            if (vol.muted) { cv.polyline([[sx + 12, sy - 8], [sx + 26, sy + 8]], 3.5, C.red); cv.polyline([[sx + 26, sy - 8], [sx + 12, sy + 8]], 3.5, C.red); }
+            else if (vol.v > 0) cv.arc(sx + 6, sy, 11, 14, 40, 140, '#ffffff');
             cv.xf();
         }
 
@@ -803,6 +841,17 @@ mgu.run({
         function togglePane(m) { paneMode = paneMode === m ? null : m; paneTop = 0; }
         let ovUntil = 0, qrUntil = 0, qrAt = 0;   // qrUntil: the On phone QR card shows until then; qrAt: the time it links to
         function wake() { ovUntil = Date.now() + OVERLAY_MS; dirty = true; kick(); }
+        // BCS: where the player's bottom bar puts things (logical px of the overlay): the row's middle cb, the pills' top y
+        // and height h; CC at ccx, Quality at qx (qw wide), Zoom at zx (zw wide). Beside the side pane the pills go up a row
+        function barGeo(cv, SW, SH, LX, pane) {
+            const cb = SH - 168, h = 76, qv = String(settings.get('quality') || 'auto');
+            const cc = ccCan(), ccw = 140, x0 = LX + 40;
+            const qw = Math.round(cv.textWidth(translate('Quality'), 22, LIT) + cv.textWidth(qv === 'auto' ? translate('Auto') : qv + 'p', 24, LITB) + 84);
+            const zt = translate('Fit') + ' · ' + translate('Stretch') + ' · ' + translate('Fill');
+            const zw = Math.round(110 + Math.max(cv.textWidth(translate(PIC_LABEL[picMode()]), 26, LITB), cv.textWidth(zt, 17, LIT)));
+            const y = pane ? cb - 150 : cb - h / 2;
+            return { cb, h, y, cc, ccx: x0, ccw, qx: x0 + (cc ? ccw + 14 : 0), qw, zx: SW - 40 - zw, zw };
+        }
         // BCS: the rows of the open list (kind 'q': Video quality, 'z': Picture size), upwards from above its button at qx / zx
         function pickList(kind, qx, zx, cy) {
             const vals = kind === 'q' ? QUALITIES : PICTURES, cur = kind === 'q' ? String(settings.get('quality') || 'auto') : picMode();
@@ -812,7 +861,7 @@ mgu.run({
                 key: 'ov:pk:' + i, y: y + 6 + i * rh, on: v === cur,
                 label: kind === 'q' ? (v === 'auto' ? translate('Auto') : v + 'p') : translate(PIC_LABEL[v]),
                 pick: kind === 'q' ? () => { if (v !== cur) { settings.set('quality', v); model.quality(v); } }
-                    : () => { if (v !== cur) { settings.set('picture', v); model.picture(v); } },
+                    : () => { if (v !== cur) settings.set('picture', v); },   // (settings.onChange tells the service)
             }));
             return { x, y, w: w, h, rh, rows };
         }
@@ -943,7 +992,7 @@ mgu.run({
         const tri = (cv, cx, cy, s, c) => cv.quad([[cx - s * 0.38, cy - s / 2], [cx + s * 0.5, cy], [cx - s * 0.38, cy + s / 2], [cx - s * 0.38, cy - s / 2]], c);
         // Try again: a circle arrow (cv.arc's ring, its head at the top)
         const retryGlyph = (cv, cx, cy, r, c) => { cv.arc(cx, cy, r - 5, r, 40, 340, c); cv.quad([[cx - 4, cy - r - 9], [cx + 10, cy - r + 2], [cx - 4, cy - r + 12], [cx - 4, cy - r - 9]], c); };
-        // BCS YouTube's mark: a cyan screen outline with the pink play mark in it
+        // BCS TUBE's mark: a cyan screen outline with the pink play mark in it
         const logo = (cv, cx, cy, w) => { cv.roundRect(cx - w / 2, cy - w * 0.33, w, w * 0.66, w * 0.16, C.red); tri(cv, cx, cy, w * 0.34, '#ffffff'); };
 
         // a playlist: three lines and a play mark (the rail's icon, a playlist tile's count)
@@ -1295,7 +1344,7 @@ mgu.run({
             return moved;
         });
 
-        // a message in the middle of the page (BCS YouTube's mark over it), a grey line under it
+        // a message in the middle of the page (BCS TUBE's mark over it), a grey line under it
         let MID = (RAIL_W + W) / 2;
         // "fill" draws the page from the screen's left edge, under the HMI's back arrow column (x 0..84), whose
         // taps stay the HMI's (they close the app): the rail, the tiles and the pages start right of it
@@ -1315,8 +1364,8 @@ mgu.run({
             cv.text(fit(cv, msg, 34, 1360, LIT), browsing() ? MID : W / 2, 290, 34, '#ffffff', { literal: true, align: 'center' });
             if (sub) cv.text(fit(cv, sub, 24, 1360, LIT), browsing() ? MID : W / 2, 336, 24, C.dim, { literal: true, align: 'center' });
         }
-        let OFF = translate('The BCS YouTube service (bcs-youtube-d) is not running');
-        let OFF2 = translate('Install the BCS YouTube service (bcs-youtube-d) from the BCS Store');
+        let OFF = translate('The BCS TUBE service (bcs-youtube-d) is not running');
+        let OFF2 = translate('Install the BCS TUBE service (bcs-youtube-d) from the BCS Store');
         PAGES.health = require('./health')({ model, say, fit, t: whole, message: whole, count, C, focus: () => focusKey, edge: () => (FILL ? RX === 0 : null), get X0() { return X0; }, get TOP() { return TOP; }, H, W, get OFF() { return OFF; }, get OFF2() { return OFF2; } });
         remote = require('./remote')({ model, send: (o) => ctl.send(o), changed, lang: getLanguage, say, fit, t: whole, message: whole, C, QR, focus: () => focusKey, get X0() { return X0; }, get TOP() { return TOP; }, H, W, get OFF() { return OFF; }, get OFF2() { return OFF2; } });
         PAGES.remote = remote.draw;
@@ -1324,13 +1373,119 @@ mgu.run({
         remote.onDo = (a) => { if (a.do === 'search') search(a.q, true); else play(a.id); changed(); };
         // the Search page (search.js): its row of tiles, then the results. A search just run, answered: the results
         // scrolled up under the row's foot, and the controller (when in use) onto the first one
+        /*
+         * BCS: the Search page - a wide search bar (a press opens the keyboard; its X clears the search), the recent
+         * searches as chips with Clear all, then the results as a list in two columns (thumbnail, title, channel).
+         * Keys: r:0:::type, r:0:x, r:0:::recent<i>, r:0:::clear, r:<row>:<video id>. Scrolls as the other pages.
+         */
         function drawResults(cv) {
             if (!model.connected) return say(cv, OFF, OFF2);
+            const st = vs('results'), bottom = H + (cv.own ? cv.extra : 0), viewH = bottom - TOP;
             const jump = toResults && !model.searching && model.results.length > 0;
             if (!model.searching) toResults = false;
-            if (jump) vs('results').sy = HEAD_H + TILE_H + SHELF_GAP + 2;    // (row 1's top: layout's y 10 + row 0 - 8)
-            drawPage(cv, page.sections(shown));
-            const first = jump && focusKey && Object.keys(laid.where).find((k) => /^r:1:/.test(k));
+            if (jump) st.sy = 0;
+            const X1 = W - 40, cw = X1 - X0, where = {}, rows = [], after = [], f = (k) => focusKey === k;
+            const pd = canPull() ? Math.round(pull * 0.6) : 0, Y = (y) => TOP + y - st.sy + pd;
+            const q = model.q, moving = noVideo();
+            cv.clip(RAIL_W, TOP, W - RAIL_W, bottom - TOP);
+            // the bar
+            const barY = 8, barH = 66, xW = q ? barH + 16 : 0, barW = cw - xW;
+            {
+                const y = Y(barY), k = 'r:0:::type';
+                cv.roundRect(X0, y, barW, barH, barH / 2, f(k) ? '#ffffff' : '#1c1c1c');
+                if (!f(k)) cv.strokeRoundRect(X0, y, barW, barH, barH / 2, 2, '#3a3a3a');
+                const c = f(k) ? '#0f0f0f' : '#f1f1f1', lx = X0 + 40, ly = y + barH / 2;
+                cv.arc(lx - 3, ly - 3, 11, 14, 0, 360, f(k) ? c : '#aaaaaa'); cv.line(lx + 6, ly + 6, lx + 15, ly + 15, 4, f(k) ? c : '#aaaaaa');
+                const label = q || (moving ? translate('Typing works only while parked') : translate('Search videos and channels'));
+                cv.text(fit(cv, label, 26, barW - 190, LIT), X0 + 76, ly + 9, 26, q ? c : f(k) ? c : '#9a9a9a', LIT);
+                const kx = X0 + barW - 64;
+                cv.strokeRoundRect(kx - 22, ly - 14, 44, 28, 5, 2.5, f(k) ? c : '#aaaaaa');
+                [-12, -2, 8].forEach((d) => cv.roundRect(kx + d - 3, ly - 7, 6, 5, 1, f(k) ? c : '#aaaaaa'));
+                cv.roundRect(kx - 10, ly + 4, 20, 4, 2, f(k) ? c : '#aaaaaa');
+                cv.target(X0, y, barW, barH, () => typeSearch(true), k, barH / 2);
+                where[k] = { ri: 0, i: 0 };
+                if (q) {
+                    const kk = 'r:0:x', bx = X1 - barH / 2, by = y + barH / 2;
+                    cv.circle(bx, by, barH / 2, f(kk) ? '#ffffff' : '#2a2a2a');
+                    xGlyph(cv, bx, by, 13, f(kk) ? '#0f0f0f' : '#ffffff');
+                    cv.target(bx - barH / 2, by - barH / 2, barH, barH, () => { model.clearSearch(); dirty = true; }, kk, barH / 2);
+                    where[kk] = { ri: 0, i: 1 };
+                }
+            }
+            // the recent searches
+            const chipY = barY + barH + 18, chipH = 46, recent = page.list();
+            if (recent.length) {
+                const y = Y(chipY), rl = translate('Recent'), cl = translate('Clear all');
+                let x = X0 + cv.text(rl, X0, y + 31, 22, '#aaaaaa', LIT) + 18;
+                const clw = cv.textWidth(cl, 22, LIT) + 36, stop = X1 - clw - 12;
+                recent.forEach((r, i) => {
+                    const w = Math.round(cv.textWidth(r, 22, LIT) + 70), k = 'r:0:::recent' + i;
+                    if (x + w > stop) return;
+                    cv.roundRect(x, y, w, chipH, chipH / 2, f(k) ? '#ffffff' : '#2a2a2a');
+                    const c = f(k) ? '#0f0f0f' : '#ffffff', ix = x + 26, iy = y + chipH / 2;
+                    cv.arc(ix, iy, 8, 10.5, 0, 360, f(k) ? c : '#aaaaaa'); cv.line(ix, iy, ix, iy - 5, 2, f(k) ? c : '#aaaaaa'); cv.line(ix, iy, ix + 4, iy + 2, 2, f(k) ? c : '#aaaaaa');
+                    cv.text(r, x + 46, y + 31, 22, c, LIT);
+                    const x0 = x;
+                    cv.target(x0, y, w, chipH, () => search(r), k, chipH / 2);
+                    where[k] = { ri: 0, i: 2 + i };
+                    x += w + 12;
+                });
+                const k = 'r:0:::clear', cx0 = x;
+                if (f(k)) cv.roundRect(cx0, y, clw, chipH, chipH / 2, '#ffffff');
+                cv.text(cl, cx0 + clw / 2, y + 31, 22, f(k) ? '#0f0f0f' : '#4fb3ff', { literal: true, align: 'center' });
+                cv.target(cx0, y, clw, chipH, () => { page.clear(); showSlots(); dirty = true; }, k, chipH / 2);
+                where[k] = { ri: 0, i: 99 };
+            }
+            rows.push({ y: barY, h: (recent.length ? chipY + chipH : barY + barH) - barY + 8, items: [], hs: false });
+            // what became of the last search, or its results
+            let y0 = (recent.length ? chipY + chipH : barY + barH) + 28;
+            const items = shown(model.results);
+            const status = !q ? null : model.searching ? message('Searching "{query}"...', { query: q }) : model.searchError ? translate('Search: ') + whole(model.searchError)
+                : !items.length ? message('Nothing found for "{query}"', { query: q }) : null;
+            if (status) cv.text(fit(cv, status, 26, cw, LIT), X0, Y(y0) + 26, 26, '#cfcfcf', LIT);
+            else if (q) {
+                cv.text(message('Results for “{query}”', { query: q }), X0, Y(y0) + 26, 26, '#ffffff', LITB);
+                y0 += 48;
+                const colGap = 30, colW = (cw - colGap) / 2, tw = 236, th = 133, RH = th + 20;
+                for (let r = 0; r * 2 < items.length; r++) {
+                    const ry = y0 + r * RH, ri = rows.length;
+                    rows.push({ y: ry - 6, h: RH, items: items.slice(r * 2, r * 2 + 2), hs: false });
+                    const shownRow = Y(ry) + RH > TOP && Y(ry) < bottom;
+                    for (let c = 0; c < 2; c++) {
+                        const it = items[r * 2 + c];
+                        if (!it) continue;
+                        const x = X0 + c * (colW + colGap), y = Y(ry), k = 'r:' + ri + ':' + it.id;
+                        cv.target(x - 8, y - 8, colW + 16, th + 16, () => play(it.id, it, items), k, 16);
+                        where[k] = { ri, i: c };
+                        if (!shownRow) continue;
+                        if (f(k)) cv.strokeRoundRect(x - 8, y - 8, colW + 16, th + 16, 18, 3, '#ffffff');
+                        const tt = model.thumbs[it.id];
+                        if (!tt) model.wantThumb(it.id);
+                        const pid = tt && cv.place ? slot(it.id, tt) : null;
+                        if (pid) cv.picture(pid, x, y, tw, th, 14); else { cv.roundRect(x, y, tw, th, 14, C.ph); tri(cv, x + tw / 2 + 2, y + th / 2, 22, '#ffffff38'); }
+                        if (it.duration_s > 0) {
+                            const dt = clock(it.duration_s * 1000), dw = cv.textWidth(dt, 18, LITB) + 16;
+                            cv.roundRect(x + tw - dw - 8, y + th - 34, dw, 26, 6, '#000000cc');
+                            cv.text(dt, x + tw - dw / 2 - 8, y + th - 15, 18, '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                        }
+                        const lx = x + tw + 20, lw = colW - tw - 24, tl = paragraph(cv, String(it.title || ''), 23, lw).slice(0, 2);
+                        tl.forEach((l, n) => cv.text(fit(cv, l, 23, lw, LITB), lx, y + 30 + n * 30, 23, it.id === model.id && model.active() ? C.red : '#f1f1f1', LITB));
+                        if (it.channel) cv.text(fit(cv, String(it.channel), 19, lw, LIT), lx, y + 30 + tl.length * 30 + 8, 19, '#aaaaaa', LIT);
+                    }
+                }
+                y0 += Math.ceil(items.length / 2) * RH;
+            }
+            if (pd > 0) {
+                const ready = pull >= PULL_AT, px = (RAIL_W + W) / 2, py = TOP + Math.min(pd, 70) / 2 + 14;
+                cv.text(translate(ready ? 'Release to refresh' : 'Pull down to refresh'), px, py + 8, 24, '#dddddd', { literal: true, align: 'center' });
+            }
+            after.forEach((fn) => fn());
+            cv.noclip();
+            st.max = Math.max(0, y0 + 20 - viewH);
+            st.sy = Math.max(0, Math.min(st.max, st.sy));
+            laid = { mode, rows, viewH, where };
+            if (cv.own && (st.max > 0 || canPull())) cv.scroll = { tiles: true };
+            const first = jump && focusKey && Object.keys(where).find((k) => /^r:[1-9]\d*:/.test(k));
             if (first && ctx.focus) setImmediate(() => ctx.focus(first));
         }
         function drawFeed(cv, which) {
@@ -1369,7 +1524,7 @@ mgu.run({
             if (a === 'unsupported') return say(cv, translate('Signing in needs a newer bcs-youtube-d tool on the car'));
             if (a !== 'signed_in') return drawSignIn(cv);
             if (!p || !p.items.length) {
-                if (p && p.error === 'unknown cmd playlists') return say(cv, translate('Playlists need a newer bcs-youtube-d tool on the car'), translate('Update the BCS YouTube service in the MGU Store'));
+                if (p && p.error === 'unknown cmd playlists') return say(cv, translate('Playlists need a newer bcs-youtube-d tool on the car'), translate('Update the BCS TUBE service in the MGU Store'));
                 return say(cv, !p || p.loading ? message('Loading {name}...', { name: translate('Playlists') }) : p.error === 'feed offline' ? OFFLINE : p.error ? translate('Playlists') + ': ' + whole(p.error) : translate('No playlists yet'),
                     p && !p.loading && !p.error ? translate('Playlists you make or save on YouTube show here') : null);
             }
@@ -1435,7 +1590,7 @@ mgu.run({
                 return undefined;
             }
             if (l.state === 'error') say(cv, whole(LOGS_ERR[l.msg] || LOGS_ERR.failed));
-            else say(cv, whole('Send BCS YouTube\'s recent logs to the developer?'), whole('Account details and the videos you watched are removed first.'));
+            else say(cv, whole('Send BCS TUBE\'s recent logs to the developer?'), whole('Account details and the videos you watched are removed first.'));
             if (!cv.own) return cv.text(whole('To send them, press Send logs to the developer in the menu again'), MID, 390, 24, C.dim, { literal: true, align: 'center' });
             btn(MID - 180, l.state === 'error' ? 'Try again' : 'Send', 'logs:send', send, true);
             btn(MID + 180, 'Cancel', 'logs:cancel', back);
@@ -1583,6 +1738,19 @@ mgu.run({
                 later.push(() => cv.target(x0 - 4, by - 4, w + 8, PH + 8, () => { fn(); dirty = true; }, k, PH / 2));
                 bx += w + 16;
             });
+            // BCS: bottom right - Developed by, the BCS mark (three slanted stripes and the name), the version
+            pills.push(() => {
+                const fy = by + PH / 2, vt = 'v' + APP_VERSION, vw = cv.textWidth(vt, 20, LIT), fx = W - 40 - vw;
+                cv.text(vt, fx, fy + 7, 20, '#717171', LIT);
+                const nameW = cv.textWidth('BCS', 28, LITB), nx = fx - 18 - nameW;
+                cv.text('BCS', nx, fy + 10, 28, '#ffffff', LITB);
+                [['#4fb3ff', 0], ['#1f4fa8', 13], ['#e4002b', 26]].forEach(([c, o]) => {
+                    const sx = nx - 46 + o;
+                    cv.quad([[sx + 4, fy - 13], [sx + 13, fy - 13], [sx + 5, fy + 13], [sx - 4, fy + 13]], c);
+                });
+                const dt = translate('Developed by');
+                cv.text(dt, nx - 62 - cv.textWidth(dt, 20, LIT), fy + 7, 20, C.dim, LIT);
+            });
             // the language list over the rest: its targets recorded first (the first target under a tap wins)
             let langDraw = null;
             if (langOpen) {
@@ -1633,7 +1801,7 @@ mgu.run({
                 if (it && it.channel) cv.text(fit(cv, it.channel, 22, BOX.w - 60, LIT), BOX.x + 30, BOX.y + 82, 22, '#cccccc', LIT);
             }
             let mid = null;
-            if (!model.connected) mid = translate('The BCS YouTube service (bcs-youtube-d) is not running');
+            if (!model.connected) mid = translate('The BCS TUBE service (bcs-youtube-d) is not running');
             else if (model.state === 'preparing') {
                 const p = Math.max(0, Math.min(100, model.pct || 0));
                 cv.circle(cx, cy - 20, 54, '#00000099');
@@ -1669,13 +1837,14 @@ mgu.run({
          * the page's px (dx, dy). Hidden, the same keys cover the whole screen and only show it again (the
          * controller stays on its key, so a turn or a press wakes it; a tap anywhere too).
          */
-        const OVK = ['ov:back', 'ov:ask', 'ov:notes', 'ov:qr', 'ov:close', 'ov:repeat', 'ov:prev', 'ov:rw', 'ov:play', 'ov:ff', 'ov:next', 'ov:q', 'ov:zoom', 'ov:bar'];
+        // BCS: no Repeat (it is in Settings); CC and Quality bottom left, Zoom bottom right, Close in the top bar
+        const OVK = ['ov:back', 'ov:ask', 'ov:notes', 'ov:qr', 'ov:close', 'ov:cc', 'ov:q', 'ov:prev', 'ov:rw', 'ov:play', 'ov:ff', 'ov:next', 'ov:zoom', 'ov:bar'];
         const ovKeys = () => {
-            const k = OVK.filter((x) => (x !== 'ov:repeat' || canRepeat()) && (x !== 'ov:notes' || (canPane('comments') && model.id)) && (x !== 'ov:ask' || (canPane('ask') && model.id)));
+            const k = OVK.filter((x) => (x !== 'ov:cc' || ccCan()) && (x !== 'ov:notes' || (canPane('comments') && model.id)) && (x !== 'ov:ask' || (canPane('ask') && model.id)));
             const q = k.indexOf('ov:qr');
             const k2 = model.can('download') && model.id ? k.slice(0, q).concat('ov:dl', k.slice(q)) : k;
             if (!picker) return k2;
-            const at = k2.indexOf(picker === 'q' ? 'ov:q' : 'ov:zoom'), n = picker === 'q' ? QUALITIES.length : PICTURES.length;
+            const at = k2.indexOf('ov:q'), n = QUALITIES.length;
             return k2.slice(0, at + 1).concat(Array.from({ length: n }, (_, i) => 'ov:pk:' + i), k2.slice(at + 1));
         };
         // a play failed with no internet while downloads are on the car: where they are
@@ -1685,18 +1854,11 @@ mgu.run({
         function drawPodcast(cv, SW, SH, LX, tg, run, live) {
             cv.fillRect(0, 0, SW, SH, C.bg);
             const x0 = LX + 46, top = 40, ch = model.channel || (model.item(model.id) || {}).channel;
-            cv.text('YouTube', x0, top + 30, 34, '#ffffff', LITB);
+            const nameW = cv.text('BCS TUBE', x0, top + 30, 34, '#ffffff', LITB) + 26;
             const chip = translate('Podcast mode · driving'), cw = cv.textWidth(chip, 22, LIT) + 40;
-            cv.roundRect(x0 + 170, top, cw, 40, 20, C.ph);
-            cv.text(chip, x0 + 170 + cw / 2, top + 28, 22, C.dim, { literal: true, align: 'center' });
-            // Repeat: a pill after the chip (pink while on), its target larger than it
-            if (canRepeat()) {
-                const rp = repeatOn(), rt = translate(rp ? 'Repeat on' : 'Repeat off'), rw = cv.textWidth(rt, 22, LITB) + 76, rx = x0 + 170 + cw + 24, rf = focusKey === 'ov:repeat';
-                cv.roundRect(rx, top, rw, 40, 20, rf ? '#ff3355' : rp ? C.red : C.ph);
-                repeatGlyph(cv, rx + 26, top + 20, '#ffffff', 0.6);
-                cv.text(rt, rx + 46, top + 28, 22, '#ffffff', LITB);
-                tg(rx - 10, top - 16, rw + 20, 72, run(toggleRepeat), 'ov:repeat', 30);
-            }
+            cv.roundRect(x0 + nameW, top, cw, 40, 20, C.ph);
+            cv.text(chip, x0 + nameW + cw / 2, top + 28, 22, C.dim, { literal: true, align: 'center' });
+            // (BCS: no Repeat button here - it is in Settings)
             cv.text(translate('Video returns when parked'), SW - 60, top + 28, 22, '#717171', { literal: true, align: 'right' });
             // laid out from the bottom: the notice / up-next row, the controls, the bar; the artwork takes what is left
             const cy = SH - 178, by = cy - 128, ay = top + 72, ah = Math.max(120, by - 56 - ay), aw = Math.round(ah * 16 / 9), ax = x0;
@@ -1800,6 +1962,8 @@ mgu.run({
             if (!overlay() && !pod) {
                 cv.xf(); ovKeys().forEach((k) => tg(0, 0, SW, SH, wake, k, 0, k === 'ov:bar' ? turnSeek : undefined));
                 picArea.ctls = [];                         // (hidden: those keys only wake it, no control under a tap)
+                drawCaption(cv, SW, SH, s, SH - 46);       // BCS: subtitles low on the picture
+                cv.xf();
                 return;
             }
             cv.xf(s, 0, 0);
@@ -1807,17 +1971,32 @@ mgu.run({
             const cx = SW / 2, cy = SH / 2 - 6, run = (fn) => () => { fn(); wake(); };
             if (pod) { drawPodcast(cv, SW, SH, LX, tg, run, live); hmiIcons(cv); return; }
             // a round control: dark, white when the controller is on it (its glyph dark then)
+            // BCS: see-through with a thin outline; Play solid white (red with the controller on it)
             const ctl = (key, x, y, r, fn, glyph, hold) => {
-                const f = focusKey === key;
-                cv.circle(x, y, r, f ? '#ffffff' : '#00000099');
-                glyph(f ? '#0f0f0f' : '#ffffff');
-                tg(x - r - 6, y - r - 6, 2 * r + 12, 2 * r + 12, run(key === 'ov:q' || key === 'ov:zoom' ? fn : () => { picker = null; fn(); }), key, r + 6, undefined, hold);
+                const f = focusKey === key, solid = key === 'ov:play';
+                cv.circle(x, y, r, f ? (solid ? C.red : '#ffffff') : solid ? '#ffffff' : '#00000073');
+                if (!f && !solid) cv.arc(x, y, r - 2, r, 0, 360, '#ffffff4d');
+                glyph(f ? (solid ? '#ffffff' : '#0f0f0f') : solid ? '#0f0f0f' : '#ffffff');
+                tg(x - r - 6, y - r - 6, 2 * r + 12, 2 * r + 12, run(key === 'ov:q' ? fn : () => { picker = null; fn(); }), key, r + 6, undefined, hold);
             };
-            // BCS: an open Quality / Picture size list takes taps first (the first target recorded wins); a tap beside it closes it
+            // a pill control in the same style: draw(c, focused) puts its content in
+            const pctl = (key, x, y, w, h, fn, draw) => {
+                const f = focusKey === key, rr = Math.min(h / 2, 22);
+                cv.roundRect(x, y, w, h, rr, f ? '#ffffff' : '#00000073');
+                if (!f) cv.strokeRoundRect(x, y, w, h, rr, 2, '#ffffff4d');
+                draw(f ? '#0f0f0f' : '#ffffff', f);
+                tg(x - 4, y - 4, w + 8, h + 8, run(key === 'ov:q' ? fn : () => { picker = null; fn(); }), key, rr);
+            };
+            const G = barGeo(cv, SW, SH, LX, pane);
+            // an open Quality list takes taps first (the first target recorded wins); a tap beside it closes it
             if (picker && live && act) {
-                const L = pickList(picker, SW - (pane ? 260 : 330), SW - (pane ? 110 : 150), cy);
+                const L = pickList('q', G.qx + G.qw / 2, 0, G.y - 22);
                 L.rows.forEach((r) => tg(L.x, r.y, L.w, L.rh, () => { picker = null; r.pick(); wake(); }, r.key, 12));
             }
+            // BCS: loading - the video's thumbnail over the whole screen, dimmed, under everything else
+            const loadTh = model.state === 'preparing' && model.id ? (model.thumbs[model.id] || (model.wantThumb(model.id), null)) : null;
+            const loadPic = loadTh && cv.place ? slot(model.id, loadTh) : null;
+            if (loadPic) { cv.picture(loadPic, 0, 0, SW, SH, 0); cv.fillRect(0, 0, SW, SH, '#000000b8'); }
             // top: back to the list, the title and channel over a scrim
             cv.gradientRect(0, 0, SW, 160, [[0, '#000000d8'], [1, '#00000000']]);
             const bx = LX + 44, by = 52, topAt = cv.targets.length;
@@ -1860,7 +2039,9 @@ mgu.run({
             });
             if (model.title) cv.text(fit(cv, model.title, 30, Math.min(SW - LX - 160, tright - LX - 96), LITB), LX + 96, by - 4, 30, '#ffffff', LITB);
             if (ch) cv.text(fit(cv, ch, 22, Math.min(SW - LX - 300, tright - LX - 96), LIT), LX + 96, by + 30, 22, '#cccccc', LIT);
-            // top right, On phone: a QR code of the video's public link at this second
+            // BCS: top right, Close (the video ends, the list again)
+            if (act) ctl('ov:close', SW - 56, by, 30, closeVideo, (c) => xGlyph(cv, SW - 56, by, 12, c));
+            // left of it, On phone: a QR code of the video's public link at this second
             if (model.id) {
                 const px = SW - 150;
                 ctl('ov:qr', px, by, 30, () => { qrUntil = qrUntil > Date.now() ? 0 : Date.now() + 30000; qrAt = model.elapsed; }, (c) => {
@@ -1883,18 +2064,6 @@ mgu.run({
                 hmiIcons(cv);
                 return;
             }
-            // middle left, Close: the video ends and the list shows again (mirrors Quality / Zoom on the right)
-            if (act) {
-                const kx = LX + (pane ? 100 : 150);
-                ctl('ov:close', kx, cy, 42, closeVideo, (c) => xGlyph(cv, kx, cy, 15, c));
-                cv.text(translate('Close'), kx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
-            }
-            // beside it, Repeat (pink while on): the video plays again from the start when it ends
-            if (model.id && live && canRepeat() && !pane) {   // (beside the pane: in the menu only)
-                const rx = LX + 330, on = repeatOn();
-                ctl('ov:repeat', rx, cy, 42, toggleRepeat, (c) => repeatGlyph(cv, rx, cy, on && c === '#ffffff' ? C.red : c));
-                cv.text(translate(on ? 'Repeat on' : 'Repeat'), rx, cy + 76, 22, on ? C.red : '#dddddd', { literal: true, align: 'center' });
-            }
             // middle: -10 s, play / pause, +10 s (held: previous / next); preparing: the ring with the percentage
             let mid = null;
             if (!model.connected) mid = OFF;
@@ -1908,51 +2077,82 @@ mgu.run({
             else if (!gpu()) mid = translate('The picture needs the GPU renderer (mgu-render) - the sound plays');
             else if (live && !videoShown) mid = translate('Starting the picture...');
             if (model.state === 'preparing') {
-                const p = Math.max(0, Math.min(100, model.pct || 0));
-                cv.circle(cx, cy, 56, '#00000099');
-                cv.arc(cx, cy, 44, 52, 0, 360, '#ffffff26');
-                if (p > 0) cv.arc(cx, cy, 44, 52, 0, p * 3.6, C.red, { round: true });
-                cv.text(Math.round(p) + '%', cx, cy + 10, 30, '#ffffff', { literal: true, font: 'bold', align: 'center' });
-                cv.text(prepText(), cx, cy + 100, 26, '#dddddd', { literal: true, align: 'center' });
+                // BCS: what is loading - its thumbnail (the ring over it), the title, the channel and the length beside it
+                const p = Math.max(0, Math.min(100, model.pct || 0)), it = model.item(model.id) || {};
+                const tw = Math.min(560, Math.round(SW * 0.38)), th = Math.round(tw * 9 / 16), tx = Math.max(LX + 120, cx - tw - 40), ty = cy - th / 2 + 10;
+                if (loadPic) cv.picture(loadPic, tx, ty, tw, th, 20); else cv.roundRect(tx, ty, tw, th, 20, C.ph);
+                cv.roundRect(tx, ty, tw, th, 20, '#00000059');
+                const rx = tx + tw / 2, ry = ty + th / 2;
+                cv.circle(rx, ry, 62, '#00000099');
+                cv.arc(rx, ry, 50, 60, 0, 360, '#ffffff30');
+                if (p > 0) cv.arc(rx, ry, 50, 60, 0, p * 3.6, C.red, { round: true });
+                cv.text(Math.round(p) + '%', rx, ry + 11, 32, '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                if (it.duration_s > 0) {
+                    const dt = clock(it.duration_s * 1000), dw = cv.textWidth(dt, 20, LITB) + 20;
+                    cv.roundRect(tx + tw - dw - 12, ty + th - 44, dw, 32, 8, '#000000cc');
+                    cv.text(dt, tx + tw - dw / 2 - 12, ty + th - 21, 20, '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                }
+                const lx = tx + tw + 48, lw = Math.max(200, SW - lx - 60);
+                cv.text(translate('Loading video'), lx, ty + 40, 22, '#ffb3c0', LITB);
+                const tl = paragraph(cv, String(model.title || it.title || ''), 34, lw).slice(0, 3);
+                tl.forEach((l, i) => cv.text(fit(cv, l, 34, lw, LITB), lx, ty + 92 + i * 44, 34, '#ffffff', LITB));
+                const ly = ty + 92 + Math.max(1, tl.length) * 44;
+                const chn = model.channel || it.channel;
+                if (chn) cv.text(fit(cv, chn, 24, lw, LIT), lx, ly + 6, 24, '#cfcfcf', LIT);
+                cv.text(fit(cv, prepText(), 22, lw, LIT), lx, ly + 46, 22, '#9a9a9a', LIT);
             } else if (live) {
-                // -10 s / +10 s; held, previous / next video (#18: the button shows it, letting go takes it)
-                const skip = (key, x, dir) => ctl(key, x, cy, 42, () => model.skip(dir * 10000), (c) => {
+                // BCS: the bottom bar - Previous, -10 s, Play / pause, +10 s, Next in the middle (held -10 / +10: previous /
+                // next video, #18); CC and Quality on the left; Zoom (Fit, Stretch, Fill) on the right. Big, for a moving car
+                const by2 = G.cb;
+                const skip = (key, x, dir) => ctl(key, x, by2, 46, () => model.skip(dir * 10000), (c) => {
                     if (skipHeld(dir)) {
-                        cv.quad([[x - 14 * dir, cy - 20], [x - 14 * dir, cy + 20], [x + 12 * dir, cy], [x - 14 * dir, cy - 20]], c);
-                        cv.fillRect(dir > 0 ? x + 13 : x - 20, cy - 20, 7, 40, c);
+                        cv.quad([[x - 14 * dir, by2 - 20], [x - 14 * dir, by2 + 20], [x + 12 * dir, by2], [x - 14 * dir, by2 - 20]], c);
+                        cv.fillRect(dir > 0 ? x + 13 : x - 20, by2 - 20, 7, 40, c);
                         return;
                     }
-                    cv.arc(x, cy, 19, 23.5, dir < 0 ? 0 : 60, dir < 0 ? 300 : 360, c);
-                    cv.quad([[x - 1 * dir, cy - 29], [x + 9 * dir, cy - 21], [x - 1 * dir, cy - 13], [x - 1 * dir, cy - 29]], c);
-                    cv.text('10', x, cy + 7, 18, c, { literal: true, font: 'bold', align: 'center' });
+                    cv.text(dir < 0 ? '-10' : '+10', x, by2 + 9, 26, c, { literal: true, font: 'bold', align: 'center' });
                 }, skipBtn(dir));
-                skip('ov:rw', cx - 120, -1);
-                ctl('ov:play', cx, cy, 58, () => model.toggle(), (c) => {
-                    if (model.state === 'paused') tri(cv, cx + 5, cy, 46, c);
-                    else { cv.roundRect(cx - 17, cy - 22, 12, 44, 3, c); cv.roundRect(cx + 5, cy - 22, 12, 44, 3, c); }
+                const step = (key, x, dir, fn) => ctl(key, x, by2, 42, fn, (c) => {
+                    cv.quad([[x - 12 * dir, by2 - 15], [x + 8 * dir, by2], [x - 12 * dir, by2 + 15], [x - 12 * dir, by2 - 15]], c);
+                    cv.fillRect(x + (dir > 0 ? 10 : -15), by2 - 15, 5, 30, c);
                 });
-                skip('ov:ff', cx + 120, 1);
-                const step = (key,x,dir,fn) => ctl(key,x,cy,36,fn,c=>{ cv.quad([[x-12*dir,cy-14],[x+7*dir,cy],[x-12*dir,cy+14],[x-12*dir,cy-14]],c); cv.fillRect(x+(dir>0?9:-14),cy-14,5,28,c); });
-                step('ov:prev',cx-220,-1,()=>skipPrev(false));
-                step('ov:next',cx+220,1,()=>{ if (!skipNext(false,true)) flash('No next video available'); });
-                // right: Video quality (a press takes the next one; the video starts again there) and zoom (fill crops)
-                // right: Video quality and Picture size, each a list that opens upwards (BCS: picked, not stepped through)
-                // a small arrow under the label: up while its list is open, down when it can be opened
-                const updown = (x, y, open) => cv.polyline(open ? [[x - 9, y + 4], [x, y - 4], [x + 9, y + 4]] : [[x - 9, y - 4], [x, y + 4], [x + 9, y - 4]], 3, '#bbbbbb');
-                const qv = String(settings.get('quality') || 'auto'), pm = picMode(), qx = SW - (pane ? 260 : 330), zx = SW - (pane ? 110 : 150), was = picker;
-                ctl('ov:q', qx, cy, 42, () => { picker = was === 'q' ? null : 'q'; },
-                    (c) => cv.text(qv === 'auto' ? translate('Auto') : qv + 'p', qx, cy + 8, 22, c, { literal: true, font: 'bold', align: 'center' }));
-                cv.text(translate('Quality'), qx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' }); updown(qx, cy + 100, was === 'q');
-                ctl('ov:zoom', zx, cy, 42, () => { picker = was === 'z' ? null : 'z'; }, (c) => {
-                    cv.strokeRoundRect(zx - 22, cy - 15, 44, 30, 4, 3, c);
-                    if (pm === 'fill') cv.fillRect(zx - 22, cy - 15, 44, 30, c);
-                    else if (pm === 'stretch') { cv.fillRect(zx - 18, cy - 11, 36, 22, c); }
-                    else cv.fillRect(zx - 12, cy - 15, 24, 30, c);
+                step('ov:prev', cx - 256, -1, () => skipPrev(false));
+                skip('ov:rw', cx - 134, -1);
+                ctl('ov:play', cx, by2, 60, () => model.toggle(), (c) => {
+                    if (model.state === 'paused') tri(cv, cx + 6, by2, 50, c);
+                    else { cv.roundRect(cx - 19, by2 - 24, 13, 48, 3, c); cv.roundRect(cx + 6, by2 - 24, 13, 48, 3, c); }
                 });
-                cv.text(translate(PIC_LABEL[pm]), zx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' }); updown(zx, cy + 100, was === 'z');
-                if (was) {
-                    // the list above its button, drawn last; its targets were recorded first (pickerTargets), so a tap on it is its
-                    const L = pickList(was, qx, zx, cy), f = (k) => focusKey === k;
+                skip('ov:ff', cx + 134, 1);
+                step('ov:next', cx + 256, 1, () => { if (!skipNext(false, true)) flash('No next video available'); });
+                // left: CC (subtitles) and Quality (its list opens upwards)
+                if (G.cc) pctl('ov:cc', G.ccx, G.y, G.ccw, G.h, () => ccToggle(), (c, f) => {
+                    const on = ccOn(), k = f ? c : on ? '#0f0f0f' : c;
+                    if (on && !f) cv.roundRect(G.ccx, G.y, G.ccw, G.h, 22, '#ffffff');
+                    cv.strokeRoundRect(G.ccx + 22, G.y + 24, 34, 28, 5, 3, k);
+                    cv.text('CC', G.ccx + 39, G.y + 44, 15, k, { literal: true, font: 'bold', align: 'center' });
+                    cv.text(on ? translate('On') : translate('Off'), G.ccx + 66, G.y + 47, 24, k, LITB);
+                });
+                const qv = String(settings.get('quality') || 'auto'), was = picker;
+                pctl('ov:q', G.qx, G.y, G.qw, G.h, () => { picker = was === 'q' ? null : 'q'; }, (c) => {
+                    const lt = translate('Quality'), vt = qv === 'auto' ? translate('Auto') : qv + 'p', lw = cv.textWidth(lt, 22, LIT);
+                    cv.text(lt, G.qx + 20, G.y + 46, 22, c === '#ffffff' ? '#cfcfcf' : c, LIT);
+                    cv.text(vt, G.qx + 30 + lw, G.y + 47, 24, c, LITB);
+                    const ax = G.qx + G.qw - 26, ay = G.y + G.h / 2;
+                    cv.polyline(was === 'q' ? [[ax - 8, ay + 4], [ax, ay - 4], [ax + 8, ay + 4]] : [[ax - 8, ay - 4], [ax, ay + 4], [ax + 8, ay - 4]], 3, c);
+                });
+                // right: Zoom - the expand icon and the mode; each press the next of Fit, Stretch, Fill (kept)
+                const pm = picMode();
+                pctl('ov:zoom', G.zx, G.y, G.zw, G.h + 8, () => { const nx = PICTURES[(PICTURES.indexOf(pm) + 1) % PICTURES.length]; settings.set('picture', nx); }, (c, f) => {
+                    const ix = G.zx + 46, iy = G.y + (G.h + 8) / 2;
+                    if (!f) cv.circle(ix, iy, 28, '#ffffff1f');
+                    cv.polyline([[ix - 15, iy - 4], [ix - 15, iy - 15], [ix - 4, iy - 15]], 3, c); cv.line(ix - 15, iy - 15, ix - 4, iy - 4, 3, c);
+                    cv.polyline([[ix + 15, iy + 4], [ix + 15, iy + 15], [ix + 4, iy + 15]], 3, c); cv.line(ix + 15, iy + 15, ix + 4, iy + 4, 3, c);
+                    cv.text(translate(PIC_LABEL[pm]), G.zx + 88, iy + 2, 26, c, LITB);
+                    cv.text(translate('Fit') + ' · ' + translate('Stretch') + ' · ' + translate('Fill'), G.zx + 88, iy + 26, 17, c === '#ffffff' ? '#cfcfcf' : c, LIT);
+                });
+                if (was === 'q') {
+                    // the list above Quality, drawn last; its targets were recorded first, so a tap on it is its
+                    const L = pickList('q', G.qx + G.qw / 2, 0, G.y - 22), f = (k) => focusKey === k;
                     cv.roundRect(L.x, L.y, L.w, L.h, 16, '#1c1c1cf2');
                     L.rows.forEach((r) => {
                         if (f(r.key)) cv.roundRect(L.x + 6, r.y + 3, L.w - 12, L.rh - 6, 12, '#ffffff');
@@ -1970,13 +2170,13 @@ mgu.run({
                     cv.text(whole('Send logs'), lx, cy + 100, 26, '#dddddd', { literal: true, align: 'center' });
                 }
             }
-            if (mid) cv.text(fit(cv, mid, 30, SW - 2 * LX, LIT), cx, model.state === 'preparing' || live || up || (model.state === 'error' && model.id) ? cy + 150 : cy + 10, 30, '#ffffff', { literal: true, align: 'center' });
+            if (mid && model.state !== 'preparing') cv.text(fit(cv, mid, 30, SW - 2 * LX, LIT), cx, up || (model.state === 'error' && model.id) ? cy + 150 : cy + 10, 30, '#ffffff', { literal: true, align: 'center' });
             if (mid && offlineHint()) cv.text(fit(cv, offlineHint(), 26, SW - 2 * LX, LIT), cx, model.id ? cy + 196 : cy + 56, 26, '#ffd27a', { literal: true, align: 'center' });
             // bottom: the progress bar (the track, the part played, the scrubber) and the times; its target recorded
             // last (after Skip and Start over): the knob seeks there, so turning ends on it
             let barT = null;
             if (model.total > 0 && live) {
-                cv.gradientRect(0, SH - 150, SW, 150, [[0, '#00000000'], [1, '#000000d8']]);
+                cv.gradientRect(0, SH - 320, SW, 320, [[0, '#00000000'], [1, '#000000e0']]);
                 const x0 = LX + 40, w = SW - x0 - 40, y = SH - 66, el = shownAt(), fx = x0 + Math.round(w * Math.min(1, el / model.total)), bf = focusKey === 'ov:bar';
                 const at = (ms) => x0 + Math.round(w * Math.min(1, ms / model.total)), ex = model.extras && model.extras.id === model.id ? model.extras : null;
                 cv.roundRect(x0, y, w, 6, 3, '#ffffff55');
@@ -1992,15 +2192,15 @@ mgu.run({
                 cv.text(tt0, x0, SH - 22, 24, '#ffffff', LITB);
                 if (chap) cv.text(fit(cv, '·  ' + chap, 24, w - tw - 20, LIT), x0 + tw + 14, SH - 22, 24, '#dddddd', LIT);
             }
-            const resumed = live && resumePill(cv, LX + 40, SH - 170, 60, 26, tg, run);
+            const resumed = live && resumePill(cv, LX + 40, G.y - 84, 60, 26, tg, run);   // (BCS: above the bar)
             if (!resumed && model.toast && Date.now() < model.toast.until && live) {
                 const tt = model.toast.warn ? model.toast.text : translate(model.toast.text), tw2 = cv.textWidth(tt, 24, LIT) + 48, wn = model.toast.warn;
-                cv.roundRect(LX + 40, SH - 150, tw2, 50, 25, wn ? '#4a3a10e6' : '#1f3d1fe6');
-                cv.text(tt, LX + 64, SH - 116, 24, wn ? '#ffd27a' : '#7ee07e', LIT);
+                cv.roundRect(LX + 40, G.y - 74, tw2, 50, 25, wn ? '#4a3a10e6' : '#1f3d1fe6');
+                cv.text(tt, LX + 64, G.y - 40, 24, wn ? '#ffd27a' : '#7ee07e', LIT);
             }
             const ask = live && askSeg();
             if (ask) {
-                const tt = translate('Skip ') + translate(sbName(ask[2])), w2 = cv.textWidth(tt, 28, LITB) + 70, sx = SW - 60 - w2, sy = SH - 168, f = focusKey === 'ov:sbskip';
+                const tt = translate('Skip ') + translate(sbName(ask[2])), w2 = cv.textWidth(tt, 28, LITB) + 70, sx = SW - 60 - w2, sy = G.y - 84, f = focusKey === 'ov:sbskip';
                 cv.roundRect(sx, sy, w2, 60, 30, f ? '#ffffff' : '#3a3a3ae6');
                 cv.text(tt, sx + 35, sy + 40, 28, f ? '#0f0f0f' : '#ffffff', LITB);
                 tg(sx, sy, w2, 60, run(sbJump(ask)), 'ov:sbskip', 30);
@@ -2012,6 +2212,7 @@ mgu.run({
                 cv.roundRect(hx, hy, tw, 64, 32, '#000000b0');
                 cv.text(t, hx + tw / 2, hy + 44, 34, '#ffffff', { literal: true, font: 'bold', align: 'center' });
             }
+            if (live && !pane) { drawCaption(cv, SW, SH, s, G.y - 110); cv.xf(s, 0, 0); }   // BCS: subtitles above the bar
             if (pane) drawPane(cv, SW, FW - SW, SH, tg, run, s);
             if (barT) barT();
             hmiIcons(cv);
@@ -2337,8 +2538,8 @@ mgu.run({
             helloSent = JSON.stringify(hi);
             log.info('language ' + lang + ', YouTube ' + hi.lang + (hi.region ? '-' + hi.region : ''));
             model.relang(hi);
-            OFF = translate('The BCS YouTube service (bcs-youtube-d) is not running');
-            OFF2 = translate('Install the BCS YouTube service (bcs-youtube-d) from the BCS Store');
+            OFF = translate('The BCS TUBE service (bcs-youtube-d) is not running');
+            OFF2 = translate('Install the BCS TUBE service (bcs-youtube-d) from the BCS Store');
             OFFLINE = translate('The video service is not reachable - check the car\'s internet connection');
             suggestions = SUGGEST.map(translate);
             showSlots();
