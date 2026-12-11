@@ -1,0 +1,12 @@
+BCS modifications 2026-12-11. GPL notices retained.
+- Explicit previous/next player controls; Fit/Fill labels.
+- Strict no-crop Fit decoder source changes (requires rebuilding native decoder, do not reuse upstream binary).
+- ID7 library navigation grouped; settings opens native menu. ID8 Beta 5 Library currently opens Watch later only; other library features require newer compatible service.
+- Separate platform source trees; no universal catalog or vehicle validation yet.
+
+BCS rebrand to own IDs 2026-12-11:
+- Own package IDs: app `bcs_youtube` (ID7) / `bcs_youtube8` (ID8), service `bcs-youtube-d` (unit, socket /run/bcs-youtube-d, state /var/opt/bcs-youtube-d). Installs beside RideTube/BeeMTube instead of replacing them; no upgrade path from a car that has the upstream IDs (remove those first if you want only BCS).
+- On-screen "RideTube" text is now "BCS YouTube" (app, menus, errors, phone remote, all translations); "from the MGU Store" is now "from the BCS Store". Original authors still credited (GPL).
+- Logging IDs (OAA6 / RTB8) kept: ID8 audio was confirmed on a car with RTB8 and the service reads it to start BMW's player.
+- Release scripts publish to bcs-asia/bcs-apps (tag id7 / id8), not upstream. ID8: ytdec is built from native/ytdec (BCS Fit change), never taken from the upstream release.
+- ID7 "Send logs to the developer" goes to BCS's relay (bcs-logs.bcs-asia.workers.dev, worker/bcs-logs), which files the report in the private repo bcs-asia/bcs-logs. ID8 (service 0.5.3) has no log sending.
