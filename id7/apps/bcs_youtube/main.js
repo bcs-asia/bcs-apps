@@ -438,14 +438,33 @@ mgu.run({
         model.onRelated = () => {
             const w = relWait;
             relWait = null;
-            if (w && w.id === model.id && Date.now() < w.until && (model.active() || model.state === 'ended')) { skipNext(w.stay, true); changed(); }
+            if (w && w.id === model.id && Date.now() < w.until && (model.active() || model.state === 'ended')) {
+                if (model.toast && model.toast.wait) model.toast = null;
+                if (!skipNext(w.stay, true)) sayNoNext();
+                changed();
+            }
         };
+        // BCS: what a Next press does is seen - "Loading..." while YouTube's up next comes (4 s at most: then the list it
+        // came from), "No next video available" when there is nothing to play (the screen's Next and the steering wheel)
+        const NEXT_WAIT_MS = 4000;
+        function sayNoNext() { model.toast = { text: 'No next video available', until: Date.now() + 4000 }; wake(); }
         // related: with the list done, the first related video (a steering-wheel tap, autoplay)
         // BCS: related first (YouTube's up next, relatedNext), the list it was picked from only when there is none
         function skipNext(stay, related) {
             if (related && model.id) {
                 const r = relatedNext();
-                if (r === undefined) { relWait = { id: model.id, stay, until: Date.now() + 20000 }; return true; }
+                if (r === undefined) {
+                    const w = relWait = { id: model.id, stay, until: Date.now() + NEXT_WAIT_MS };
+                    model.toast = { text: 'Loading...', until: w.until, wait: true }; wake();
+                    setTimeout(() => {   // up next too slow (or failed): the list it came from, else said
+                        if (relWait !== w) return;
+                        relWait = null;
+                        if (model.toast && model.toast.wait) model.toast = null;
+                        if (model.id === w.id && !skipNext(w.stay, false)) sayNoNext();
+                        changed();
+                    }, NEXT_WAIT_MS);
+                    return true;
+                }
                 if (r) { prevs.push(current()); play(r.id, r, null, stay); return true; }
             }
             if (!queue.length) return false;
@@ -570,7 +589,16 @@ mgu.run({
             const x = sx / a.s, y = sy / a.s, dir = third(a, x);
             if (dir && !onCtl(a.ctls, x, y)) taps = { dir, t: now, x, y, n: 0, ctls: a.ctls };
         }
+        // BCS: the picture pushed up (a finger moving up 120 px, not across): the Up next pane opens beside it
+        let swipe = null;
+        const canSwipeNext = () => mode === 'player' && !paneBody && !!model.id && canPane('next') && !noVideo() && live();
+        function openNext() { paneMode = 'next'; paneTop = 0; taps = null; downAt = null; wake(); }
         if (ctx.onTouch) ctx.onTouch((phase, sx, sy) => {
+            if (phase === 1) swipe = canSwipeNext() ? { sx, sy } : null;
+            else if (swipe && !scrub) {
+                if (swipe.sy - sy > 120 && Math.abs(sx - swipe.sx) < 200) { swipe = null; openNext(); return true; }
+                if (phase === 3) swipe = null;
+            }
             // a finger moved on the side pane's text: it scrolls (a line every PANE_LINE px); not moved, a tap as before
             const pb = paneBody;
             if (phase === 1) paneDrag = pb && mode === 'player' && sx / pb.s >= pb.x0 && sy / pb.s >= pb.y0 && sy / pb.s < pb.y1 ? { sy, top: paneTop, moved: false } : null;
@@ -673,7 +701,7 @@ mgu.run({
         function wheelNext(stay) {
             const seg = askSeg();
             if (seg) { sbJump(seg)(); return; }
-            skipNext(stay, true);   // BCS: YouTube's up next, as the screen's Next
+            if (!skipNext(stay, true)) sayNoNext();   // BCS: YouTube's up next, as the screen's Next
         }
         function steer(v) {
             const raw = v && typeof v === 'object' ? v.operationPushButtonAudioAutomaticTuningSteeringWheel : v;
@@ -714,6 +742,11 @@ mgu.run({
         }, 5000);
         const pad = new Touchpad((dy) => {
             padN.scrolls++;
+            if (mode === 'player' && !paneBody && canSwipeNext()) {   // BCS: scrolled down on the picture: Up next
+                padRest += dy;
+                if (padRest > 120) { padRest = 0; openNext(); } else if (padRest < 0) padRest = 0;
+                return;
+            }
             if (mode === 'player' && paneBody) {   // the player has no page to scroll: the side pane does, a line every PANE_LINE px
                 padRest += dy; const n = Math.trunc(padRest / PANE_LINE);
                 if (n) { padRest -= n * PANE_LINE; paneTop += n; wake(); }
@@ -811,7 +844,8 @@ mgu.run({
             const full = !!(cv.own && cv.place && cv.place.full && mode === 'player');
             if (full) cv.xf(1, 0, 0); else cv.xf();
             const ww = full ? cv.place.w : W, hh = full ? cv.place.h : H + (cv.own ? cv.extra : 0);
-            const w = 104, h = Math.min(420, hh - 120), x = ww - 56 - w, y = Math.round((hh - h) / 2), cx = x + w / 2;
+            // BCS: at the left, clear of the HMI's column (the player) or the rail (the pages)
+            const w = 104, h = Math.min(420, hh - 120), x = full ? 124 : RAIL_W + 24, y = Math.round((hh - h) / 2), cx = x + w / 2;
             cv.roundRect(x - 2, y - 2, w + 4, h + 4, (w + 4) / 2, '#ffffff26');
             cv.roundRect(x, y, w, h, w / 2, '#0f0f0fee');
             cv.text(vol.muted ? '-' : String(vol.v), cx, y + 54, 34, '#ffffff', { literal: true, font: 'bold', align: 'center' });
@@ -856,7 +890,7 @@ mgu.run({
         // place in the last frame (overlay px), paneDrag: a finger scrolling it. Nothing paid is asked by itself: a
         // summary on the user's Gemini key only when its question is tapped
         let paneMode = null, paneTop = 0, paneBody = null, paneDrag = null;
-        const canPane = (m) => (m === 'ask' ? model.can('ask') || model.can('summary') : model.can('comments'));
+        const canPane = (m) => (m === 'next' ? model.can('related') : m === 'ask' ? model.can('ask') || model.can('summary') : model.can('comments'));
         const paneShown = () => !!paneMode && mode === 'player' && !!model.id && canPane(paneMode) && !noVideo();
         function togglePane(m) { paneMode = paneMode === m ? null : m; paneTop = 0; }
         let ovUntil = 0, qrUntil = 0, qrAt = 0, startedId = null;   // qrUntil: the On phone QR card shows until then; qrAt: the time it links to
@@ -2163,7 +2197,7 @@ mgu.run({
                     else { cv.roundRect(cx - 19, by2 - 24, 13, 48, 3, c); cv.roundRect(cx + 6, by2 - 24, 13, 48, 3, c); }
                 });
                 skip('ov:ff', cx + 134, 1);
-                step('ov:next', cx + 256, 1, () => { if (!skipNext(false, true)) flash('No next video available'); });
+                step('ov:next', cx + 256, 1, () => { if (!skipNext(false, true)) sayNoNext(); });
                 // left: CC (subtitles) and Quality (its list opens upwards)
                 const was = picker;
                 if (G.cc) pctl('ov:cc', G.ccx, G.y, G.ccw, G.h, () => { picker = was === 'c' ? null : 'c'; }, (c, f) => {
@@ -2270,7 +2304,65 @@ mgu.run({
             while (b + 1 < ls.length && ls[b + 1].g === ls[a].g) b++;
             if (a < paneVis.first || b >= paneVis.end) { paneTop = a; dirty = true; }
         }   // keyArmed: Remove key pressed once (its timer)
+        // BCS: the "Up next" pane (paneMode 'next', as YouTube's app): the video's related list beside the picture -
+        // a thumbnail, its title (two lines), channel and length a row; a finger drags it, a tap plays one. Opened by
+        // pushing the picture up (a finger or the touchpad scrolling down); its X or pushing it down far closes it
+        const NEXT_ROW = 116, NEXT_TW = 176, NEXT_TH = 99;
+        function drawNextPane(cv, x0, w, SH, tg, run, s) {
+            const id = model.id, r = model.related && model.related.id === id ? model.related : null;
+            if (!r) model.loadRelated(id);
+            cv.fillRect(x0, 0, w, SH, '#0f0f0ff4');
+            cv.text(translate('Up next'), x0 + 24, 58, 26, '#ffffff', LITB);
+            const kx = x0 + w - 50, kf = focusKey === 'ov:pclose';
+            cv.circle(kx, 50, 26, kf ? '#ffffff' : C.ph);
+            xGlyph(cv, kx, 50, 11, kf ? '#0f0f0f' : '#ffffff');
+            tg(kx - 32, 18, 64, 64, run(() => togglePane(paneMode)), 'ov:pclose', 32);
+            const y0 = 100, y1 = SH - 16, seen = new Set(prevs.map((p) => p.id).concat([id]));
+            const items = r && r.items ? r.items.filter((x) => playable(x) && !seen.has(x.id) && (!x.short || settings.get('shorts'))) : [];
+            if (!items.length) {
+                const msg = r && r.error ? translate('No connection - tap to try again') : r && !r.loading ? translate('No videos') : translate('Loading...');
+                cv.text(msg, x0 + w / 2, y0 + 60, 22, C.dim, { literal: true, align: 'center' });
+                tg(x0, y0, w, y1 - y0, run(() => { if (r && r.error) { model.related = null; model.loadRelated(id); } }), 'ov:pane', 0);
+                paneBody = { x0, y0, y1, s };
+                return;
+            }
+            const maxTop = Math.max(0, Math.ceil((items.length * NEXT_ROW - (y1 - y0)) / PANE_LINE));
+            paneTop = Math.max(0, Math.min(paneTop, maxTop));
+            const off = paneTop * PANE_LINE, tx = x0 + 20, ttx = tx + NEXT_TW + 16, tw = w - (ttx - x0) - 24;
+            cv.clip(x0, y0, w, y1 - y0);
+            const rows = [];
+            items.forEach((it, i) => {
+                const y = y0 + i * NEXT_ROW - off;
+                if (y + NEXT_ROW < y0 || y > y1) return;
+                const key = 'ov:nx:' + it.id, f = focusKey === key;
+                if (f) cv.roundRect(x0 + 8, y - 4, w - 16, NEXT_ROW - 8, 14, '#ffffff26');
+                const th = model.thumbs[it.id];
+                if (!th) model.wantThumb(it.id);
+                const pid = th && cv.place ? slot(it.id, th) : null;
+                if (pid) cv.picture(pid, tx, y, NEXT_TW, NEXT_TH, 10); else cv.roundRect(tx, y, NEXT_TW, NEXT_TH, 10, C.ph);
+                if (it.duration_s > 0) {
+                    const d = clock(it.duration_s * 1000), dw = cv.textWidth(d, 16, LITB) + 12;
+                    cv.roundRect(tx + NEXT_TW - dw - 6, y + NEXT_TH - 28, dw, 22, 5, '#000000cc');
+                    cv.text(d, tx + NEXT_TW - dw / 2 - 6, y + NEXT_TH - 11, 16, '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                }
+                paragraph(cv, String(it.title || ''), 21, tw).slice(0, 2).forEach((t, k) => cv.text(fit(cv, t, 21, tw, LIT), ttx, y + 24 + k * 27, 21, '#ffffff', LITB));
+                if (it.channel) cv.text(fit(cv, String(it.channel), 18, tw, LIT), ttx, y + 86, 18, C.dim, LIT);
+                rows.push([y, key, it]);
+            });
+            cv.noclip();
+            if (maxTop > 0) {   // where it is: a thin bar on the right
+                const th = y1 - y0, kh = Math.max(40, th * (y1 - y0) / (items.length * NEXT_ROW));
+                cv.roundRect(x0 + w - 10, y0 + (th - kh) * paneTop / maxTop, 4, kh, 2, '#ffffff55');
+            }
+            rows.forEach(([y, key, it]) => {
+                const ya = Math.max(y0, y - 4), yb = Math.min(y1, y + NEXT_ROW - 8);
+                if (yb > ya) tg(x0, ya, w, yb - ya, run(() => { if (model.id) prevs.push(current()); play(it.id, it, null, false); }), key, 14);
+            });
+            tg(x0, y0, w, y1 - y0, run(() => {}), 'ov:pane', 0, (d) => { paneTop += d * 3; wake(); });
+            paneBody = { x0, y0, y1, s };
+        }
         function drawPane(cv, x0, w, SH, tg, run, s) {
+            if (paneMode === 'next') return drawNextPane(cv, x0, w, SH, tg, run, s);
             const id = model.id, ask = paneMode === 'ask';
             if (!ask) model.loadNotes(id, 'comments');
             else if (model.auth.state === 'signed_in') model.loadAsk(id);   // (free: YouTube's own suggested questions)

@@ -1877,6 +1877,27 @@ async function wp5Frames(x) {
     for (let k = 0; k < 40 && plays().length === nP; k++) { await sleep(200); await hu.loopFn(); }
     assert.deepStrictEqual(plays().slice(nP), ['RELNEXT0001'], 'and it plays after 5 s');
     console.log('ok   WP5 watch-next: the list done, the first related video plays after 5 s');
+    {   // BCS: Up next - the picture pushed up opens the related list beside it; a row tapped plays it; X closes it
+        parked(); await sleep(300);
+        d.send({ ev: 'state', state: 'playing', id: 'RELNEXT0001' }); d.send({ ev: 'time', elapsed: 1000, total: 600000 });
+        await sleep(80); await drawn();
+        const pl = disp.place, X = pl.ox + pl.w * 0.35, Y = pl.oy + pl.h * 0.5;   // (the picture's middle: not on the seek bar)
+        disp._touch(1, X, Y); disp._touch(2, X, Y - 80); disp._touch(2, X, Y - 200); disp._touch(3, X, Y - 200);
+        await sleep(80); await drawn();
+        assert.ok(texts.indexOf('Up next') >= 0 && tgt('ov:pclose'), 'pushed up: the Up next pane: ' + texts.join('|'));
+        await lastIs(d, { cmd: 'related', id: 'RELNEXT0001' }, 'its list asked');
+        d.send({ ev: 'related', id: 'RELNEXT0001', items: Array.from({ length: 8 }, (_, i) => ({ id: ('UPNEXT' + i + 'xxxxxx').slice(0, 11), title: 'Next one ' + i, channel: 'C', duration_s: 90 })) });
+        await sleep(80); await drawn();
+        assert.ok(texts.indexOf('Next one 0') >= 0 && tgt('ov:nx:UPNEXT0xxxx'), 'its rows: ' + texts.join('|'));
+        const nP2 = plays().length;
+        tgt('ov:nx:UPNEXT1xxxx').run();
+        await until(() => plays().length > nP2, 2000, 'a row plays');
+        assert.deepStrictEqual(plays().slice(nP2), ['UPNEXT1xxxx'], 'the row tapped plays');
+        d.send({ ev: 'state', state: 'playing', id: 'UPNEXT1xxxx' }); await sleep(80); await drawn();
+        if (tgt('ov:pclose')) { tgt('ov:pclose').run(); await drawn(); }
+        assert.ok(!tgt('ov:pclose'), 'X: closed');
+        console.log('ok   BCS Up next: pushed up opens it, a row plays, X closes it');
+    }
     // nothing new opens the speller while moving (or at all)
     speed(50 * 64);
     const sp = wp5.spells;
