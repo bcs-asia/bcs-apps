@@ -156,7 +156,7 @@ for (const k of ['event', 'hang', 'late-rhmi', 'member', 'no-last', 'refuse-open
     assert.ok(line1('init mapped enabled', 'opened', 'started').test(r.info.VIEW_INFO1), 'line 1: ' + r.info.VIEW_INFO1);
     assert.ok(/^Screen: the GPU renderer \(mgu-render\) is not running \| page: visible yes/.test(r.info.VIEW_INFO2), 'line 2: ' + r.info.VIEW_INFO2);
     assert.ok(/^Renderer: (no socket|not connected)/.test(r.info.VIEW_INFO3), 'line 3: ' + r.info.VIEW_INFO3);
-    assert.ok(/^Service \(bcs-youtube-d\): not answering/.test(r.info.VIEW_INFO4), 'line 4: ' + r.info.VIEW_INFO4);
+    assert.ok(/^Service \(bcs-youtube-d8\): not answering/.test(r.info.VIEW_INFO4), 'line 4: ' + r.info.VIEW_INFO4);
     console.log('ok   no renderer: "' + last(r.titles) + '"\n       ' + ['VIEW_INFO1', 'VIEW_INFO2', 'VIEW_INFO3', 'VIEW_INFO4'].map((k) => r.info[k]).join('\n       '));
 }
 {

@@ -44,7 +44,7 @@ HDR = struct.Struct('<4sHHHHHxxI4s8x')  # 32 bytes, record count at offset 16, c
 VP9 = b'VP9 '                            # index.bin codec (ytdec: MFX_CODEC_VP9); H.264 leaves it zero
 REC = struct.Struct('<IQIB')            # 17 bytes: pts_ms, pos, size, key
 CA = '/var/opt/mgu-python/current/ssl/cacert.pem'
-NODE = '/var/opt/jap-node22/current/bin/node'
+NODE = '/var/opt/bcs-node22/current/bin/node'
 LEASE = '/run/mgu-uplink/lease.json'
 DEFAULT_CHECK_ID = 'dQw4w9WgXcQ'  # 3:33, avc1 720p 25 fps, AAC-LC 140: public and long-lived
 # the video's own language first where it has several tracks (no AI dub / translation): yt-dlp notes it "original"

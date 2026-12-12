@@ -1,8 +1,8 @@
 'use strict';
 // SPDX-License-Identifier: GPL-3.0-or-later
-// bcs-youtube-d daemon (BCS YouTube): plays a video on the MGU. Audio goes through BMW's
+// bcs-youtube-d8 daemon (BCS YouTube): plays a video on the MGU. Audio goes through BMW's
 // MediaPlayer over SOME/IP, video through
-// ytdec, paced by the MediaPlayer clock. The app talks to it on /run/bcs-youtube-d/ctl.sock (JSON
+// ytdec, paced by the MediaPlayer clock. The app talks to it on /run/bcs-youtube-d8/ctl.sock (JSON
 // lines; README.md has the protocol). Node 8: no ?. / ?? / catch without binding.
 // 0.1.6: feed{which, items, shelves:[{title, items}]}, items carry meta (the tile's second line).
 // The car fetches (ytfetch.py), searches (InnerTube) and makes thumbs (thumb.js) itself, all as the fetch uid; playback starts while the video is still being fetched.
@@ -37,16 +37,16 @@ function defaults() {
         someip: env.MGU_YT_SOMEIP || '/usr/lib/someip.node',
         srcGen: env.MGU_YT_SRCGEN || null,     // one folder (tests); null: the first of srcGens that has the file
         srcGens: SRC_GENS,
-        audioConf: env.MGU_YT_AUDIO || '/var/opt/bcs-youtube-d/state/audio.json',
+        audioConf: env.MGU_YT_AUDIO || '/var/opt/bcs-youtube-d8/state/audio.json',
         ytdec: env.MGU_YT_YTDEC || path.join(here, 'ytdec'),
-        cacheDir: env.MGU_YT_CACHE || '/var/opt/bcs-youtube-d/cache',
-        logDir: env.MGU_YT_LOGDIR || '/var/opt/bcs-youtube-d/log',
-        sock: env.MGU_YT_SOCK || '/run/bcs-youtube-d/ctl.sock',
+        cacheDir: env.MGU_YT_CACHE || '/var/opt/bcs-youtube-d8/cache',
+        logDir: env.MGU_YT_LOGDIR || '/var/opt/bcs-youtube-d8/log',
+        sock: env.MGU_YT_SOCK || '/run/bcs-youtube-d8/ctl.sock',
         sockGid: 12202, // tm_oap_app
-        accountFile: env.MGU_YT_ACCOUNT || '/var/opt/bcs-youtube-d/state/account.json',
+        accountFile: env.MGU_YT_ACCOUNT || '/var/opt/bcs-youtube-d8/state/account.json',
         ytRequest: null,     // null: each request in a child as the fetch uid (fetchRequest)
         // the fetch uid's pick (pickFetchUid) and the helper it runs
-        stateDir: env.MGU_YT_STATE || '/var/opt/bcs-youtube-d/state',
+        stateDir: env.MGU_YT_STATE || '/var/opt/bcs-youtube-d8/state',
         etcDir: '/etc',
         oapRoot: '/var/opt/public/oap',
         toolRoot: '/var/opt',
@@ -54,7 +54,7 @@ function defaults() {
         mainapps: MAINAPPS,
         fetchCmd: [process.execPath, '--max-http-header-size=65536', __filename, '--fetch'],
         fetcher: ['/var/opt/mgu-python/current/bin/python3', path.join(here, 'ytfetch.py')],
-        thumbCmd: ['/var/opt/jap-node22/current/bin/node', path.join(here, 'thumb.js')],
+        thumbCmd: ['/var/opt/bcs-node22/current/bin/node', path.join(here, 'thumb.js')],
         startVideoMs: 6000,  // video fetched ahead before playback starts (later the buffering pause covers a slow link)
         fetchRetryMs: [3000, 8000], // a fetch failing before playback (the network): tried again after these waits
         spare: true,         // keep a ytfetch.py serve (yt-dlp loaded) waiting while the app is in use
@@ -110,7 +110,7 @@ function defaults() {
         alsaCmd: ['/var/opt/mgu-python/current/bin/python3', '-I', path.join(here, 'ytalsa.py')],
         dynBudgetMs: 150000,       // the first dynamic instance's whole search for the way it plays, at most
         dynNextMs: 60000,          // ... and each further instance's
-        runDir: '/run/bcs-youtube-d/media',
+        runDir: '/run/bcs-youtube-d8/media',
         diagFull: false,      // the page's sections a car has already told (the description, the policies, the processes, the files)
         playerWaitMs: 3000,   // at the start, the media player given this long to answer before another is looked for
         probeMs: 3000,        // ... and the players asked for this long
@@ -213,10 +213,10 @@ function pruneCache(cacheDir, keep, protect, log) {
 
 // ---------------------------------------------------------------- the fetch uid
 // mgu-uplink lets out only the uids it lists, never root: every youtube.com request runs in a child
-// as our own "fetch" uid, which the uplink learns from uids.d/bcs-youtube-d (written here, and by the deploy
+// as our own "fetch" uid, which the uplink learns from uids.d/bcs-youtube-d8 (written here, and by the deploy
 // tool from state/internet-uids). Picked as mgu-updater's js/uids.js picks its own: the lowest free
 // number above MainApp's app uid ranges, kept in state/uids.json while nothing else holds it.
-const SELF = 'bcs-youtube-d';
+const SELF = 'bcs-youtube-d8';
 const MAX_UID = 60000; // login.defs UID_MAX
 const MAINAPPS = [{ root: '/usr/lib/oap-mainapp', hmi: 'HmiMain3D' }, { root: '/usr/lib/oap-mainapp21', hmi: 'Hmi8' }];
 const lines = (f) => { try { return fs.readFileSync(f, 'utf8').split('\n'); } catch (e) { return []; } };
@@ -1612,7 +1612,7 @@ Daemon.prototype.loadSegments = async function (c) {
         const pre = require('crypto').createHash('sha256').update(c.id).digest('hex').slice(0, 4);
         const url = this.opts.sponsorBlock + pre + '?categories=' + encodeURIComponent(JSON.stringify(this.opts.sbCategories)) + '&actionTypes=' + encodeURIComponent('["skip"]');
         let r;
-        try { r = await this.opts.ytRequest('GET', url, { 'User-Agent': 'bcs-youtube-d (BMW head unit)' }, null, 8000); } catch (e) { this.log('sponsorblock: ' + e.message); return; }
+        try { r = await this.opts.ytRequest('GET', url, { 'User-Agent': 'bcs-youtube-d8 (BMW head unit)' }, null, 8000); } catch (e) { this.log('sponsorblock: ' + e.message); return; }
         segs = [];
         if (r.status === 200) {
             let all = [];

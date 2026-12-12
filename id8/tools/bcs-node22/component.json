@@ -1,10 +1,10 @@
 {
-  "id": "jap-node22",
+  "id": "bcs-node22",
   "kind": "tool",
   "version": "22.23.4",
   "license": "MIT",
-  "title": "Node.js 22",
-  "description": "Node.js 22 LTS (nodejs.org unofficial-builds linux-x64-glibc-217: the unit has glibc 2.27) for the background services of Moonride and RideTube, called by absolute path /var/opt/jap-node22/current/bin/node; BMW's apps keep the system Node 8",
+  "title": "BCS Node.js 22",
+  "description": "Node.js 22 LTS (nodejs.org unofficial-builds linux-x64-glibc-217: the unit has glibc 2.27) for BCS TUBE's service, BCS's own copy so it never clashes with another app's jap-node22; called by absolute path /var/opt/bcs-node22/current/bin/node; BMW's apps keep the system Node 8",
   "requires": {
     "mgu-deploy": "0.7.0"
   },

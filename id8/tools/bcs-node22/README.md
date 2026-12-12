@@ -1,10 +1,10 @@
-# jap-node22
+# bcs-node22
 
-From [JustAnotherPU/mgu-apps](https://github.com/JustAnotherPU/mgu-apps) `tools/jap-node22` (MIT,
+From [JustAnotherPU/mgu-apps](https://github.com/JustAnotherPU/mgu-apps) `tools/bcs-node22` (MIT,
 `LICENSE.mgu-apps`; `set-loader.js` GPL-3.0-or-later), here marked for iDrive 8 too so that this repository's release
 is whole on its own. `tools/release_id8.sh` packs it with the binary of mgu-apps' release (sha256 checked).
 
-Node.js 22 LTS for the background services of Moonride (`jap-moonride`) and RideTube (`bcs-youtube-d`) on the
+Node.js 22 LTS for the background services of Moonride (`jap-moonride`) and RideTube (`bcs-youtube-d8`) on the
 iDrive 7 and iDrive 8 head units (iDrive 8: offered since RideTube runs there; not yet run on an iDrive 8 car).
 BMW's apps and MainApp keep the system Node 8; nothing here changes them.
 
@@ -25,9 +25,9 @@ the one in that release's `SHASUMS256.txt`. The site publishes no signature.
 
 | Path | |
 |---|---|
-| `/var/opt/jap-node22/current/bin/node` | the binary, unchanged except its loader is set to `/lib/ld-linux-x86-64.so.2` (the unit has no `/lib64`, same as mgu-python) |
-| `/var/opt/jap-node22/current/LICENSE` | Node.js licence and the licences of its bundled dependencies |
-| `/var/opt/jap-node22/current/check.sh` | the mgu-deploy `check`: node starts and reports v22.23.4. It runs offline. If it fails, the install rolls back. |
+| `/var/opt/bcs-node22/current/bin/node` | the binary, unchanged except its loader is set to `/lib/ld-linux-x86-64.so.2` (the unit has no `/lib64`, same as mgu-python) |
+| `/var/opt/bcs-node22/current/LICENSE` | Node.js licence and the licences of its bundled dependencies |
+| `/var/opt/bcs-node22/current/check.sh` | the mgu-deploy `check`: node starts and reports v22.23.4. It runs offline. If it fails, the install rolls back. |
 
 The component has no units, no PATH change and nothing in `/usr`. It is binary
 only, with no npm. The binary is 137 MB because upstream ships it unstripped
@@ -39,11 +39,11 @@ so it is left alone. The artifact is about 49 MB.
 Call it by absolute path through `current/`:
 
 ```ini
-ExecStart=/var/opt/jap-node22/current/bin/node --max-http-header-size=65536 /var/opt/<tool>/current/main.js
+ExecStart=/var/opt/bcs-node22/current/bin/node --max-http-header-size=65536 /var/opt/<tool>/current/main.js
 ```
 
 - HTTPS works without system CA files because Node uses its bundled Mozilla roots.
-- A tool that needs it declares `"requires": {"jap-node22": "22.23.4"}`.
+- A tool that needs it declares `"requires": {"bcs-node22": "22.23.4"}`.
 - Internet access is still granted per tool (`internet` and `uids` in that tool's
   own component.json).
 - Start from `current/`, not `versions/<v>/`. A second update in one boot prunes
@@ -54,7 +54,7 @@ ExecStart=/var/opt/jap-node22/current/bin/node --max-http-header-size=65536 /var
 
 ```sh
 MGU_STORE=<a clone of the MGU Store> ./build.sh      # download (cached in build/download/, re-checked by sha256), patch loader, pack
-                # -> dist/jap-node22@22.23.4.tgz
+                # -> dist/bcs-node22@22.23.4.tgz
 ```
 
 It needs curl, tar with xz, shasum and node. It packs with the MGU Store's
@@ -68,10 +68,10 @@ uid/gid, and `dns.Resolver`.
 ## Install and roll back
 
 ```sh
-mgu-deploy.sh install --artifact jap-node22@22.23.4.tgz
-mgu-deploy.sh rollback jap-node22 --yes      # back to the other kept version
+mgu-deploy.sh install --artifact bcs-node22@22.23.4.tgz
+mgu-deploy.sh rollback bcs-node22 --yes      # back to the other kept version
 ```
 
-From a computer, the Store's `deploy/hu rollback jap-node22 --yes` does the same rollback.
+From a computer, the Store's `deploy/hu rollback bcs-node22 --yes` does the same rollback.
 To update, change `NODE_VERSION`, `SHA256` and `version` in component.json,
 then rebuild.

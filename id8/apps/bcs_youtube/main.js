@@ -1,6 +1,6 @@
 'use strict';
 /**
- * BCS YouTube - search and play videos through the car daemon bcs-youtube-d (ytd.js, a root service), which
+ * BCS YouTube - search and play videos through the car daemon bcs-youtube-d8 (ytd.js, a root service), which
  * fetches them on the car itself, plays the sound through BMW's own media player (the car's audio source)
  * and decodes the picture (ytdec) into
  * /dev/shm/mgu-video-ridetube, which the renderer (mgu-render) draws in this app's layer (op 19).
@@ -127,15 +127,15 @@ mgu.run({
             if (backKey[m] && ctx.focus) ctx.focus(backKey[m]);
         }
         // (iDrive 8: the service's state among the page's status lines, read when the drawn screen does not come)
-        const service = () => { if (ctx.status) ctx.status('Service (bcs-youtube-d): ' + (ctl.up ? 'connected' : 'not answering - is the BCS YouTube service installed? (the Store, Tools)')); };
+        const service = () => { if (ctx.status) ctx.status('Service (bcs-youtube-d8): ' + (ctl.up ? 'connected' : 'not answering - is the BCS YouTube service installed? (the Store, Tools)')); };
         ctl.on('up', () => { model.setConnected(true); changed(); service(); });
         ctl.on('down', () => { model.setConnected(false); changed(); service(); });
         service();
         ctl.on('msg', (m) => {
             model.onMsg(m);
-            if (m.ev === 'error') log.warn('bcs-youtube-d: ' + m.msg);
-            if (m.ev === 'state') log.info('bcs-youtube-d: ' + m.state + (m.id ? ' ' + m.id : ''));
-            if (m.ev === 'auth') { log.info('bcs-youtube-d: account ' + m.state); if (m.state === 'signed_in') openFeed(); }
+            if (m.ev === 'error') log.warn('bcs-youtube-d8: ' + m.msg);
+            if (m.ev === 'state') log.info('bcs-youtube-d8: ' + m.state + (m.id ? ' ' + m.id : ''));
+            if (m.ev === 'auth') { log.info('bcs-youtube-d8: account ' + m.state); if (m.state === 'signed_in') openFeed(); }
             changed();
         });
         ctl.connect();
@@ -197,7 +197,7 @@ mgu.run({
 
         function info() {
             let s;
-            if (!model.connected) s = 'The BCS YouTube service (bcs-youtube-d) is not running';
+            if (!model.connected) s = 'The BCS YouTube service (bcs-youtube-d8) is not running';
             else if (model.searchError) s = 'Search: ' + model.searchError;
             else if (model.error) s = 'Error: ' + model.error;
             else if (model.active()) s = (model.state === 'preparing' ? 'Preparing ' + Math.round(model.pct) + ' %: ' : model.state === 'paused' ? 'Paused: ' : 'Playing: ') + model.title;
@@ -276,7 +276,7 @@ mgu.run({
             const signedIn = () => model.auth.state === 'signed_in';
             ctx.sheet(cardSheet({
                 title: 'Settings', heading: 'YouTube',
-                subtitle: () => (!model.connected ? 'The BCS YouTube service (bcs-youtube-d) is not running' : signedIn() ? 'Signed in on the car' : 'Not signed in'),
+                subtitle: () => (!model.connected ? 'The BCS YouTube service (bcs-youtube-d8) is not running' : signedIn() ? 'Signed in on the car' : 'Not signed in'),
                 rows: () => [['Account', signedIn() ? 'Signed in' : 'Signed out'], ['Now playing', model.active() ? model.title || model.id : 'Nothing'],
                     ['App', 'BCS YouTube by BCS Automotive Solutions'], ['Version', mgu.SPEC.version], ['iDrive 8 version by', 'Waliworld #tunedbywali'], ['Based on', 'RideTube by JustAnotherPU (GPL-3.0-or-later)']],
                 note: 'Unofficial client for YouTube · Skip data: SponsorBlock (sponsor.ajay.app), CC BY-NC-SA 4.0',
@@ -306,7 +306,7 @@ mgu.run({
             lines.push('Screen: ' + (!g ? 'no GPU renderer' : (g.ready ? 'renderer connected' : 'renderer not connected') + (g.path ? ' ' + g.path : '') +
                 (g.screen ? ', ' + g.screen.w + 'x' + g.screen.h : '') + (g.native ? ', mgu-render/1' : g.iterio ? ', IterioDev dialect' : '')) +
                 ' | car: ' + (parked.moving() ? 'moving' : 'standing') + ' (speed ' + (parked.speed() === null ? 'not read' : Math.round(parked.speed()) + ' km/h') + ')');
-            if (!model.connected) lines.push('The BCS YouTube service (bcs-youtube-d) does not answer: install or update "BCS YouTube service" in the Store (Tools), then restart the head unit.');
+            if (!model.connected) lines.push('The BCS YouTube service (bcs-youtube-d8) does not answer: install or update "BCS YouTube service" in the Store (Tools), then restart the head unit.');
             else if (!dg) lines.push('Asking the BCS YouTube service...');
             else dg.lines.forEach((l) => lines.push(l));
             diagMemo = { key, lines };
@@ -823,8 +823,8 @@ mgu.run({
             cv.text(fit(cv, msg, 34, 1360, LIT), browsing() ? MID : W / 2, 290, 34, '#ffffff', { literal: true, align: 'center' });
             if (sub) cv.text(fit(cv, sub, 24, 1360, LIT), browsing() ? MID : W / 2, 336, 24, C.dim, { literal: true, align: 'center' });
         }
-        const OFF = 'The BCS YouTube service (bcs-youtube-d) is not running';
-        const OFF2 = 'Install the BCS YouTube service (bcs-youtube-d) from the BCS Store';
+        const OFF = 'The BCS YouTube service (bcs-youtube-d8) is not running';
+        const OFF2 = 'Install the BCS YouTube service (bcs-youtube-d8) from the BCS Store';
         function drawResults(cv) {
             if (!model.connected) return say(cv, OFF, OFF2);
             if (model.searching) return say(cv, 'Searching "' + model.q + '"...');
@@ -835,7 +835,7 @@ mgu.run({
         function drawFeed(cv, which) {
             const f = model.feeds[which], a = model.auth.state;
             if (!model.connected) return say(cv, OFF, OFF2);
-            if (a === 'unsupported') return say(cv, 'Signing in needs a newer bcs-youtube-d tool on the car');
+            if (a === 'unsupported') return say(cv, 'Signing in needs a newer bcs-youtube-d8 tool on the car');
             if (a !== 'signed_in') return drawSignIn(cv);
             const chans = which === 'subs' && model.chans && model.chans.items.length;   // the channels show without the videos
             if ((!f || !f.items.length) && !chans) {
@@ -895,7 +895,7 @@ mgu.run({
                 if (it && it.channel) cv.text(fit(cv, it.channel, 22, BOX.w - 60, LIT), BOX.x + 30, BOX.y + 82, 22, '#cccccc', LIT);
             }
             let mid = null;
-            if (!model.connected) mid = 'The BCS YouTube service (bcs-youtube-d) is not running';
+            if (!model.connected) mid = 'The BCS YouTube service (bcs-youtube-d8) is not running';
             else if (model.state === 'preparing') {
                 const p = Math.max(0, Math.min(100, model.pct || 0));
                 cv.circle(cx, cy - 20, 54, '#00000099');

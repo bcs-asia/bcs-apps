@@ -2,13 +2,13 @@
 # Builds this repository's MGU Store release in dist/release/ (catalog.json and its assets), for the GitHub release
 # tagged "id8" of bcs-asia/bcs-apps (BCS YouTube for iDrive 8):
 #   bcs_youtube8    RideTube for iDrive 8, as a source package the head unit builds (kit/tools/build.py --hmi ID8)
-#   bcs-youtube-d   its service (packed here; ytdec built from native/ytdec; ytdlp.pyz as in JustAnotherPU's release 0.3.9, checked below;
+#   bcs-youtube-d8   its service (packed here; ytdec built from native/ytdec; ytdlp.pyz as in JustAnotherPU's release 0.3.9, checked below;
 #                    ytaud - native/ytaud and FAAD2 - as in this repository's kept release stable-1, checked below)
-#   jap-node22       Node.js 22 for the service (packed here from tools/jap-node22; the binary as in JustAnotherPU/mgu-apps)
+#   bcs-node22       Node.js 22 for the service (packed here from tools/bcs-node22; the binary as in JustAnotherPU/mgu-apps)
 # Usage: MGU_STORE=<a clone of github.com/robertnisipeanu/mgu-store> tools/release_id8.sh
 # The prebuilt binaries are taken from JustAnotherPU's published releases and checked against the sha256 pinned here
-# (to build them yourself instead: native/ytdec "make target" with Docker, native/bcs-youtube-d/tools/build_pyz.sh,
-# tools/jap-node22/build.sh). Needs curl, tar, node, python3, git, gcc with a static libc, ffmpeg.
+# (to build them yourself instead: native/ytdec "make target" with Docker, native/bcs-youtube-d8/tools/build_pyz.sh,
+# tools/bcs-node22/build.sh). Needs curl, tar, node, python3, git, gcc with a static libc, ffmpeg.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 : "${MGU_STORE:?set MGU_STORE to a clone of github.com/robertnisipeanu/mgu-store (its deploy/hu packs the tool kits)}"
@@ -28,7 +28,7 @@ fetch "$UP/ridetube/releases/download/catalog/jap-ridetube-d@0.3.9.tgz" 63dc4d7d
 fetch "$UP/mgu-apps/releases/download/catalog/jap-node22@22.23.4.tgz" c62a8e2a3803b858b4d1020cb19746c8bd9ae8b753145f80c5adf7d781692743 "$dl/jap-node22@22.23.4.tgz"
 
 # the service: this repository's files, the decoder and yt-dlp (2026.10.26) as released upstream
-d=$root/native/bcs-youtube-d
+d=$root/native/bcs-youtube-d8
 mkdir -p "$d/build"
 # ytdec: BCS changed its source (strict no-crop Fit), so the upstream binary is NOT used: build it first with
 # (cd native/ytdec && make target)
@@ -38,7 +38,7 @@ cp "$ytdec" "$d/build/ytdec"
 take "$dl/jap-ridetube-d@0.3.9.tgz" files/ytdlp.pyz 9e4e1be29d4f2cfef2ed34f63445be6c8d26d7e3452559eaf7b0cf62b65cbddc "$d/build/ytdlp.pyz"
 chmod 755 "$d/build/ytdec"
 # Node.js 22 (unofficial-builds linux-x64-glibc-217, loader /lib/ld-linux-x86-64.so.2) and its licence
-n=$root/tools/jap-node22
+n=$root/tools/bcs-node22
 mkdir -p "$n/build"
 take "$dl/jap-node22@22.23.4.tgz" files/bin/node 8aacb15e7d149fdbfa73f6ec91641dcd1c479eb62dca4a5db9cd8f70bd6df02e "$n/build/node"
 take "$dl/jap-node22@22.23.4.tgz" files/LICENSE c738ae413cf561f174e34f6961f8ca458aae2369a73640dda6234c629b98bcc4 "$n/build/LICENSE"
@@ -79,5 +79,5 @@ node "$MGU_STORE/deploy/hu" artifact "$n" --out "$root/dist"
 # RELEASE_TAG: the GitHub release the car downloads the packages from (the channel; tools/channel.py). Default the
 # BCS one, "id8"
 tag=${RELEASE_TAG:-id8}
-python3 tools/release.py --hmi ID8 --tool "$root/dist/jap-node22@22.23.4.tgz" --base "https://github.com/bcs-asia/bcs-apps/releases/download/$tag/"
+python3 tools/release.py --hmi ID8 --tool "$root/dist/bcs-node22@22.23.4.tgz" --base "https://github.com/bcs-asia/bcs-apps/releases/download/$tag/"
 echo "release_id8.sh: upload every file of dist/release/ to the GitHub release tagged \"$tag\""

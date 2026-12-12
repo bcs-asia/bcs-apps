@@ -16,3 +16,8 @@ BCS rebrand to own IDs 2026-12-11:
 
 Activation removed 2026-12-11: BCS no longer uses the activation token; the token check (bcs_activation_check.js) and
 its lock screen are gone from BCS YouTube / BCS TUBE. Nothing reads /var/opt/bcs-activation/token.json any more.
+
+BCS YouTube 1.0.4 (iDrive 8), 2026-12-12:
+- Own service id: bcs-youtube-d8 (unit bcs-youtube-d8.service, socket /run/bcs-youtube-d8, state
+  /var/opt/bcs-youtube-d8), so it never clashes with the iDrive 7 service bcs-youtube-d in one source.
+- Own Node.js: bcs-node22 (tools/bcs-node22, the same Node.js 22.23.4 binary), not RideTube's / BeeMTube's jap-node22.

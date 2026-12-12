@@ -1,6 +1,6 @@
-# bcs-youtube-d
+# bcs-youtube-d8
 
-The car-side daemon of RideTube (`ytd.js`, Node 8, root, `bcs-youtube-d.service`), packaged as an
+The car-side daemon of RideTube (`ytd.js`, Node 8, root, `bcs-youtube-d8.service`), packaged as an
 mgu-deploy tool with the video decoder `ytdec` (built in `../ytdec`). yt-dlp, search and thumbnails all
 run on the car; nothing is downloaded for keeps: the cache holds the last few videos played.
 
@@ -10,7 +10,7 @@ run on the car; nothing is downloaded for keeps: the cache holds the last few vi
   that has them. At start the log lists the audio manager's sources and sinks
   (`audio sources <id>:<name> ...; sinks ...; using source 1046, sink 1024`). Where 1046 is not listed and exactly
   one source is named like `OapGenericMedia`, that one is used. Another route (a head unit that is not the
-  measured iDrive 7) goes in `/var/opt/bcs-youtube-d/state/audio.json`, read at each start of the service:
+  measured iDrive 7) goes in `/var/opt/bcs-youtube-d8/state/audio.json`, read at each start of the service:
   `{"sourceID": n, "sinkID": n, "instance": "OapGenericMedia"}` (any of them). A MediaPlayer without the instance
   says which ones it has.
   0.4.1, for head units that keep things elsewhere (iDrive 8): a description that is not in MainApp's folders is
@@ -29,9 +29,9 @@ run on the car; nothing is downloaded for keeps: the cache holds the last few vi
   played through. At a play a player that does not answer is given 4 s once its source is connected. `diag` then
   also says who the unit's SOME/IP security (`/etc/vsomeip`) lets ask for and offer the two services, and what the
   installed apps' code uses to play media.
-- video: `ytdec --dir cache/<id> --rect WxH [--fill] --log /var/opt/bcs-youtube-d/log/ytdec.log`, which
+- video: `ytdec --dir cache/<id> --rect WxH [--fill] --log /var/opt/bcs-youtube-d8/log/ytdec.log`, which
   writes `/dev/shm/mgu-video-ridetube` for mgu-render; paced by `clock <elapsed_ms> <mono_ms>` lines.
-- media: `/var/opt/bcs-youtube-d/cache/<id>/` {meta.json, thumb.rgba, audio.m4a, index.bin, video.h264, and
+- media: `/var/opt/bcs-youtube-d8/cache/<id>/` {meta.json, thumb.rgba, audio.m4a, index.bin, video.h264, and
   `audio.head.m4a` while the rest of the audio downloads}, written on the car by the fetcher (below).
 
 ## Architecture
@@ -40,7 +40,7 @@ Every internet request runs as the daemon's fetch uid (below, "Internet: the fet
 
 - `ytfetch.py` in mgu-python (`/var/opt/mgu-python/current/bin/python3 -I`), with yt-dlp from
   `ytdlp.pyz` on its `sys.path`, fetches the playing video straight into its cache dir
-  (`cache/<id>/`); yt-dlp's own cache is `/var/opt/bcs-youtube-d/cache/ytdlp`.
+  (`cache/<id>/`); yt-dlp's own cache is `/var/opt/bcs-youtube-d8/cache/ytdlp`.
 - Playable gate: a play starts once enough of the files is on disk to play, not when the download
   ends; until then the state is `preparing` and `pct` is the download progress towards playable.
 - Audio (0.2.1): `playFile` needs a complete file, so the fetcher downloads the audio format yt-dlp picked
@@ -60,7 +60,7 @@ Every internet request runs as the daemon's fetch uid (below, "Internet: the fet
 - Buffering: if playback catches up with the download, the `state` event says `buffering: true`
   until enough data is there again.
 - Search: InnerTube (`/youtubei/v1/search`) from the daemon, through the same fetch helper.
-- Thumbnails: `thumb.js` in jap-node22 fetches `i.ytimg.com/vi/<id>/mqdefault.jpg` (8 s, no
+- Thumbnails: `thumb.js` in bcs-node22 fetches `i.ytimg.com/vi/<id>/mqdefault.jpg` (8 s, no
   redirects, ≤ 2 MB, any status but 200 fails: private videos get a 404 placeholder), decodes it
   with the vendored jpeg-js decoder (baseline and progressive; the car has no image library),
   resamples to 320x180 if needed and writes 230400 bytes RGBA on stdout. DNS: the uplink lease's
@@ -118,16 +118,16 @@ on such a car works through the ways, the quick ones first, and keeps the first 
 
 ## Self-check on the car (root)
 
-    /var/opt/mgu-python/current/bin/python3 -I /var/opt/bcs-youtube-d/current/ytfetch.py check --cache-dir /var/opt/bcs-youtube-d/cache/ytdlp
-    U=$(sed 's/.*"fetch":\([0-9]*\).*/\1/' /var/opt/bcs-youtube-d/state/uids.json); /var/opt/mgu-python/current/bin/python3 -I -c "import os,sys;u=int(sys.argv[1]);os.setgroups([]);os.setgid(u);os.setuid(u);os.execv('/var/opt/jap-node22/current/bin/node',['node','/var/opt/bcs-youtube-d/current/thumb.js','dQw4w9WgXcQ'])" $U | wc -c    # 230400
-    sh /var/opt/bcs-youtube-d/current/check.sh    # offline; exit 0
+    /var/opt/mgu-python/current/bin/python3 -I /var/opt/bcs-youtube-d8/current/ytfetch.py check --cache-dir /var/opt/bcs-youtube-d8/cache/ytdlp
+    U=$(sed 's/.*"fetch":\([0-9]*\).*/\1/' /var/opt/bcs-youtube-d8/state/uids.json); /var/opt/mgu-python/current/bin/python3 -I -c "import os,sys;u=int(sys.argv[1]);os.setgroups([]);os.setgid(u);os.setuid(u);os.execv('/var/opt/bcs-node22/current/bin/node',['node','/var/opt/bcs-youtube-d8/current/thumb.js','dQw4w9WgXcQ'])" $U | wc -c    # 230400
+    sh /var/opt/bcs-youtube-d8/current/check.sh    # offline; exit 0
 
 The first two need the internet, which the uplink gives the fetch uid, never root: `ytfetch.py check`
 drops to that uid itself (from `state/uids.json`); `thumb.js` does not, so the second line runs it
 as that uid. `check.sh` is the install `check`: yt-dlp (and `yt_dlp_ejs`) import from
 `ytdlp.pyz` in mgu-python, and node22 loads the JPEG decoder and `thumb.js`.
 
-## Control socket `/run/bcs-youtube-d/ctl.sock` (0660 root:tm_oap_app), JSON lines
+## Control socket `/run/bcs-youtube-d8/ctl.sock` (0660 root:tm_oap_app), JSON lines
 
 The audio head is internal: `time.total` is the video's length, not the head's.
 
@@ -178,7 +178,7 @@ The car signs in itself with the TV device sign-in: the client id and secret are
 is polled, then refreshes the token when less than 5 min is left (`invalid_grant` = signed out).
 Feeds: `POST /youtubei/v1/browse` as `TVHTML5`, `FEwhat_to_watch` (home), `FEsubscriptions`
 (subs), `VLWL` (wl); their video tiles, each id once (no shorts, channels, playlists), at most 50.
-The account (tokens and the scraped secret) is `/var/opt/bcs-youtube-d/state/account.json`, 0600 in the
+The account (tokens and the scraped secret) is `/var/opt/bcs-youtube-d8/state/account.json`, 0600 in the
 0700 state dir, written atomically; nothing secret goes on the socket or into the log. `sign_out` wins
 over work in flight: a refresh, device-code request or poll started before it saves, shows and
 re-arms nothing. Asks for a feed while its browse is in flight share that browse.
@@ -205,7 +205,7 @@ The uid is picked as mgu-updater's `js/uids.js` picks its own, at start and on f
   the error `no internet uid on the car (see the log)`.
 
 It is written to `state/internet-uids` (component.json `"internet": true, "uids":
-"state/internet-uids"`: the deploy tool copies it into `/var/opt/mgu-uplink/uids.d/bcs-youtube-d`) and,
+"state/internet-uids"`: the deploy tool copies it into `/var/opt/mgu-uplink/uids.d/bcs-youtube-d8`) and,
 while the uplink is installed, straight into that drop-in (the uplink rescans every 5 s). The unit
 starts node with `--max-http-header-size=65536`: the TV page's headers pass 8 kB.
 
@@ -233,10 +233,10 @@ starts node with `--max-http-header-size=65536`: the TV page's headers pass 8 kB
   mgu-render, and running it under another uid was not tested on a head unit. It reads only the video folder
   the daemon names (`--dir`) and takes commands only from the daemon's pipe. It opens no socket and fetches
   nothing.
-- `/run/bcs-youtube-d/ctl.sock` is 0660 root:`tm_oap_app`. Every app on the head unit shares that group, so any
+- `/run/bcs-youtube-d8/ctl.sock` is 0660 root:`tm_oap_app`. Every app on the head unit shares that group, so any
   installed app (not only RideTube) can drive the daemon: play, search, read the feeds and the watch history, or
   sign the account in or out. Install only apps you trust.
-- The cache (`/var/opt/bcs-youtube-d/cache`) is 0711: the fetch uid reaches its own folders, and nobody else can
+- The cache (`/var/opt/bcs-youtube-d8/cache`) is 0711: the fetch uid reaches its own folders, and nobody else can
   list what was watched. Each video's folder is 0711: BMW's media engine (its own uid) opens the audio in it by
   name, and nobody can list it. The thumbnail folder is 0700 and `positions.json` (where each video was left, the
   watch history) 0600. The account tokens live in `state/` (0700).
@@ -245,7 +245,7 @@ starts node with `--max-http-header-size=65536`: the TV page's headers pass 8 kB
   from there. `ytaud` parses the downloaded file as `nobody` too. `ytalsa.py` runs as root (it opens the sound
   devices) and reads only the decoder's pipe. A scan writes silence only, to devices no program has open, and
   never to one named for the telephone, the navigation, a warning or another source. To let the media engine open the audio, a copy under a random name
-  is put in the app's `data` folder or `/run/bcs-youtube-d/media` (0644), or served on 127.0.0.1 under a random
+  is put in the app's `data` folder or `/run/bcs-youtube-d8/media` (0644), or served on 127.0.0.1 under a random
   path, for the time of the play.
 
 ## Build and test
@@ -256,7 +256,7 @@ starts node with `--max-http-header-size=65536`: the TV page's headers pass 8 kB
     node test/test_ytd.js           # fake someip, fake ytdec, fake fetcher, fake youtube.com
     node test/test_thumb.js         # Node 22+: ffmpeg-made JPEGs (baseline, resampled, progressive via jpegtran); online part skipped offline
     python3.12 -I test/test_ytfetch.py   # ffmpeg fixtures, local Range server (head MP4, ranged == one stream); online part skipped offline
-    MGU_STORE=... ./build.sh [path/to/ytdec]   # → dist/bcs-youtube-d@<version>.tgz (default ../ytdec/build/target/ytdec)
+    MGU_STORE=... ./build.sh [path/to/ytdec]   # → dist/bcs-youtube-d8@<version>.tgz (default ../ytdec/build/target/ytdec)
 
 `build.sh`: checks ytdec is an x86-64 ELF, runs `tools/build_pyz.sh` (→ `build/ytdlp.pyz`),
 `tools/vendor_jpeg.sh` when `vendor/jpeg-js/` is missing, builds `ytaud` (`../ytaud/build.sh`: git, a C compiler
@@ -265,7 +265,7 @@ then packs with the MGU Store's `deploy/hu artifact` (`MGU_STORE`; `SOURCE_DATE_
 `tools/vendor_jpeg.sh` fetches the pinned jpeg-js tarball (BSD-3-Clause) from the npm registry,
 checks its sha512 and keeps only `lib/decoder.js` and `LICENSE`.
 
-Requires (catalog `requires`, installed first): mgu-deploy 0.7.0, mgu-python 1.0.2, jap-node22 22.23.4,
+Requires (catalog `requires`, installed first): mgu-deploy 0.7.0, mgu-python 1.0.2, bcs-node22 22.23.4,
 mgu-render 0.6.11 (the video layer).
 
 Overrides (tests): `MGU_YT_SOMEIP`, `MGU_YT_SRCGEN`, `MGU_YT_YTDEC`, `MGU_YT_CACHE`,

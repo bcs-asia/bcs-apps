@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  *
- * ytaud - the sound of RideTube's audio file as samples: reads the plain MP4 (AAC) that bcs-youtube-d's fetcher
+ * ytaud - the sound of RideTube's audio file as samples: reads the plain MP4 (AAC) that bcs-youtube-d8's fetcher
  * writes (audio.m4a, audio.head.m4a: ftyp + moov + mdat, one sound track), decodes it with FAAD2 and writes
  * signed 16-bit little-endian interleaved samples to stdout, after one line of JSON that says what follows:
  *
@@ -12,7 +12,7 @@
  * predecessor). Exit codes: 0 the end of the file (or --max-ms reached, or the reader went away), 2 bad arguments or
  * a file that is not such an MP4, 3 the decoder refused it.
  *
- * It is for a head unit that has no player of its own for us (iDrive 8, see ../bcs-youtube-d/sound.js): ytalsa.py
+ * It is for a head unit that has no player of its own for us (iDrive 8, see ../bcs-youtube-d8/sound.js): ytalsa.py
  * runs it as nobody and writes its samples to the car's audio router. Built static (README.md), so the unit's
  * libraries do not matter.
  */

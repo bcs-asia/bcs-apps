@@ -78,3 +78,10 @@ BCS TUBE 1.0.7 (iDrive 7), 2026-12-12:
   shows the service too (v1.0.7 · bcs-youtube-d 0.5.14), a row higher when there is no room beside the buttons.
 - Player: the drawn Home and Back in the left column work where Full-width touch gives the app that column (the HMI
   no longer sees taps there): Home leaves the app for the car's screen, Back goes back to the list.
+
+BCS TUBE 1.0.8 (iDrive 7), service bcs-youtube-d 0.5.15, 2026-12-12:
+- Own Node.js: the service now requires bcs-node22 (mgu-apps' jap-node22 22.23.4, sha256-checked, repacked by
+  release.py under BCS's id - the same Node binary) and runs /var/opt/bcs-node22/current/bin/node. BCS TUBE no longer
+  shares jap-node22 with RideTube / Moonride: both can be installed side by side, and removing one never takes the
+  other's Node. Full-width touch (mgu-render-id7-touch) stays shared on purpose: it is one renderer setting.
+- No app change beyond the version (it pulls the new service).

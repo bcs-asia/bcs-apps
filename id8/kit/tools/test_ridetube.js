@@ -1,6 +1,6 @@
 'use strict';
 
-// RideTube (apps/bcs_youtube): the control-socket client and the playback state against a fake bcs-youtube-d daemon on a
+// RideTube (apps/bcs_youtube): the control-socket client and the playback state against a fake bcs-youtube-d8 daemon on a
 // temporary Unix socket; then, when dist/bcs_youtube is built, one results and one player frame through the stubbed
 // head unit into a renderer stream (pictures as message 10, the video as 13 + op 19), the feed tabs, the sign-in
 // page and signing out; where the kit runs the screen: the rail and the bar, Home's shelves (arrows, the controller

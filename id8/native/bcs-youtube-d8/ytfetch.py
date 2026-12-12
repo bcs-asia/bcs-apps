@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bcs-youtube-d on-car fetcher: yt-dlp (from ytdlp.pyz) + a streaming fMP4 -> Annex-B/MGYI demuxer.
+"""bcs-youtube-d8 on-car fetcher: yt-dlp (from ytdlp.pyz) + a streaming fMP4 -> Annex-B/MGYI demuxer.
 
   ytfetch.py fetch <id> <dir> --cache-dir <d> [--height 720] [--node P] [--lease P] [--pyz P]
   ytfetch.py extract <id> <info.json> --cache-dir <d> [...]
@@ -35,7 +35,7 @@ ID_RE = re.compile(r'^[A-Za-z0-9_-]{11}$')
 HDR = struct.Struct('<4sHHHHHxxI12x')  # 32 bytes, record count at offset 16
 REC = struct.Struct('<IQIB')            # 17 bytes: pts_ms, pos, size, key
 CA = '/var/opt/mgu-python/current/ssl/cacert.pem'
-NODE = '/var/opt/jap-node22/current/bin/node'
+NODE = '/var/opt/bcs-node22/current/bin/node'
 LEASE = '/run/mgu-uplink/lease.json'
 DEFAULT_CHECK_ID = 'dQw4w9WgXcQ'  # 3:33, avc1 720p 25 fps, AAC-LC 140: public and long-lived
 # the video's own language first where it has several tracks (no AI dub / translation): yt-dlp notes it "original"
@@ -881,7 +881,7 @@ def check(a):
     if os.geteuid() == 0:
         uid = a.uid
         if uid is None:
-            with open('/var/opt/bcs-youtube-d/state/uids.json') as f:
+            with open('/var/opt/bcs-youtube-d8/state/uids.json') as f:
                 uid = int(json.load(f)['fetch'])
         os.makedirs(work, exist_ok=True)
         os.chown(work, uid, uid)
