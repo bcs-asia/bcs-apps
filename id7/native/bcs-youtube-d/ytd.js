@@ -26,13 +26,13 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.15';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.16';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
-const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions'];   // BCS: captions
+const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore'];   // BCS: captions, searchmore, feedmore
 const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
 // the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go. MGU_YT_REPORT_URL or opts.reportUrl override it
 // BCS: BCS's own relay (worker/bcs-logs in bcs-asia/bcs-apps): it files each report in the private repo bcs-asia/bcs-logs.
@@ -557,6 +557,31 @@ function nextPageToken(root) {
     })(root);
     return tok;
 }
+// BCS: a search answer's (or its continuation's) next-page token, or null: the section list's nextContinuationData
+// (TVHTML5) or a continuation item's continuationCommand (other clients), wherever it sits
+function searchToken(root) {
+    let tok = null;
+    (function walk(o) {
+        if (tok || !o || typeof o !== 'object') return;
+        const n = o.nextContinuationData, c = o.continuationCommand;
+        if (n && typeof n.continuation === 'string') { tok = n.continuation; return; }
+        if (c && typeof c.token === 'string') { tok = c.token; return; }
+        Object.keys(o).forEach((k) => walk(o[k]));
+    })(root);
+    return tok;
+}
+// BCS: a browse page's next page of shelves (its section list's continuation), else any next-page token in it
+function sectionToken(root) {
+    let tok = null;
+    (function walk(o) {
+        if (tok || !o || typeof o !== 'object') return;
+        const l = o.sectionListRenderer || o.sectionListContinuation, c = l && l.continuations && l.continuations[0];
+        const n = c && (c.nextContinuationData || c.reloadContinuationData);
+        if (n && typeof n.continuation === 'string') { tok = n.continuation; return; }
+        Object.keys(o).forEach((k) => walk(o[k]));
+    })(root);
+    return tok || searchToken(root);
+}
 const SHELF_MAX = 8, SHELF_TILES = 12;
 // A TVHTML5 browse answer -> [{title, items}], one per shelfRenderer with video tiles, page order. An untitled
 // shelf (Subscriptions' per-channel groups) is named after its channel when all its tiles share one.
@@ -895,6 +920,30 @@ Account.prototype.feed = function (which) {
     }
     return this.feeding[which];
 };
+// BCS: `feed` {which, more: true} -> feed{which, items, shelves, more: true, end}: the feed's next page (Home's next
+// shelves: new videos for a refresh), from the page before's token; no token kept (or a playlist feed): the feed again
+Account.prototype.feedMore = async function (which) {
+    which = String(which);
+    const k = this.feedNext && this.feedNext[which];
+    if (typeof FEEDS[which] !== 'string' || which === 'wl' || which === 'liked' || !k || !k.tok || k.g !== this.gen) return this.feed(which);
+    const g = this.gen;
+    try {
+        let tok = await this.token(false);
+        const ask = (t) => this.json('POST', YT + '/youtubei/v1/browse', { context: { client: this.client() }, continuation: k.tok }, { Authorization: 'Bearer ' + t });
+        let r = await ask(tok);
+        if (r.status === 401) r = await ask(tok = await this.token(true));
+        if (g !== this.gen) throw Object.assign(new Error('signed out'), { signedOut: true });
+        if (r.status !== 200 || !r.j) throw new Error('browse ' + r.status);
+        const next = sectionToken(r.j), items = feedItems(r.j).slice(0, FEED_MAX);
+        this.feedNext[which] = { g: g, tok: next };
+        if (!items.length) return this.feed(which);                    // an empty next page: the feed again
+        this.emit({ ev: 'feed', which: which, items: items, shelves: feedShelves(r.j), more: true, end: !next });
+    } catch (e) {
+        if (!e.signedOut) this.log('feed more ' + which + ': ' + e.message);
+        this.emit({ ev: 'feed', which: which, error: e.signedOut ? 'signed out' : e.noUid ? e.message : 'feed offline', more: true });
+    }
+    return undefined;
+};
 // where the account left video `id` (ms, from its History's first page), or 0: what another device watched to
 Account.prototype.resumeAt = async function (id) {
     const r = await this.browse(FEEDS.hist, await this.token(false));
@@ -911,6 +960,7 @@ Account.prototype.loadFeed = async function (which) {
         const pl = which === 'wl' || which === 'liked', max = pl ? PLAYLIST_MAX : FEED_MAX;   // playlists: read page by page
         const pages = !pl ? [r.j] : await this.morePages(r.j, tok, max, (p) => this.emit({ ev: 'feed', which: which, items: feedItems(p).slice(0, max), shelves: [], partial: true }));
         if (g !== this.gen) throw Object.assign(new Error('signed out'), { signedOut: true });
+        if (!pl) (this.feedNext || (this.feedNext = {}))[which] = { g: g, tok: sectionToken(r.j) };   // BCS: for feedMore
         this.emit({ ev: 'feed', which: which, items: feedItems(pages).slice(0, max), shelves: feedShelves(r.j) });
     } catch (e) {
         if (!e.signedOut) this.log('feed ' + which + ': ' + e.message);
@@ -2050,7 +2100,7 @@ Daemon.prototype.onLine = function (line) {
     case 'positions': return this.sendPositions();
     case 'status': this.sendState(); if (this.total) this.emit({ ev: 'time', elapsed: this.elapsed, total: this.total }); this.sendExtras(); return undefined;   // (a restarted app: the playing video's chapters too)
     case 'ytdlp': return typeof m.auto === 'boolean' ? this.setYtdlpAuto(m.auto) : this.sendYtdlp();
-    case 'search': return this.search(m.q);
+    case 'search': return this.search(m.q, m.more === true);
     case 'thumb': return this.thumb(m.id);
     // BCS: fill is the picture size: true (Fill, crops), 'stretch' (the whole picture over the whole box) or false (Fit)
     case 'play': return this.play(m.id, m.rect, m.stretch === true ? 'stretch' : !!m.fill, m.at, m.quality, m.skip, undefined, m.noUpscale === true, m.next);
@@ -2065,7 +2115,7 @@ Daemon.prototype.onLine = function (line) {
     case 'auth': return this.account.start();
     case 'auth_status': return this.emit(this.account.status());
     case 'sign_out': return this.account.signOut();
-    case 'feed': return this.account.feed(m.which);
+    case 'feed': return m.more === true ? this.account.feedMore(m.which) : this.account.feed(m.which);
     case 'channels': return this.account.channels();
     case 'channel': return this.account.channel(m.id);
     case 'playlists': return this.account.playlists();
@@ -2999,10 +3049,15 @@ Daemon.prototype.sendLogs = async function (app) {
 };
 // ---- search / thumbs
 // TVHTML5 search: signed in when we can (as feed), anonymous otherwise (it answers lockupViewModels)
-Daemon.prototype.search = async function (q) {
+// BCS: `search` {q, more: true} -> results{q, items, more: true, end}: the next page of the last search for q (its
+// continuation token kept from the page before); end when YouTube has no further page (or none was kept)
+Daemon.prototype.search = async function (q, more) {
     q = typeof q === 'string' ? q.trim() : '';
     if (!q) return this.emit({ ev: 'error', msg: 'empty search' });
-    const ask = (tok) => this.account.json('POST', YT + '/youtubei/v1/search', { context: { client: tvClient(this.hl, this.gl) }, query: q },
+    const kept = this.searchKept && this.searchKept.q === q && this.searchKept.g === this.account.gen ? this.searchKept : null;
+    if (more && !(kept && kept.next)) return this.emit({ ev: 'results', q: q, items: [], more: true, end: true });
+    const body = more ? { context: { client: tvClient(this.hl, this.gl) }, continuation: kept.next } : { context: { client: tvClient(this.hl, this.gl) }, query: q };
+    const ask = (tok) => this.account.json('POST', YT + '/youtubei/v1/search', body,
         tok ? { Authorization: 'Bearer ' + tok } : null);
     let r;
     try {
@@ -3012,9 +3067,14 @@ Daemon.prototype.search = async function (q) {
         if (r.status !== 200 || !r.j) throw new Error('search ' + r.status);
     } catch (e) {
         this.log('search: ' + e.message);
+        if (more) return this.emit({ ev: 'results', q: q, items: [], more: true, end: false, error: 'search offline' });
         return this.emit({ ev: 'error', msg: e.noUid ? e.message : 'search offline' });
     }
-    return this.emit({ ev: 'results', q: q, items: feedItems(r.j).slice(0, FEED_MAX) });
+    const next = searchToken(r.j);
+    this.searchKept = { q: q, g: this.account.gen, next: next };
+    const items = feedItems(r.j).slice(0, FEED_MAX);
+    if (more) return this.emit({ ev: 'results', q: q, items: items, more: true, end: !next || !items.length });
+    return this.emit({ ev: 'results', q: q, items: items });
 };
 Daemon.prototype.thumb = async function (id) {
     if (!isVid(id)) return this.emit({ ev: 'error', msg: 'bad id' });
