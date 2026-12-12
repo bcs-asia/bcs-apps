@@ -1,14 +1,14 @@
 {
   "id": "bcs_youtube",
   "title": "YouTube",
-  "description": "Unofficial YouTube client, BCS reskin. Video in the car: an unofficial client for YouTube. Your Home, Subscriptions and Watch later (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the bcs-youtube-d tool.",
+  "description": "Unofficial YouTube client, BCS reskin. Video in the car: an unofficial client for YouTube. Your Home, Subscriptions and Watch later (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the bcs-youtube-d8 tool.",
   "id8": {
     "id": "bcs_youtube8",
     "loggingId": "RTB8",
     "maxDiskUsage": 268435456,
-    "description": "Video in the car, for iDrive 8: an unofficial client for YouTube. Your Home, Subscriptions and Watch later (signed in on the car), search with an on-screen keyboard, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Touch only. Needs the bcs-youtube-d tool and the GPU renderer (mgu-render)."
+    "description": "Video in the car, for iDrive 8: an unofficial client for YouTube. Your Home, Subscriptions and Watch later (signed in on the car), search with an on-screen keyboard, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Touch only. Needs the bcs-youtube-d8 tool and the GPU renderer (mgu-render)."
   },
-  "version": "1.0.3",
+  "version": "1.0.4",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "OAA6",

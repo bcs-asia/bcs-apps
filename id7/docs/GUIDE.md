@@ -35,7 +35,7 @@ the car, over the car's own internet connection:
 ## Install notes
 
 Since 0.4.0 this source carries
-`jap-node22` itself (the same file as `JustAnotherPU/mgu-apps` publishes), so you no longer need to add mgu-apps.
+`bcs-node22` itself (mgu-apps' `jap-node22` repacked under BCS's own id, the same Node.js binary), so you no longer need to add mgu-apps.
 
 Optional, on iDrive 7: Full-width touch (`mgu-render-id7-touch`, from this source) lets RideTube use the strip
 at the screen's left edge where the car's back arrow usually is, for a wider rail and tiles. Without it RideTube

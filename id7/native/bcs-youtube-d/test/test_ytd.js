@@ -4273,7 +4273,7 @@ async function main() {
         const hdir = path.join(tmp, 'health'), hcache = path.join(hdir, 'cache'), hctl = path.join(hdir, 'check.ctl');
         [hdir, hcache].forEach((x) => fs.mkdirSync(x));
         const sh = (name, body) => { const f = path.join(hdir, name); fs.writeFileSync(f, '#!/bin/sh\n' + body + '\n', { mode: 0o755 }); return f; };
-        // mgu-python: --version, else the fake check (node); jap-node22: --version only
+        // mgu-python: --version, else the fake check (node); bcs-node22: --version only
         const py = sh('python3', 'if [ "$1" = --version ]; then echo "Python 3.12.7"; exit 0; fi\nexec "' + process.execPath + '" "$@"');
         const node22 = sh('node22', 'echo v22.23.4');
         const lease = path.join(hdir, 'lease.json');
@@ -4308,7 +4308,7 @@ async function main() {
             assert.deepStrictEqual(H.KEYS.filter((n) => !k[n].ok), ['socket'], 'all well but the socket (no lock info yet): ' + JSON.stringify(rows));
             assert.strictEqual(k.service.text, 'bcs-youtube-d ' + VERSION);
             assert.strictEqual(k.node.text, 'Node ' + process.version + ' runs the service');
-            assert.strictEqual(k.node22.text, 'jap-node22 v22.23.4');
+            assert.strictEqual(k.node22.text, 'bcs-node22 v22.23.4');
             assert.strictEqual(k.python.text, 'mgu-python: Python 3.12.7');
             assert.strictEqual(k.ytdlp.text, 'yt-dlp 2026.10.26 (bundled)');
             assert.strictEqual(k.uid.text, 'internet uid ' + me);
@@ -4375,7 +4375,7 @@ async function main() {
             assert.strictEqual(evs.filter((e) => e.key).length, H.KEYS.length);
             assert.deepStrictEqual([k.uid.ok, k.uid.text], [false, 'no internet uid on the car (see the log)']);
             ['ytdlp', 'dns', 'tls'].forEach((n) => assert.deepStrictEqual([k[n].ok, k[n].text], [false, 'not checked: no internet uid on the car (see the log)'], n));
-            assert.deepStrictEqual([k.python.text, k.node22.text, k.audio.text], ['mgu-python not installed', 'jap-node22 not installed', 'BMW audio service not connected yet']);
+            assert.deepStrictEqual([k.python.text, k.node22.text, k.audio.text], ['mgu-python not installed', 'bcs-node22 not installed', 'BMW audio service not connected yet']);
             x.opts.noSetuid = true; x.fetchUid = me;   // a spawn that fails (ENOENT) rather than throws
             assert.strictEqual(byKey(await health(x)).dns.text, 'not checked: mgu-python is not installed');
         });

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lays out the MGU Store catalog of this repository in dist/release/: catalog.json, the app's OAP package
 (without node_modules/oap-sdk: the head unit makes it from an app already on the car), the tool kits (the service, Full-width touch),
-jap-node22 (which bcs-youtube-d requires) and the app icon. Upload every file of dist/release/ as an asset of the GitHub
+bcs-node22 (which bcs-youtube-d requires: mgu-apps' jap-node22 renamed) and the app icon. Upload every file of dist/release/ as an asset of the GitHub
 release tagged `id7` of bcs-asia/bcs-apps.
 
 jap-node22 is the JustAnotherPU/mgu-apps artifact byte for byte (same id, version, file), so this catalog installs
@@ -27,8 +27,11 @@ OPTIONAL = ('mgu-render-id7-touch',)   # offered beside RideTube, never required
 # mgu-apps' published jap-node22 (its catalog release asset, 2026-11-04) and its catalog entry (release/catalog.js there)
 NODE22 = {'version': '22.23.4', 'size': 49203293, 'sha256': 'c62a8e2a3803b858b4d1020cb19746c8bd9ae8b753145f80c5adf7d781692743',
           'url': 'https://github.com/JustAnotherPU/mgu-apps/releases/download/catalog/jap-node22%4022.23.4.tgz'}
-NODE22_ENTRY = {'id': 'jap-node22', 'kind': 'tool', 'title': 'Node.js 22',
-                'description': "Node.js 22 LTS for the background services of Moonride and RideTube (BMW's apps keep the system Node 8)",
+# BCS: listed as our own bcs-node22 (the same files, its component.json renamed), so it never clashes with another
+# source's jap-node22 (RideTube's, Moonride's) and removing one app never takes the other's Node away
+NODE22_ID = 'bcs-node22'
+NODE22_ENTRY = {'id': NODE22_ID, 'kind': 'tool', 'title': 'BCS Node.js 22',
+                'description': "Node.js 22 LTS for BCS TUBE's service, BCS's own copy (BMW's apps keep the system Node 8)",
                 'requires': {'mgu-deploy': '0.7.0'}, 'uninstallable': True, 'mguHmi': ['ID7'], 'optional': True}
 
 
@@ -76,8 +79,27 @@ def node22(src, out):
         sys.exit('release.py: jap-node22: %s missing' % src)
     if os.path.getsize(src) != NODE22['size'] or sha256(src) != NODE22['sha256']:
         sys.exit('release.py: jap-node22: %s is not the mgu-apps artifact (size or sha256 differ)' % src)
-    shutil.copy(src, os.path.join(out, name))
-    return name
+    own = '%s@%s.tgz' % (NODE22_ID, NODE22['version'])
+    renamed(src, os.path.join(out, own), NODE22_ID, NODE22_ENTRY['title'], NODE22_ENTRY['description'])
+    return own
+
+
+def renamed(src, dst, new_id, title, description):
+    """A tool package again under another id: the same files, its component.json with the new id, title and
+    description (and uninstallable: see mark_uninstallable); entries in their order, mtimes kept."""
+    with tarfile.open(src, 'r:gz') as t:
+        members = [(m, t.extractfile(m).read() if m.isfile() else None) for m in t.getmembers()]
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w', format=tarfile.USTAR_FORMAT) as o:
+        for m, d in members:
+            if m.name in ('component.json', './component.json'):
+                c = json.loads(d)
+                c.update(id=new_id, title=title, description=description, uninstallable=True)
+                d = (json.dumps(c, indent=2) + '\n').encode()
+                m.size = len(d)
+            o.addfile(m, io.BytesIO(d) if d is not None else None)
+    with open(dst, 'wb') as f, gzip.GzipFile(fileobj=f, mode='wb', mtime=0, filename='') as g:
+        g.write(buf.getvalue())
 
 
 def mark_uninstallable(path, mtime):
@@ -118,9 +140,9 @@ def main():
 
     app = json.load(open(os.path.join(ROOT, 'apps', APP, 'app.json')))
     tools = {t: json.load(open(os.path.join(ROOT, 'native', t, 'component.json'))) for t in TOOLS}
-    if tools['bcs-youtube-d']['requires'].get('jap-node22') != NODE22['version']:
-        sys.exit('release.py: bcs-youtube-d requires jap-node22 %s, NODE22 pins %s'
-                 % (tools['bcs-youtube-d']['requires'].get('jap-node22'), NODE22['version']))
+    if tools['bcs-youtube-d']['requires'].get(NODE22_ID) != NODE22['version']:
+        sys.exit('release.py: bcs-youtube-d requires %s %s, NODE22 pins %s'
+                 % (NODE22_ID, tools['bcs-youtube-d']['requires'].get(NODE22_ID), NODE22['version']))
     # ytd.js BUILT: a head unit clock before it skips the certificate dates, so a day still ahead would do that on a
     # car whose clock is right
     built = re.search(r"^const BUILT = '(\d{4}-\d\d-\d\d)';", open(os.path.join(ROOT, 'native', 'bcs-youtube-d', 'ytd.js')).read(), re.M)

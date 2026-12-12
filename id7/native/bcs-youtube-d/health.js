@@ -100,8 +100,8 @@ function probes(d, version, ms, budget) {
         [['node22'], function (put) {
             return first(o.thumbCmd[0], ['--version'], ms).then(function (ls) {
                 const v = /^v(\d+)\.\d+\.\d+$/.exec(ls[0]);
-                put('node22', !!v && Number(v[1]) >= 22, v ? 'jap-node22 ' + ls[0] : 'jap-node22 answers no version');
-            }, function (e) { put('node22', false, 'jap-node22 ' + e.message); });
+                put('node22', !!v && Number(v[1]) >= 22, v ? 'bcs-node22 ' + ls[0] : 'bcs-node22 answers no version');
+            }, function (e) { put('node22', false, 'bcs-node22 ' + e.message); });
         }],
         [['python'], function (put) {
             return first(o.fetcher[0], ['--version'], ms).then(function (ls) { put('python', true, 'mgu-python: ' + clean(ls[0]).slice(0, 40)); },

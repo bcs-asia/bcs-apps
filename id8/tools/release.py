@@ -11,14 +11,14 @@ The app's package differs by head unit, because the Store's deploy tool gives an
 Build first:  python3 kit/tools/build.py bcs_youtube                      (dist/bcs_youtube@<v>.tgz, iDrive 7)
               python3 kit/tools/build.py --hmi ID8 bcs_youtube            (dist/src/bcs_youtube8@<v>.tgz, iDrive 8)
               (cd native/ytdec && make target)
-              (cd native/bcs-youtube-d && MGU_STORE=... ./build.sh)      (its dist/)
+              (cd native/bcs-youtube-d8 && MGU_STORE=... ./build.sh)      (its dist/)
 Then:         python3 tools/release.py [--base URL] [--repo owner/name] [--hmi ID7|ID8|both] [--tool <kit.tgz> ...]
 --base: where the car downloads the assets from; default the public release download of the `catalog`
 release. For a private repository, list the assets' API URLs instead (docs/PUBLISHING.md of the Store).
 --repo: the GitHub repository whose `catalog` release holds the assets (default this one, waliworld/iDrive8-RideTube).
 --hmi: the head units this release is for (default ID8: this repository is RideTube for iDrive 8); its tools are
 listed for those head units only.
---tool: another tool kit to list beside the service (jap-node22, so that the release is whole on its own).
+--tool: another tool kit to list beside the service (bcs-node22, so that the release is whole on its own).
 tools/release_id8.sh does all of it for this repository's release.
 """
 import argparse, gzip, hashlib, io, json, os, shutil, sys, tarfile
@@ -30,12 +30,12 @@ APP = 'bcs_youtube'
 # one Store entry per head unit, built from the same app (an entry's requirements hold for every car it installs on: the
 # controller gate is iDrive 7's only)
 APPS = (
-    (APP, ['ID7'], lambda d: {'bcs-youtube-d': d, 'mgu-render': '0.6.11', 'mgu-inputgate': '1.0.0'}),
+    (APP, ['ID7'], lambda d: {'bcs-youtube-d8': d, 'mgu-render': '0.6.11', 'mgu-inputgate': '1.0.0'}),
     # iDrive 8: mgu-render 0.6.10+ shows layer apps there (yield surfaces); mgu-deploy 0.7.16+ keeps the tile once the
     # car has synced its apps with BMW's backend (the provisioning fallback)
-    (APP + '8', ['ID8'], lambda d: {'bcs-youtube-d': d, 'mgu-render': '0.6.11', 'mgu-deploy': '0.7.16'}),
+    (APP + '8', ['ID8'], lambda d: {'bcs-youtube-d8': d, 'mgu-render': '0.6.11', 'mgu-deploy': '0.7.16'}),
 )
-TOOLS = ('bcs-youtube-d',)
+TOOLS = ('bcs-youtube-d8',)
 
 
 def sha256(path):
@@ -149,7 +149,7 @@ def main():
         'id': aid, 'kind': 'app', 'title': app['title'],
         'description': app['description'] if hmi == ['ID7'] else app['id8'].get('description', app['description']),
         'version': app['version'], 'artifact': artifact(os.path.join(out, pkgs[aid]), a.base),
-        'requires': req(tools['bcs-youtube-d']['version']),
+        'requires': req(tools['bcs-youtube-d8']['version']),
         'uninstallable': True, 'mguHmi': hmi, 'icon': icon, 'iconSha256': sha256(os.path.join(out, icon)),
     } for aid, hmi, req in apps]
     for c in comps:
@@ -179,7 +179,7 @@ def main():
         e = {'id': t, 'kind': 'tool', 'title': c['title'], 'description': c['description'], 'version': c['version'],
              'artifact': artifact(os.path.join(out, '%s@%s.tgz' % (t, c['version'])), a.base),
              'requires': c.get('requires', {}), 'uninstallable': bool(c.get('uninstallable')), 'mguHmi': hu}
-        if t != 'bcs-youtube-d':
+        if t != 'bcs-youtube-d8':
             e['optional'] = True       # (installed as a requirement, never offered on its own as an update)
         comps.append(e)
     with open(os.path.join(out, 'catalog.json'), 'w') as f:

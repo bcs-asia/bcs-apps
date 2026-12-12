@@ -1,7 +1,7 @@
 # ytaud
 
 The sound of RideTube's audio file as samples, for a head unit that offers no media player to us (iDrive 8; see
-`../bcs-youtube-d/sound.js`). It reads the plain MP4 the service's fetcher writes (`audio.m4a`,
+`../bcs-youtube-d8/sound.js`). It reads the plain MP4 the service's fetcher writes (`audio.m4a`,
 `audio.head.m4a`: AAC, `ftyp` + `moov` + `mdat`), decodes it with [FAAD2](https://github.com/knik0/faad2) and
 writes signed 16-bit interleaved samples to stdout, after one line of JSON:
 
@@ -15,7 +15,7 @@ ytaud --file <audio.m4a> [--start-ms N] [--max-ms N]
 output's own: FAAD2 gives nothing for the first frame it is handed, which is the encoder's lead-in, so sample 0
 is the video's time 0. Exit codes: 0 the end (or the reader went away), 2 not such a file, 3 the decoder gave up.
 
-`../bcs-youtube-d/ytalsa.py` runs it as `nobody` and writes its samples to the car's audio router.
+`../bcs-youtube-d8/ytalsa.py` runs it as `nobody` and writes its samples to the car's audio router.
 
 ## Build and test
 

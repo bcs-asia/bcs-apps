@@ -1,7 +1,7 @@
 'use strict';
 
 // RideTube on iDrive 8 (dist/bcs_youtube8, python3 kit/tools/build.py --hmi ID8 bcs_youtube): the built app through
-// the stubbed head unit on a 2880 x 960 renderer that routes touch, against a fake bcs-youtube-d. Checks the
+// the stubbed head unit on a 2880 x 960 renderer that routes touch, against a fake bcs-youtube-d8. Checks the
 // placement (the app area under the HMI's strip, over its climate bar), the wider page (five tiles a row), the kit's
 // back button, Search through the on-screen keyboard (locked while driving, recent searches as chips), the rail's
 // Settings card (sign in / out, the diagnostics pages, the settings sheet), the player and the video size asked of the daemon.

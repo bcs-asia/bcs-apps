@@ -14,7 +14,7 @@ on:
     paths:
       - 'apps/**'
       - 'kit/**'
-      - 'native/bcs-youtube-d/**'
+      - 'native/bcs-youtube-d8/**'
       - 'native/ytaud/**'
       - 'tools/**'
       - '.github/workflows/release.yml'
@@ -48,7 +48,7 @@ jobs:
           if curl -fsSL -o /dev/null "$base/beta4/catalog.json"; then echo "beta4 is kept already"; exit 0; fi
           # (the main release is Beta 4 until this run publishes: app 0.7.0 with the service of stable-1)
           if python3 tools/channel.py freeze "$base/catalog/catalog.json" beta4 "$RUNNER_TEMP/beta4" \
-               --expect bcs_youtube8=0.7.0 --expect bcs-youtube-d=0.5.2; then
+               --expect bcs_youtube8=0.7.0 --expect bcs-youtube-d8=0.5.2; then
             gh release view beta4 >/dev/null 2>&1 || gh release create beta4 --target 7e392d38df17d33ac258b87c3086eae36ce30553 --latest=false \
               --title "BeeMTube2 for iDrive 8 - Beta 4 (kept for going back)" \
               --notes "Beta 4 as it was the main release: app 0.7.0, service 0.5.2. A copy for keeping, never rebuilt. To go back to it, add the address of this release's catalog.json as a source in the MGU Store, uninstall the app and the RideTube service and install them again from there."

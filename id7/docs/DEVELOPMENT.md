@@ -31,7 +31,7 @@ A release needs an `oap-sdk` folder extracted from a BMW app you own (`node kit/
 python3 kit/tools/build.py bcs_youtube && node kit/tools/test_ridetube.js
 export MGU_STORE=<a clone of the MGU Store>
 (cd native/bcs-youtube-d && ./build.sh)      # jap-node22 is built in github.com/JustAnotherPU/mgu-apps
-python3 tools/release.py      # dist/release/ (with mgu-apps' jap-node22, sha256-pinned): upload every file to a GitHub release tagged "catalog"
+python3 tools/release.py      # dist/release/ (mgu-apps' jap-node22, sha256-pinned, repacked as bcs-node22): upload every file to a GitHub release tagged "catalog"
 ```
 
 The tests need Node 18 or newer, Python 3.12 and ffmpeg.

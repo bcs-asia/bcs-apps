@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [Unit]
-Description=bcs-youtube-d: RideTube daemon (BMW MediaPlayer audio, ytdec video, ctl socket for the app)
+Description=bcs-youtube-d8: RideTube daemon (BMW MediaPlayer audio, ytdec video, ctl socket for the app)
 RequiresMountsFor=/var/opt
 After=local-fs.target
 
 [Service]
 # root: SOME/IP to the MediaPlayer.
 User=root
-ExecStartPre=-/bin/sh -c 'mkdir -p /var/opt/bcs-youtube-d/cache /var/opt/bcs-youtube-d/log /var/opt/bcs-youtube-d/state && chmod 0755 /var/opt/bcs-youtube-d && chmod 0711 /var/opt/bcs-youtube-d/cache && chmod 0700 /var/opt/bcs-youtube-d/state'
+ExecStartPre=-/bin/sh -c 'mkdir -p /var/opt/bcs-youtube-d8/cache /var/opt/bcs-youtube-d8/log /var/opt/bcs-youtube-d8/state && chmod 0755 /var/opt/bcs-youtube-d8 && chmod 0711 /var/opt/bcs-youtube-d8/cache && chmod 0700 /var/opt/bcs-youtube-d8/state'
 # youtube.com/tv answers with 11 kB of headers; Node 8.14+ refuses more than 8 kB (HPE_HEADER_OVERFLOW)
-ExecStart=/usr/bin/node --max-http-header-size=65536 /var/opt/bcs-youtube-d/current/ytd.js
+ExecStart=/usr/bin/node --max-http-header-size=65536 /var/opt/bcs-youtube-d8/current/ytd.js
 # The app (group tm_oap_app) must traverse the dir; ctl.sock itself is 0660 root:tm_oap_app.
-RuntimeDirectory=bcs-youtube-d
+RuntimeDirectory=bcs-youtube-d8
 RuntimeDirectoryMode=0755
 # The daemon starts idle and stays active with no app and no SOME/IP yet
 # (it retries those itself), so the deploy health check sees it active.

@@ -85,8 +85,8 @@ Diagnostics** when something does not play.
    README). Back up the head unit's coding before rooting it.
 2. The car online through the Store's uplink (`mgu-uplink`: phone hotspot, USB LTE stick or Wi-Fi).
 3. In the Store: Settings, **Add source**, type `waliworld/iDrive8-RideTube` and pick **Releases**.
-4. Install **BeeMTube2**. The Store installs with it, from this source, its service (`bcs-youtube-d`, listed as
-   "RideTube service") and Node.js 22 (`jap-node22`); from its own source the renderer `mgu-render`, `mgu-python`
+4. Install **BeeMTube2**. The Store installs with it, from this source, its service (`bcs-youtube-d8`, listed as
+   "RideTube service") and Node.js 22 (`bcs-node22`); from its own source the renderer `mgu-render`, `mgu-python`
    and the deploy tool.
 5. **Restart the head unit**: on iDrive 8 an app installs at the next start.
 6. Open BeeMTube2 from All apps. Home shows a code: enter it at google.com/device on your phone to sign in (or
@@ -133,7 +133,7 @@ The parked check reads the car's speed. A reading older than 5 seconds counts as
 ## Good to know
 
 - yt-dlp breaks now and then when YouTube changes; a fixed release then needs a new yt-dlp
-  (`native/bcs-youtube-d/README.md`, "Updating yt-dlp").
+  (`native/bcs-youtube-d8/README.md`, "Updating yt-dlp").
 - H.264 only (up to 720p, 30 fps preferred), decoded on the head unit's GPU. A video with no H.264 stream does not
   play.
 - **Fill** cuts the top and bottom of a 16:9 picture: the screen is far wider than a video. The picture cannot cover
@@ -143,26 +143,26 @@ The parked check reads the car's speed. A reading older than 5 seconds counts as
 - Signing in uses the TV device sign-in that YouTube's TV apps use. The client id is read from YouTube's TV page
   when you sign in; BeeMTube2 ships none.
 - Any app installed on the head unit can drive the service through its control socket (it is open to the group
-  every app shares). Install only apps you trust; see `native/bcs-youtube-d/README.md`, "Security notes".
+  every app shares). Install only apps you trust; see `native/bcs-youtube-d8/README.md`, "Security notes".
 
 ## Uninstall
 
 1. In BeeMTube2's Settings, **Sign out** (or later, remove "YouTube on TV" at
    https://myaccount.google.com/permissions): uninstalling deletes the sign-in from the car, but Google keeps the
    grant until it is revoked.
-2. In the MGU Store, uninstall **BeeMTube2**, then its service ("RideTube service", `bcs-youtube-d`).
+2. In the MGU Store, uninstall **BeeMTube2**, then its service ("RideTube service", `bcs-youtube-d8`).
 
 ## How it works on iDrive 8
 
 - **The app** (`bcs_youtube8`) is a source package the Store's deploy tool builds on the head unit against BMW's
   own SDK. The HMI gives it a page; the GPU renderer `mgu-render` draws the whole app area over it (2880 x 764,
   under the status strip, over the climate bar) and routes touch.
-- **The service** (`bcs-youtube-d`) fetches with yt-dlp on Node.js 22, decodes the picture on the Intel GPU
+- **The service** (`bcs-youtube-d8`) fetches with yt-dlp on Node.js 22, decodes the picture on the Intel GPU
   (`ytdec`, the head unit's Media SDK) into the renderer's video layer, and plays the sound through the car.
 - **The sound.** iDrive 8 does not offer the media player iDrive 7 plays app media with. The service plays through
   the car's dynamic media player instead, which it found by trying: it asks for the audio focus as BMW's own apps
   do, hands the file over as an item made the way BMW's code makes one, and starts it. The way that plays is kept;
-  [CHANGELOG.md](CHANGELOG.md) (Beta 1) has what the car takes, and `native/bcs-youtube-d/README.md` the detail.
+  [CHANGELOG.md](CHANGELOG.md) (Beta 1) has what the car takes, and `native/bcs-youtube-d8/README.md` the detail.
 - **The picture's size** is the renderer's: the same decoded 16:9 frame is drawn larger around the centre and cut
   at the app area's edges, so a step takes effect at once.
 
@@ -172,7 +172,7 @@ The parked check reads the car's speed. A reading older than 5 seconds counts as
 |---|---|
 | `apps/bcs_youtube` | the app (Node 8, the iDrive's own app runtime), built for iDrive 8 with `--hmi ID8` |
 | `kit/` | the app kit: the screen, touch, sheets, the keyboard, the renderer's protocol |
-| `native/bcs-youtube-d` | the service on the car: player, fetcher, account, search, thumbnails, the search for the car's sound |
+| `native/bcs-youtube-d8` | the service on the car: player, fetcher, account, search, thumbnails, the search for the car's sound |
 | `native/ytaud` | the AAC decoder of the service's own player |
 | `tools/` | the release: `release_id8.sh`, the catalog (`release.py`), the kept versions (`channel.py`) |
 | `docs/` | the front page's screenshots and what makes them (`readme_shots.js`, `readme_shots.py`) |
@@ -182,7 +182,7 @@ The parked check reads the car's speed. A reading older than 5 seconds counts as
 ```sh
 node kit/tools/test_runtime.js && node kit/tools/test_life.js && node kit/tools/test_parked.js \
   && node kit/tools/test_qr.js && node kit/tools/test_keyboard.js
-(cd native/bcs-youtube-d && node test/test_ytd.js && node test/test_sdkread.js && node test/test_sound.js && node test/test_thumb.js \
+(cd native/bcs-youtube-d8 && node test/test_ytd.js && node test/test_sdkread.js && node test/test_sound.js && node test/test_thumb.js \
   && python3.12 -I test/test_ytfetch.py && python3.12 -I test/test_ytalsa.py)
 (cd native/ytaud && sh build.sh && python3.12 -I test_ytaud.py)     # FAAD2 fetched at its pinned commit; a static libc
 (cd native/ytdec && make test && make target)     # make target needs Docker
@@ -197,7 +197,7 @@ python3 kit/tools/build.py --hmi ID8 bcs_youtube && node kit/tools/test_ridetube
 MGU_STORE=<a clone of github.com/robertnisipeanu/mgu-store> node kit/tools/test_mgu8.js   # iDrive 8: built by the Store's linker, started
 node kit/tools/test_node8.js                                                             # every shipped file parses as Node 8 does
 export MGU_STORE=<a clone of the MGU Store>
-(cd native/bcs-youtube-d && ./build.sh)      # jap-node22 is built in github.com/JustAnotherPU/mgu-apps
+(cd native/bcs-youtube-d8 && ./build.sh)      # bcs-node22 is built in github.com/JustAnotherPU/mgu-apps
 python3 tools/release.py      # dist/release/: upload every file to a GitHub release tagged "catalog"
 ```
 
@@ -222,11 +222,11 @@ docs/readme_shots.py <folder>`.
 BeeMTube2 began as a port of **[RideTube](https://github.com/JustAnotherPU/ridetube) by JustAnotherPU** (iDrive 7)
 and is built on that work: the app, its service and the way they are built are JustAnotherPU's. The iDrive 8
 version - how it finds the car's sound, its picture sizes, its motion, its screens - has grown far enough from the
-original to carry its own name. The repository, the package ids (`bcs_youtube8`, `bcs-youtube-d`) and the
+original to carry its own name. The repository, the package ids (`bcs_youtube8`, `bcs-youtube-d8`) and the
 service's name in the Store keep theirs, so a car that has an earlier version updates in place.
 
 GPL-3.0-or-later, as RideTube ([LICENSE](LICENSE), copyright JustAnotherPU and contributors). The app kit (`kit/`)
-and the Node.js 22 tool (`tools/jap-node22/`) are MIT ([kit/LICENSE](kit/LICENSE),
-[tools/jap-node22/LICENSE.mgu-apps](tools/jap-node22/LICENSE.mgu-apps)); third-party parts (yt-dlp, SponsorBlock
+and the Node.js 22 tool (`tools/bcs-node22/`) are MIT ([kit/LICENSE](kit/LICENSE),
+[tools/bcs-node22/LICENSE.mgu-apps](tools/bcs-node22/LICENSE.mgu-apps)); third-party parts (yt-dlp, SponsorBlock
 data, FAAD2 and others) as in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES). Thanks to robertnisipeanu for the MGU
 Store and its renderer.

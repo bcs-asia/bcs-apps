@@ -60,9 +60,9 @@ Details: [docs/GUIDE.md](docs/GUIDE.md#features).
 
 1. In the MGU Store, add the source `JustAnotherPU/ridetube`.
 2. Pick **Releases** when the Store asks what to follow. Type only `owner/repo`: the Store refuses a `:releases` at the end.
-3. Install RideTube. The Store installs its service (`bcs-youtube-d`, the player, the yt-dlp fetcher and the video decoder) and `jap-node22`, the Node.js 22 that the service runs on, with it.
+3. Install RideTube. The Store installs its service (`bcs-youtube-d`, the player, the yt-dlp fetcher and the video decoder) and `bcs-node22`, the Node.js 22 that the service runs on, with it.
 
-Optional Full-width touch and `jap-node22`: [install notes](docs/GUIDE.md#install-notes).
+Optional Full-width touch and `bcs-node22`: [install notes](docs/GUIDE.md#install-notes).
 
 ## Settings
 

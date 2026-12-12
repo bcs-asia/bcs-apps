@@ -27,9 +27,9 @@ put('var/opt/public/oap/oap_13003/node_modules/bcs_youtube8/app/main.js', 'x.pla
 put('var/opt/public/oap/oap_13003/data/bcs_youtube8.log', 'boot: the app is loaded\n');
 put('var/opt/public/oap/oap_12201/data/custom_apps.json', '{"apps":["bcs_youtube8"]}');
 put('var/opt/mgu-deploy/id8/pending.json', '{"queue":[]}');
-put('var/opt/bcs-youtube-d/log/ytd.log', 'x'.repeat(500000) + 'THE END');
-put('var/opt/bcs-youtube-d/state/audio.json', '{"sinkID":5}');
-put('var/opt/bcs-youtube-d/state/account.json', '{"refresh_token":"SECRET-TOKEN"}');
+put('var/opt/bcs-youtube-d8/log/ytd.log', 'x'.repeat(500000) + 'THE END');
+put('var/opt/bcs-youtube-d8/state/audio.json', '{"sinkID":5}');
+put('var/opt/bcs-youtube-d8/state/account.json', '{"refresh_token":"SECRET-TOKEN"}');
 put('proc/77/cmdline', '/usr/bin/mediaplayerd\0--instance\0CarPlayMedia\0');
 put('proc/asound/cards', ' 0 [Dummy]\n');
 put('usr/lib/systemd/system/mediaplayerd.service', '[Service]\nExecStart=/usr/bin/mediaplayerd\n');
@@ -56,9 +56,9 @@ const check = (data) => {
     const all = JSON.stringify(data);
     assert.ok(all.indexOf('SECRET-TOKEN') < 0 && all.indexOf('destinations') < 0, 'no account file, no app data');
     assert.ok(!Object.keys(f).some((p) => /bcs_youtube8\/app\//.test(p)), 'not our own code');
-    assert.strictEqual(f['/var/opt/bcs-youtube-d/state/audio.json'].text, '{"sinkID":5}');
+    assert.strictEqual(f['/var/opt/bcs-youtube-d8/state/audio.json'].text, '{"sinkID":5}');
     assert.ok(has('/var/opt/public/oap/oap_13003/data/bcs_youtube8.log') && has('/var/opt/public/oap/oap_12201/data/custom_apps.json') && has('/var/opt/mgu-deploy/id8/pending.json'));
-    const log = f['/var/opt/bcs-youtube-d/log/ytd.log'];
+    const log = f['/var/opt/bcs-youtube-d8/log/ytd.log'];
     assert.ok(log.text.length === 400000 && /THE END$/.test(log.text) && log.cut === 'the last 400000 bytes', 'a long log: its end');
     assert.ok(data.lists.processes.some((l) => / 77 \/usr\/bin\/mediaplayerd --instance CarPlayMedia$/.test(l)));
     assert.deepStrictEqual(data.lists.apps.filter((a) => a.home === 'oap_12218')[0].media.length, 1);

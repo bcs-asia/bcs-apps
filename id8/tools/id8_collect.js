@@ -150,12 +150,12 @@ walk('/etc/vsomeip', 3, function (p, n, s) { return s.size <= (2 << 20); }, 3000
 });
 
 // 6. RideTube: its logs, its audio override and what its search for a way to sound kept - never its account files
-(ls('/var/opt/bcs-youtube-d/log') || []).forEach(function (n) { take('/var/opt/bcs-youtube-d/log/' + n, 400000, true); });
-take('/var/opt/bcs-youtube-d/state/audio.json', 4096);
+(ls('/var/opt/bcs-youtube-d8/log') || []).forEach(function (n) { take('/var/opt/bcs-youtube-d8/log/' + n, 400000, true); });
+take('/var/opt/bcs-youtube-d8/state/audio.json', 4096);
 // (what the service found, tried and read of BMW's player code while looking for a way to sound: sound.js, sdkread.js)
-take('/var/opt/bcs-youtube-d/state/sound.json', 200000);
-take('/var/opt/bcs-youtube-d/state/sdk.json', 400000);
-out.lists['/var/opt/bcs-youtube-d'] = ls('/var/opt/bcs-youtube-d');
+take('/var/opt/bcs-youtube-d8/state/sound.json', 200000);
+take('/var/opt/bcs-youtube-d8/state/sdk.json', 400000);
+out.lists['/var/opt/bcs-youtube-d8'] = ls('/var/opt/bcs-youtube-d8');
 (ls('/var/opt/public/oap') || []).forEach(function (h) { take('/var/opt/public/oap/' + h + '/data/bcs_youtube8.log', 400000, true); });
 
 // 7. what runs: the processes, the units and the sound cards of the media; the video decoder
@@ -199,7 +199,7 @@ out.lists['/var/opt/bcs-youtube-d'] = ls('/var/opt/bcs-youtube-d');
     out.lists['/dev/snd'] = ls('/dev/snd');
 })();
 run('systemctl list-units', 'systemctl', ['list-units', '--all', '--no-pager', '--plain']);
-['mgu-app-fallback-id8', 'mgu-deploy-apply', 'mgu-deploy-verify', 'oapcontroller', 'bcs-youtube-d', 'mgu-renderd'].forEach(function (u) {
+['mgu-app-fallback-id8', 'mgu-deploy-apply', 'mgu-deploy-verify', 'oapcontroller', 'bcs-youtube-d8', 'mgu-renderd'].forEach(function (u) {
     run('systemctl status ' + u, 'systemctl', ['status', u, '--no-pager', '-l', '-n', '40']);
     run('journalctl ' + u, 'journalctl', ['-b', '-u', u, '--no-pager', '-n', '300']);
 });

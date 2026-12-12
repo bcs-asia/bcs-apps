@@ -1,5 +1,5 @@
 #!/bin/sh
-# Packs dist/jap-node22@<version>.tgz: downloads the pinned Node.js tarball, checks its sha256,
+# Packs dist/bcs-node22@<version>.tgz: downloads the pinned Node.js tarball, checks its sha256,
 # keeps bin/node (loader set to /lib/ld-linux-x86-64.so.2) and LICENSE, then runs the MGU Store's
 # packer (deploy/hu artifact). Usage: MGU_STORE=<a clone of the MGU Store> ./build.sh
 # Needs curl, tar with xz, shasum, node.

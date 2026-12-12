@@ -212,7 +212,7 @@ Expose.prototype.store = function (file) {
     return to;
 };
 Expose.prototype.run = function (file) {
-    return this.copyTo(this.o.runDir || '/run/bcs-youtube-d/media', file);
+    return this.copyTo(this.o.runDir || '/run/bcs-youtube-d8/media', file);
 };
 /* The file at http://127.0.0.1:<port>/<token>/<name>, ranges served: for a player that takes addresses. */
 Expose.prototype.http = async function (file) {
@@ -252,7 +252,7 @@ Expose.prototype.clear = function () {
 };
 /* At the service's start: files an earlier run left in the places above. */
 Expose.prototype.sweep = function () {
-    const dirs = [this.o.runDir || '/run/bcs-youtube-d/media', path.join(this.o.oeDir || '/mnt/share/ent/oe', 'bcs_youtube8')];
+    const dirs = [this.o.runDir || '/run/bcs-youtube-d8/media', path.join(this.o.oeDir || '/mnt/share/ent/oe', 'bcs_youtube8')];
     const home = this.appHome();
     if (home) dirs.push(path.join(home, 'data'));
     dirs.forEach((d) => {
@@ -1016,7 +1016,7 @@ function Sound(audio) {
     this.a = audio;
     this.o = audio.opts;
     this.h = audio.h;
-    this.file = path.join(this.o.stateDir || path.dirname(this.o.audioConf || '/var/opt/bcs-youtube-d/state/audio.json'), 'sound.json');
+    this.file = path.join(this.o.stateDir || path.dirname(this.o.audioConf || '/var/opt/bcs-youtube-d8/state/audio.json'), 'sound.json');
     this.sdkFile = path.join(path.dirname(this.file), 'sdk.json');
     this.state = loadState(this.file, this.o.version || '?');
     this.save();
