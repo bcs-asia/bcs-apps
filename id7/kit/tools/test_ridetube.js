@@ -495,6 +495,20 @@ async function appFrames() {
         assert.deepStrictEqual(bar(), [], 'no bar where the kit runs the screen');
         assert.ok(pl.extra > 0, 'so the page reaches the screen bottom: extra ' + pl.extra);
         assert.deepStrictEqual(frame().vrect, [0, 0, pl.w, pl.h], 'the player: the video over the whole screen at once');
+        // BCS: a video starts with the picture alone (the panel hidden: each key the whole screen); a tap shows it
+        assert.ok(disp.pageTargets.length && disp.pageTargets.every((t) => t.w > 1000 && t.h > 500), 'starts with no panel: ' + disp.pageTargets.map((t) => t.key + ' ' + t.w + 'x' + t.h).join(', '));
+        disp.pageTargets.find((t) => t.key === 'ov:play').run(); await hu.loopFn();   // (a tap on the picture: the panel)
+        {   // from here on, as a passenger would: a new video started (the panel hidden), a tap on the picture shows it
+            const send0 = d.send.bind(d), loop0 = hu.loopFn, seen = new Set();
+            let tapNext = false;
+            d.send = (m) => { send0(m); if (m && m.ev === 'state' && m.state === 'playing' && m.id && !seen.has(m.id)) { seen.add(m.id); tapNext = true; } };
+            hu.loopFn = async () => {
+                await loop0();
+                if (!tapNext) return;
+                const hiddenKey = disp.pageTargets.find((t) => t.key === 'ov:play' && t.w > 1000 && t.h > 500);
+                if (hiddenKey) { tapNext = false; hiddenKey.run(); await loop0(); }
+            };
+        }
         assert.deepStrictEqual(keys(), ['ov:back', 'ov:qr', 'ov:close', 'ov:prev', 'ov:rw', 'ov:play', 'ov:ff', 'ov:next', 'ov:q', 'ov:zoom', 'ov:bar'], 'the overlay controls (BCS: the bottom bar, no Repeat; CC only with cap captions)');
         {   // BCS: the bottom bar's controls clear of each other and of the progress bar; Close in the top bar
             const r = (k) => disp.pageTargets.find((t) => t.key === k), apart = (a, b) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
@@ -1211,6 +1225,7 @@ async function appFrames() {
         d.send({ ev: 'gemini', set: false }); d.send({ ev: 'auth', state: 'signed_in' });
         d.send({ ev: 'state', state: 'playing', id: 'SIGNEDIN001' });
         await sleep(100); await hu.loopFn();
+        at(/^ov:play$/).run(); await hu.loopFn();   // (BCS: a new video starts without the panel: a tap shows it)
         at(/^ov:ask$/).run();
         await drawnUntil(() => d.cmds('ask').some((x) => x.id === 'SIGNEDIN001'), 'signed in: YouTube\'s questions asked');
         assert.strictEqual(d.cmds('summary').length, s0 + 1, 'nothing summed up by itself');
@@ -2313,6 +2328,7 @@ async function offlineFrames(x) {
     await until(() => (d.cmds('play').slice(-1)[0] || {}).id === 'DLREADY0001', 2000, 'the download plays');
     d.send({ ev: 'state', state: 'playing', id: 'DLREADY0001', title: 'Saved for the trip' }); d.send({ ev: 'time', elapsed: 1000, total: 600000 });
     hu.handlers.BTN_NOW(); await sleep(100); await drawn();
+    if (tgt('ov:play')) { tgt('ov:play').run(); await drawn(); }   // (BCS: started without the panel: a tap shows it)
     assert.ok(tgt('ov:dl') && texts.indexOf('Downloaded') >= 0, 'the player: Downloaded: ' + texts.join('|'));
     const nRm = d.cmds('remove').length;
     tgt('ov:dl').run();

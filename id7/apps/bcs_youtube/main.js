@@ -189,6 +189,8 @@ mgu.run({
         ctl.on('down', () => { model.setConnected(false); if (remote) remote.down(); changed(); });
         ctl.on('msg', (m) => {
             model.onMsg(m);
+            // BCS: a video that starts playing starts with the picture alone (no panel); a tap brings the panel
+            if (m.ev === 'state' && m.state === 'playing' && m.id && m.id !== startedId) { startedId = m.id; if (!picker) { ovUntil = 0; dirty = true; } }
             if (m.ev === 'hello') model.loop(repeatOn());   // Repeat holds per connection on the service: said again on each hello
             if (remote) remote.onMsg(m);
             if (m.ev === 'error') log.warn('bcs-youtube-d: ' + m.msg);
@@ -337,25 +339,34 @@ mgu.run({
         const picMode = () => { const p = settings.get('picture'); return picList().indexOf(p) >= 0 ? p : 'fit'; };   // (BCS: Fit by default, the choice kept)
         const PIC_LABEL = { fit: 'Fit', stretch: 'Stretch', fill: 'Fill' };
         let picker = null;                                 // BCS: the list open over Quality ('q') or Picture size ('z')
-        // BCS: subtitles (CC) - offered when the service has them (cap captions); on or off kept in the settings ("cc").
-        // Their language: the app's language when one is chosen, else the car's (Malay too, which the menus lack)
+        // BCS: subtitles (CC) - offered when the service has them (cap captions); on or off kept in the settings ("cc"),
+        // their language picked from the CC button's list ("cc_lang", English by default). YouTube's codes; the names
+        // as each language writes itself
         const ccCan = () => model.can('captions');
         const ccOn = () => settings.get('cc') === true;
-        function subsLang() {
-            const set = settings.get('language') || 'auto';
-            if (set !== 'auto') return set;
-            const hmi = String((ctx.hmiLanguage && ctx.hmiLanguage()) || '');
-            const m = /^([a-z]{2,3})(?:[_-]([A-Za-z]{2,4}))?/.exec(hmi);
-            return m ? (m[1] === 'zh' ? 'zh-' + (m[2] || 'CN').toUpperCase() : m[1]) : getLanguage();
+        const CC_LANGS = [['en', 'English', 'EN'], ['ms', 'Bahasa Melayu', 'MS'], ['zh-Hans', '中文 (简体)', '简'], ['zh-Hant', '中文 (繁體)', '繁'],
+            ['ko', '한국어', '한'], ['ja', '日本語', '日']];
+        const subsLang = () => { const v = settings.get('cc_lang'); return CC_LANGS.some((l) => l[0] === v) ? v : 'en'; };
+        // the track the service found is the language asked for (Chinese: the same script - Cantonese / Taiwan
+        // subtitles are Traditional, Mainland / Singapore ones Simplified)
+        function ccLangOk(want, got) {
+            const g = String(got || '').toLowerCase(), w = want.toLowerCase();
+            if (w === 'zh-hans') return /^zh(-(hans|cn|sg))?($|-)/.test(g) && !/hant|tw|hk|mo/.test(g);
+            if (w === 'zh-hant') return /^zh-(hant|tw|hk|mo)/.test(g) || /^yue/.test(g);
+            return g.split('-')[0] === w.split('-')[0];
         }
-        function ccToggle() {
-            settings.set('cc', !ccOn());
-            if (ccOn() && model.id) model.loadCaptions(model.id, subsLang());
+        function ccSet(lang) {
+            if (lang === 'off') settings.set('cc', false);
+            else { settings.set('cc_lang', lang); settings.set('cc', true); if (model.id) model.loadCaptions(model.id, lang); }
             dirty = true;
         }
         // the subtitle line now: the clock goes on between the service's ticks while playing (1.5 s at most)
         function ccText() {
             if (!ccOn() || !ccCan() || !model.subs || model.subs.id !== model.id) return null;
+            const sb = model.subs;
+            if (!sb.loading && (sb.error || !sb.cues || !sb.cues.length || !ccLangOk(subsLang(), sb.lang))) {   // (none in it: said for 6 s)
+                return Date.now() - sb.t < 6000 ? translate('No subtitles in this language') : null;
+            }
             const run = model.state === 'playing' && model.elapsedAt ? Math.min(1500, Date.now() - model.elapsedAt) : 0;
             return model.cueAt(scrub ? scrub.ms : model.elapsed + run);
         }
@@ -848,7 +859,7 @@ mgu.run({
         const canPane = (m) => (m === 'ask' ? model.can('ask') || model.can('summary') : model.can('comments'));
         const paneShown = () => !!paneMode && mode === 'player' && !!model.id && canPane(paneMode) && !noVideo();
         function togglePane(m) { paneMode = paneMode === m ? null : m; paneTop = 0; }
-        let ovUntil = 0, qrUntil = 0, qrAt = 0;   // qrUntil: the On phone QR card shows until then; qrAt: the time it links to
+        let ovUntil = 0, qrUntil = 0, qrAt = 0, startedId = null;   // qrUntil: the On phone QR card shows until then; qrAt: the time it links to
         function wake() { ovUntil = Date.now() + OVERLAY_MS; dirty = true; kick(); }
         // BCS: where the player's bottom bar puts things (logical px of the overlay): the row's middle cb, the pills' top y
         // and height h; CC at ccx, Quality at qx (qw wide), Zoom at zx (zw wide). Beside the side pane the pills go up a row
@@ -863,6 +874,12 @@ mgu.run({
         }
         // BCS: the rows of the open list (kind 'q': Video quality, 'z': Picture size), upwards from above its button at qx / zx
         function pickList(kind, qx, zx, cy) {
+            if (kind === 'c') {   // BCS: the CC button's list - Off, then the languages; upwards from above the button at qx
+                const cur = ccOn() ? subsLang() : 'off', rh = 58, w = 260, vals = [['off', translate('Off')]].concat(CC_LANGS);
+                const h = vals.length * rh + 12, x = Math.max(8, Math.round(qx - w / 2)), y = Math.max(8, cy - 60 - h);
+                return { x, y, w, h, rh, rows: vals.map(([v, label], i) => ({ key: 'ov:pk:' + i, y: y + 6 + i * rh, on: v === cur, label,
+                    pick: () => { if (v !== cur) ccSet(v); } })) };
+            }
             const vals = kind === 'q' ? qualities() : picList(), cur = kind === 'q' ? String(settings.get('quality') || 'auto') : picMode();
             const rh = 58, w = kind === 'q' ? 150 : 170, h = vals.length * rh + 12, bx = kind === 'q' ? qx : zx;
             const x = Math.round(bx - w / 2), y = Math.max(8, cy - 60 - h);
@@ -898,7 +915,7 @@ mgu.run({
             wake();
         };
         // it stays while there is no moving picture to look at
-        const pinned = () => model.state !== 'playing' || !videoShown || noVideo() || !!askSeg() || !!scrub || !!model.resumedNow(Date.now()) || !!paneBody || !!picker;   // (paneBody: the pane drawn in the last frame)
+        const pinned = () => model.state !== 'playing' || !videoShown || noVideo() || !!askSeg() || !!scrub || !!paneBody || !!picker;   // (paneBody: the pane drawn in the last frame)
         const overlay = () => pinned() || Date.now() < ovUntil || Date.now() < qrUntil;
         // a tap beside the controls (no target): hides them
         if (ctx.onTap) ctx.onTap(() => { if (mode === 'player' && picker) { picker = null; wake(); return; } if (mode === 'player' && !pinned() && overlay()) { ovUntil = 0; dirty = true; } });   // (BCS: a tap beside an open list closes it)
@@ -2007,12 +2024,13 @@ mgu.run({
                 cv.roundRect(x, y, w, h, rr, f ? '#ffffff' : '#00000073');
                 if (!f) cv.strokeRoundRect(x, y, w, h, rr, 2, '#ffffff4d');
                 draw(f ? '#0f0f0f' : '#ffffff', f);
-                tg(x - 4, y - 4, w + 8, h + 8, run(key === 'ov:q' ? fn : () => { picker = null; fn(); }), key, rr);
+                tg(x - 4, y - 4, w + 8, h + 8, run(key === 'ov:q' || key === 'ov:cc' ? fn : () => { picker = null; fn(); }), key, rr);
             };
             const G = barGeo(cv, SW, SH, LX, pane);
             // an open Quality list takes taps first (the first target recorded wins); a tap beside it closes it
+            const pickAt = () => (picker === 'c' ? G.ccx + G.ccw / 2 : G.qx + G.qw / 2);
             if (picker && live && act) {
-                const L = pickList('q', G.qx + G.qw / 2, 0, G.y - 22);
+                const L = pickList(picker === 'c' ? 'c' : 'q', pickAt(), 0, G.y - 22);
                 L.rows.forEach((r) => tg(L.x, r.y, L.w, L.rh, () => { picker = null; r.pick(); wake(); }, r.key, 12));
             }
             // BCS: loading - the video's thumbnail over the whole screen, dimmed, under everything else
@@ -2147,14 +2165,15 @@ mgu.run({
                 skip('ov:ff', cx + 134, 1);
                 step('ov:next', cx + 256, 1, () => { if (!skipNext(false, true)) flash('No next video available'); });
                 // left: CC (subtitles) and Quality (its list opens upwards)
-                if (G.cc) pctl('ov:cc', G.ccx, G.y, G.ccw, G.h, () => ccToggle(), (c, f) => {
-                    const on = ccOn(), k = f ? c : on ? '#0f0f0f' : c;
+                const was = picker;
+                if (G.cc) pctl('ov:cc', G.ccx, G.y, G.ccw, G.h, () => { picker = was === 'c' ? null : 'c'; }, (c, f) => {
+                    const on = ccOn(), k = f ? c : on ? '#0f0f0f' : c, lang = CC_LANGS.find((l) => l[0] === subsLang());
                     if (on && !f) cv.roundRect(G.ccx, G.y, G.ccw, G.h, 22, '#ffffff');
                     cv.strokeRoundRect(G.ccx + 22, G.y + 24, 34, 28, 5, 3, k);
                     cv.text('CC', G.ccx + 39, G.y + 44, 15, k, { literal: true, font: 'bold', align: 'center' });
-                    cv.text(on ? translate('On') : translate('Off'), G.ccx + 66, G.y + 47, 24, k, LITB);
+                    cv.text(on ? lang[2] : translate('Off'), G.ccx + 66, G.y + 47, 24, k, LITB);
                 });
-                const qv = String(settings.get('quality') || 'auto'), was = picker;
+                const qv = String(settings.get('quality') || 'auto');
                 pctl('ov:q', G.qx, G.y, G.qw, G.h, () => { picker = was === 'q' ? null : 'q'; }, (c) => {
                     const lt = translate('Quality'), vt = qv === 'auto' ? translate('Auto') : qv + 'p', lw = cv.textWidth(lt, 22, LIT);
                     cv.text(lt, G.qx + 20, G.y + 46, 22, c === '#ffffff' ? '#cfcfcf' : c, LIT);
@@ -2172,9 +2191,9 @@ mgu.run({
                     cv.text(translate(PIC_LABEL[pm]), G.zx + 88, iy + 2, 26, c, LITB);
                     cv.text(G.zt, G.zx + 88, iy + 26, 17, c === '#ffffff' ? '#cfcfcf' : c, LIT);
                 });
-                if (was === 'q') {
-                    // the list above Quality, drawn last; its targets were recorded first, so a tap on it is its
-                    const L = pickList('q', G.qx + G.qw / 2, 0, G.y - 22), f = (k) => focusKey === k;
+                if (was === 'q' || was === 'c') {
+                    // the list above Quality (or CC), drawn last; its targets were recorded first, so a tap on it is its
+                    const L = pickList(was, pickAt(), 0, G.y - 22), f = (k) => focusKey === k;
                     cv.roundRect(L.x, L.y, L.w, L.h, 16, '#1c1c1cf2');
                     L.rows.forEach((r) => {
                         if (f(r.key)) cv.roundRect(L.x + 6, r.y + 3, L.w - 12, L.rh - 6, 12, '#ffffff');
