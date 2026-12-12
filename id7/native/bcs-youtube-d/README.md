@@ -248,6 +248,8 @@ Daemon → app:
 - `{"ev":"playlists",..}`, `{"ev":"playlist",..}`, `{"ev":"logs_sent",..}`, `{"ev":"logs_error",..}`: below.
 - 0.4.0 / 0.4.1, cap-gated: `{"ev":"health",..}`, `{"ev":"related",..}`, `{"ev":"ytdlp",..}` (shapes in the table).
 - BCS 0.5.14, cap-gated: `{"ev":"captions",..}` (shape in the table).
+- BCS 0.5.16, cap `searchmore`: `{"ev":"results","q","items","more":true,"end":bool}` answers `{"cmd":"search","q":"..","more":true}`.
+- BCS 0.5.16, cap `feedmore`: `{"cmd":"feed","which":"home","more":true}` → `{"ev":"feed","which","items","shelves","more":true,"end":bool}`: the feed's next page (Home's next shelves; no token kept: the feed again).
 - 0.5.9, caps `comments`, `summary` and `ask`: `{"ev":"comments",..}`, `{"ev":"replies",..}`, `{"ev":"avatar",..}`, `{"ev":"summary",..}`, `{"ev":"ask",..}`, `{"ev":"ask_answer",..}`, `{"ev":"moments",..}` (the table); `{"ev":"gemini","set":bool}`
   after every `hello` and whenever the key is saved or removed: whether the service holds a Gemini API key. The key is the
   user's own (free at aistudio.google.com/apikey), pasted on the phone remote's page: the page's child sends

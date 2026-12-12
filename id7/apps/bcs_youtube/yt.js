@@ -43,7 +43,8 @@ const net = require('net');
 const SOCKET = '/run/bcs-youtube-d/ctl.sock';
 const MAX_LINE = 1 << 20;            // a 320x180 thumb is 307 kB of base64; anything far past that is not ours
 const FEEDS = ['home', 'subs', 'wl', 'hist'];          // hist: History (cap hist)
-const FEED_MAX = 100;                // a feed's flat list (its pictures: as many as drawn, main.js's pool)
+const FEED_MAX = 100;
+const RESULTS_MAX = 400, RELATED_MAX = 400;   // BCS: a search and the Up next list with their next pages                // a feed's flat list (its pictures: as many as drawn, main.js's pool)
 const MOMENTS_AFTER_MS = 30000;      // the Ask moments of a video with no chapters: asked once it has played this long
 const SHELVES = 8, SHELF_MAX = 12;   // a feed's shelves, the videos in each
 const SIZES = ['160x90', '320x180']; // the thumb sizes the daemon sends
@@ -189,6 +190,15 @@ class Model {
     onMsg(m) {
         if (m.ev === 'results') {
             if (this.q !== null && m.q !== undefined && m.q !== this.q) return;     // an older search's answer
+            if (m.more === true) {                                                   // BCS: its next page, added under it
+                this.moreBusy = false;
+                if (m.error) { this.searchEnd = false; this._changed(); return; }
+                const have = new Set(this.results.map((x) => x.id)), add = valid(m.items).filter((x) => !have.has(x.id));
+                this.results = this.results.concat(add).slice(0, RESULTS_MAX);
+                this.searchEnd = m.end === true || !add.length || this.results.length >= RESULTS_MAX;
+                this._changed();
+                return;
+            }
             this.searching = false; this.searchError = null;
             this.results = valid(m.items);
             this._prune();
@@ -377,9 +387,19 @@ class Model {
     clearSearch() {
         this.q = null; this.searching = false; this.searchError = null; this.results = [];
     }
+    /** BCS: the search's next page (cap searchmore), added under the results; false while one is coming or at the end */
+    searchMore() {
+        if (!this.can('searchmore') || !this.q || this.searching || this.moreBusy || this.searchEnd || !this.results.length) return false;
+        this.moreBusy = true; this.moreT = Date.now();
+        this._changed();
+        if (this.send({ cmd: 'search', q: this.q, more: true })) return true;
+        this.moreBusy = false;
+        return false;
+    }
     search(q) {
         q = String(q || '').trim();
         if (!q) return false;
+        this.moreBusy = false; this.searchEnd = false;
         this.q = q; this.searching = true; this.searchError = null; this.searchT = Date.now();
         this._changed();
         if (this.send({ cmd: 'search', q })) return true;
@@ -425,13 +445,16 @@ class Model {
     }
     signOut() { return this.auth.state === 'signed_in' ? this.send({ cmd: 'sign_out' }) : false; }
     /** (re)load feed which (home|subs|wl); its items stay shown meanwhile */
-    feed(which) {
+    feed(which, fresh) {
         if (FEEDS.indexOf(which) < 0) return false;
         const f = this.feeds[which] = this.feeds[which] || { items: [] };
         if (f.loading || this.auth.state !== 'signed_in') return false;
         f.loading = true; f.error = null; f.t = Date.now(); f.rest = false;
         this._changed();
-        if (this.send({ cmd: 'feed', which })) return true;
+        // BCS: fresh (a pull to refresh): the feed's next page where the service has it (cap feedmore) - new videos, not
+        // YouTube's same first page again
+        const more = !!fresh && which === 'home' && this.can('feedmore');
+        if (this.send(more ? { cmd: 'feed', which, more: true } : { cmd: 'feed', which })) return true;
         f.loading = false; f.error = 'The BCS TUBE service (bcs-youtube-d) is not running';
         return false;
     }
@@ -531,6 +554,20 @@ class Model {
 
     /* ---------- 0.4.0 (caps): watch-next, the health check, the resume notice ---------- */
     /** the videos YouTube lists after id (watch-next); asked once per id (the service caches them 10 min) */
+    /** BCS: more of the Up next list (it reached its end): the related list of its first video not yet asked - more of
+     * the same kind, added under it (each id once); false while one is coming or after 6 rounds */
+    relatedMore() {
+        const r = this.related;
+        if (!r || r.loading || r.moreBusy || !this.can('related') || (r.rounds || 0) >= 6) return false;
+        r.seeds = r.seeds || new Set([r.id]);
+        const seed = r.items.find((x) => !x.short && !r.seeds.has(x.id));
+        if (!seed) return false;
+        r.seeds.add(seed.id); r.moreBusy = seed.id; r.rounds = (r.rounds || 0) + 1;
+        this._changed();
+        if (this.send({ cmd: 'related', id: seed.id })) return true;
+        r.moreBusy = null;
+        return false;
+    }
     loadRelated(id) {
         if (!this.can('related') || !isVid(id) || (this.related && this.related.id === id)) return false;
         this.related = { id, items: [], loading: true, error: null, t: Date.now() };
@@ -570,6 +607,15 @@ class Model {
     }
     ev_related(m) {
         const r = this.related;
+        if (r && r.moreBusy && m.id === r.moreBusy) {                             // BCS: relatedMore's answer, added
+            r.moreBusy = null;
+            if (!m.error) {
+                const have = new Set(r.items.map((x) => x.id).concat([r.id]));
+                r.items = r.items.concat(valid(m.items, FEED_MAX).filter((x) => !have.has(x.id))).slice(0, RELATED_MAX);
+            }
+            this._changed();
+            return;
+        }
         if (!r || m.id !== r.id) return;                                         // another video's late answer
         r.loading = false;
         if (m.error) r.error = String(m.error); else { r.error = null; r.items = valid(m.items, FEED_MAX); this._prune(); }

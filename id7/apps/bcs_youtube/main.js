@@ -415,22 +415,30 @@ mgu.run({
         // nothing is before it (as music players do), else the video before it
         // watch-next (cap related): the first video YouTube lists after the one playing worth playing (not itself, not
         // one just played, not a Short unless they show); undefined while that list is on its way (asked here once)
+        // a music video by its title or channel: MV, lyrics, official video / audio, a song's "feat."; a music channel
+        // (VEVO, "- Topic", ...Music, ...Records); Chinese, Korean and Japanese MV / 歌 / 뮤직비디오 / 歌詞 too
+        const MUSIC_TITLE = /(\bm\/?v\b|official (music )?video|music video|official audio|lyric|\blive\b|\bcover\b|\bremix\b|\bfeat\.|\bft\.|\bost\b|\bsong\b|\bkaraoke\b|歌|曲|音樂|音乐|뮤직비디오|노래|歌詞|主題歌)/i;
+        const MUSIC_CHANNEL = /(vevo|- topic$|\bmusic\b|\brecords?\b|\bentertainment\b|音樂|音乐|뮤직)/i;
+        const isMusic = (x) => !!x && (MUSIC_TITLE.test(String(x.title || '')) || MUSIC_CHANNEL.test(String(x.channel || '')));
         function relatedNext() {
             const r = model.related;
             if (!model.can('related') || !model.id) return null;
             if (!r || r.id !== model.id) return model.loadRelated(model.id) ? undefined : null;
             if (r.loading) return undefined;
-            // BCS: as YouTube's up next - its watch-next list, the same channel first (the next episode), then what matches
-            // the search the video came from; else one of YouTube's first three (not always the same one)
+            // BCS: as YouTube's up next, and always the same pick for the same list (no chance: the preview and what plays
+            // agree). YouTube's list is in its own order, its first the one it would play. Music (an MV, a song, a music
+            // channel): the first music video in that order, so a song is followed by songs; else among YouTube's first
+            // five, one matching the search the video came from, then the same channel (the next episode); else its first
             const seen = new Set(prevs.map((p) => p.id).concat([model.id]));
             const cands = r.items.filter((x) => playable(x) && !seen.has(x.id) && (!x.short || settings.get('shorts')));
             if (!cands.length) return null;
             const low = (v) => String(v || '').toLowerCase();
-            const ch = low(model.channel || (current() || {}).channel), q = browse === 'results' ? low(model.q).trim() : '';
+            const cur = current() || {}, ch = low(model.channel || cur.channel);
+            if (isMusic({ title: model.title || cur.title, channel: model.channel || cur.channel })) return cands.find(isMusic) || cands[0];
+            const q = browse === 'results' ? low(model.q).trim() : '', top5 = cands.slice(0, 5);
             const words = q ? [q].concat(q.split(/\s+/).filter((w) => w.length > 1)) : [];
-            const score = (x) => (ch && low(x.channel) === ch ? 2 : 0) + (words.some((w) => low(x.title).indexOf(w) >= 0) ? 1 : 0);
-            const best = Math.max.apply(null, cands.map(score)), top = cands.filter((x) => score(x) === best);
-            return best >= 2 ? top[0] : top[Math.floor(Math.random() * Math.min(3, top.length))];
+            return (words.length && top5.find((x) => words.some((w) => low(x.title).indexOf(w) >= 0)))
+                || (ch && top5.find((x) => low(x.channel) === ch)) || cands[0];
         }
         // a next waiting for that list {id, stay, until}: played when it comes (also hidden: the wheel works then),
         // dropped once another video plays, it was closed, or after 20 s
@@ -510,13 +518,18 @@ mgu.run({
         const xGlyph = (cv, x, y, r, c) => { cv.line(x - r, y - r, x + r, y + r, 6, c); cv.line(x - r, y + r, x + r, y - r, 6, c); };
         // from render: ended with a next one -> 5 s to see what comes, then it plays (back to the list cancels)
         // the list done: the first related video instead (watch-next)
+        // BCS: once per ended video - render calls this every frame, and the video ended stays 'ended' until the next one
+        // starts: without the guard each frame before that started another (several videos in a row, then a stop)
+        let autoDone = null;
         function autoNext() {
-            const rn = model.state === 'ended' && mode === 'player' ? relatedNext() : null;
-            const up = model.state === 'ended' && mode === 'player' ? rn || queue[0] || null : null;   // (BCS: up next first)
+            if (model.state !== 'ended') { nextAt = 0; autoDone = null; return null; }
+            if (mode !== 'player' || autoDone === model.id) return null;
+            const up = relatedNext() || queue[0] || null;   // (BCS: up next first)
             if (!up) { nextAt = 0; return null; }
             if (!nextAt) { nextAt = Date.now() + 5000; wake(); }
             if (Date.now() < nextAt) return up;
-            skipNext(false, true);
+            autoDone = model.id; nextAt = 0;
+            if (!skipNext(false, true)) sayNoNext();
             return null;
         }
         let lastPlay = null, lastList = null, lastAcct = null, lastCaps = null, lastRepeat = null;
@@ -592,11 +605,24 @@ mgu.run({
         // BCS: the picture pushed up (a finger moving up 120 px, not across): the Up next pane opens beside it
         let swipe = null;
         const canSwipeNext = () => mode === 'player' && !paneBody && !!model.id && canPane('next') && !noVideo() && live();
+        // the picture pulled down: the Up next pane closes, else the next picture size (Fit -> Stretch -> Fill), said
+        const onPicture = (sx) => mode === 'player' && !!model.id && !noVideo() && live() && (!paneBody || sx / paneBody.s < paneBody.x0);
+        function nextPicture() {
+            const pl = picList(), nx = pl[(pl.indexOf(picMode()) + 1) % pl.length];
+            settings.set('picture', nx);
+            model.toast = { text: PIC_LABEL[nx], until: Date.now() + 2500 }; wake();
+        }
+        function pulledDown() {
+            if (paneBody && paneMode === 'next') { togglePane('next'); wake(); return; }
+            if (!paneBody) nextPicture();
+        }
         function openNext() { paneMode = 'next'; paneTop = 0; taps = null; downAt = null; wake(); }
         if (ctx.onTouch) ctx.onTouch((phase, sx, sy) => {
-            if (phase === 1) swipe = canSwipeNext() ? { sx, sy } : null;
+            if (phase === 1) swipe = onPicture(sx) ? { sx, sy, up: canSwipeNext() } : null;
             else if (swipe && !scrub) {
-                if (swipe.sy - sy > 120 && Math.abs(sx - swipe.sx) < 200) { swipe = null; openNext(); return true; }
+                const dy = sy - swipe.sy, across = Math.abs(sx - swipe.sx) < 200;
+                if (dy < -120 && across && swipe.up) { swipe = null; openNext(); return true; }   // pushed up: Up next
+                if (dy > 120 && across) { swipe = null; taps = null; downAt = null; pulledDown(); return true; }   // pulled down
                 if (phase === 3) swipe = null;
             }
             // a finger moved on the side pane's text: it scrolls (a line every PANE_LINE px); not moved, a tap as before
@@ -742,9 +768,9 @@ mgu.run({
         }, 5000);
         const pad = new Touchpad((dy) => {
             padN.scrolls++;
-            if (mode === 'player' && !paneBody && canSwipeNext()) {   // BCS: scrolled down on the picture: Up next
+            if (mode === 'player' && !paneBody && canSwipeNext()) {   // BCS: scrolled down on the picture: Up next; up: the picture size
                 padRest += dy;
-                if (padRest > 120) { padRest = 0; openNext(); } else if (padRest < 0) padRest = 0;
+                if (padRest > 120) { padRest = 0; openNext(); } else if (padRest < -120) { padRest = 0; nextPicture(); }
                 return;
             }
             if (mode === 'player' && paneBody) {   // the player has no page to scroll: the side pane does, a line every PANE_LINE px
@@ -1374,6 +1400,7 @@ mgu.run({
             const st = vs(mode);
             st.sy = 0; st.off = {};
             if (mode === 'results' && model.q) model.search(model.q);
+            else if (mode === 'home') model.feed('home', true);   // BCS: Home's next page - new videos, not the same ones
             else openFeed();
             flash(translate('Refreshing...'));
         }
@@ -1536,6 +1563,13 @@ mgu.run({
                     }
                 }
                 y0 += Math.ceil(items.length / 2) * RH;
+                // BCS: the results' next page, asked as the list's end comes into view (a row before it); said under it
+                if (model.moreBusy || (!model.searchEnd && model.can('searchmore'))) {
+                    const ly = y0 - st.sy + 34;
+                    if (ly < bottom + RH) model.searchMore();
+                    if (model.moreBusy) cv.text(translate('Loading...'), (RAIL_W + W) / 2, ly, 22, C.dim, { literal: true, align: 'center' });
+                    y0 += 60;
+                }
             }
             if (pd > 0) {
                 const ready = pull >= PULL_AT, px = (RAIL_W + W) / 2, py = TOP + Math.min(pd, 70) / 2 + 14;
@@ -2326,8 +2360,12 @@ mgu.run({
                 paneBody = { x0, y0, y1, s };
                 return;
             }
-            const maxTop = Math.max(0, Math.ceil((items.length * NEXT_ROW - (y1 - y0)) / PANE_LINE));
+            const busy = !!(r && r.moreBusy), more = busy ? 60 : 0;
+            const maxTop = Math.max(0, Math.ceil((items.length * NEXT_ROW + more - (y1 - y0)) / PANE_LINE));
             paneTop = Math.max(0, Math.min(paneTop, maxTop));
+            // BCS: its end in view (within a row): more of the same kind (relatedMore: the related list of its first videos)
+            if (y0 + items.length * NEXT_ROW - paneTop * PANE_LINE < y1 + NEXT_ROW) model.relatedMore();
+            if (busy) cv.text(translate('Loading...'), x0 + w / 2, y0 + items.length * NEXT_ROW - paneTop * PANE_LINE + 30, 22, C.dim, { literal: true, align: 'center' });
             const off = paneTop * PANE_LINE, tx = x0 + 20, ttx = tx + NEXT_TW + 16, tw = w - (ttx - x0) - 24;
             cv.clip(x0, y0, w, y1 - y0);
             const rows = [];
@@ -2608,14 +2646,17 @@ mgu.run({
             // BCS: where the renderers give the app the HMI's back column (Full-width touch: taps from x 0), the HMI no
             // longer sees taps there - so these two act themselves: Home leaves the app for the car's screen (as the HMI's
             // Home: the sound plays on), Back goes back to the list (as the player's back)
-            if (cv.place && cv.place.touchX === 0) {
-                cv.target(4, 2, 80, 80, () => { Promise.resolve(ui.close('VIEW')).catch((e) => log.warn('home: ' + e)); }, 'hmi:home', 40);
-                cv.target(4, 348, 96, 100, () => { goBack(browse); dirty = true; }, 'hmi:back', 40);
-            }
+            // Without Full-width touch the HMI keeps that column, and in a full-screen app its back does nothing there: the
+            // back arrow is then the app's own, just right of the column (a real button, bigger)
+            const own = !!(cv.place && cv.place.touchX === 0), edge = cv.place ? cv.place.touchX : 84;
+            const bx = own ? 52 : edge + 50, by = 398, br = own ? 30 : 36;
+            if (own) cv.target(4, 2, 80, 80, () => { Promise.resolve(ui.close('VIEW')).catch((e) => log.warn('home: ' + e)); }, 'hmi:home', 40);
+            cv.target(bx - 52, by - 56, 104, 112, () => { goBack(browse); dirty = true; }, 'hmi:back', 52);
             cv.circle(44, 42, 30, '#00000099');
             RAIL[1][2](cv, 44, 44, '#ffffff', '#1a1a1a');
-            cv.circle(52, 398, 30, '#00000099');
-            cv.polyline([[60, 384], [46, 398], [60, 412]], 5, '#ffffff');
+            cv.circle(bx, by, br, focusKey === 'hmi:back' ? '#ffffff' : '#00000099');
+            const k = br / 30, c = focusKey === 'hmi:back' ? '#0f0f0f' : '#ffffff';
+            cv.polyline([[bx + 8 * k, by - 14 * k], [bx - 6 * k, by], [bx + 8 * k, by + 14 * k]], 5, c);
             cv.xf();
         }
         // the controller (in use) on a key this frame lacks - the page changed under it (a tile played, a question page

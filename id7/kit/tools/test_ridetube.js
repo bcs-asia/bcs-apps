@@ -490,7 +490,7 @@ async function appFrames() {
     const own = disp.own();
     const bar = () => disp.buttons().map((b) => b.id);
     const pl = disp.place;
-    const keys = () => disp.pageTargets.map((x) => x.key);
+    const keys = () => disp.pageTargets.map((x) => x.key).filter((k) => !/^hmi:/.test(k));   // (BCS: the left column's own back: tested on its own)
     if (own && pl && pl.full) {
         assert.deepStrictEqual(bar(), [], 'no bar where the kit runs the screen');
         assert.ok(pl.extra > 0, 'so the page reaches the screen bottom: extra ' + pl.extra);
@@ -498,6 +498,11 @@ async function appFrames() {
         // BCS: a video starts with the picture alone (the panel hidden: each key the whole screen); a tap shows it
         assert.ok(disp.pageTargets.length && disp.pageTargets.every((t) => t.w > 1000 && t.h > 500), 'starts with no panel: ' + disp.pageTargets.map((t) => t.key + ' ' + t.w + 'x' + t.h).join(', '));
         disp.pageTargets.find((t) => t.key === 'ov:play').run(); await hu.loopFn();   // (a tap on the picture: the panel)
+        {   // BCS: the left column's back arrow is a real button - right of the HMI's column when the HMI keeps it (touchX 84)
+            const hb = disp.pageTargets.find((t) => t.key === 'hmi:back');
+            assert.ok(hb && hb.x >= 84 / disp.place.scale - 1, 'the back arrow: a button right of the HMI column: ' + JSON.stringify(hb));
+            console.log('ok   BCS left back arrow: a button beside the HMI column');
+        }
         {   // from here on, as a passenger would: a new video started (the panel hidden), a tap on the picture shows it
             const send0 = d.send.bind(d), loop0 = hu.loopFn, seen = new Set();
             let tapNext = false;
@@ -876,7 +881,7 @@ async function appFrames() {
     if (own) {
         assert.ok(disp.onScroll(5000), 'the feed scrolls');
         await drawn();
-        const keys = disp.pageTargets.map((x) => x.key);
+        const keys = disp.pageTargets.map((x) => x.key).filter((k) => !/^hmi:/.test(k));
         // (every row keeps its targets for the knob: what is drawn tells the scroll)
         assert.ok(keys.some((k) => /^s:\d+:f19$/.test(k)) && texts.indexOf('Feed 19') >= 0 && texts.indexOf('Feed 0') < 0, 'scrolled to the end: the last row drawn, not the first: ' + texts.join('|'));
         assert.ok(!disp.onScroll(100), 'at the end');
@@ -1876,6 +1881,8 @@ async function wp5Frames(x) {
     nP = plays().length;
     for (let k = 0; k < 40 && plays().length === nP; k++) { await sleep(200); await hu.loopFn(); }
     assert.deepStrictEqual(plays().slice(nP), ['RELNEXT0001'], 'and it plays after 5 s');
+    for (let k = 0; k < 8; k++) { await sleep(120); await hu.loopFn(); }   // BCS: the old video still 'ended' a while: once only
+    assert.deepStrictEqual(plays().slice(nP), ['RELNEXT0001'], 'played once, not again each frame before the next one starts');
     console.log('ok   WP5 watch-next: the list done, the first related video plays after 5 s');
     {   // BCS: Up next - the picture pushed up opens the related list beside it; a row tapped plays it; X closes it
         parked(); await sleep(300);
@@ -1889,14 +1896,36 @@ async function wp5Frames(x) {
         d.send({ ev: 'related', id: 'RELNEXT0001', items: Array.from({ length: 8 }, (_, i) => ({ id: ('UPNEXT' + i + 'xxxxxx').slice(0, 11), title: 'Next one ' + i, channel: 'C', duration_s: 90 })) });
         await sleep(80); await drawn();
         assert.ok(texts.indexOf('Next one 0') >= 0 && tgt('ov:nx:UPNEXT0xxxx'), 'its rows: ' + texts.join('|'));
+        {   // dragged to its end: more of the same kind (the related list of its first video), added under it
+            const X2 = 1300;   // (the touch's own units: on the list, its x0 1100, rows from 100 to 584)
+            disp._touch(1, X2, 560); for (let k = 1; k <= 6; k++) disp._touch(2, X2, 560 - k * 72); disp._touch(3, X2, 128);
+            await sleep(80); await drawn();
+            await lastIs(d, { cmd: 'related', id: 'UPNEXT0xxxx' }, 'its end: the related list of its first video asked');
+            d.send({ ev: 'related', id: 'UPNEXT0xxxx', items: [{ id: 'UPNEXT1xxxx', title: 'Next one 1' }, { id: 'MORENEXT001', title: 'More of the same', channel: 'C' }] });
+            await sleep(80); await drawn();
+            disp._touch(1, X2, 560); for (let k = 1; k <= 6; k++) disp._touch(2, X2, 560 - k * 72); disp._touch(3, X2, 128);
+            await sleep(80); await drawn();
+            assert.ok(texts.indexOf('More of the same') >= 0 && texts.filter((t) => t === 'Next one 1').length <= 1, 'added under it, each once: ' + texts.join('|'));
+            disp._touch(1, X2, 128); for (let k = 1; k <= 6; k++) disp._touch(2, X2, 128 + k * 72); disp._touch(3, X2, 560);
+            await sleep(80); await drawn();
+        }
         const nP2 = plays().length;
         tgt('ov:nx:UPNEXT1xxxx').run();
         await until(() => plays().length > nP2, 2000, 'a row plays');
         assert.deepStrictEqual(plays().slice(nP2), ['UPNEXT1xxxx'], 'the row tapped plays');
         d.send({ ev: 'state', state: 'playing', id: 'UPNEXT1xxxx' }); await sleep(80); await drawn();
-        if (tgt('ov:pclose')) { tgt('ov:pclose').run(); await drawn(); }
-        assert.ok(!tgt('ov:pclose'), 'X: closed');
-        console.log('ok   BCS Up next: pushed up opens it, a row plays, X closes it');
+        // pulled down on the picture (left of the list): the list closes
+        const pull = async () => { disp._touch(1, X, Y - 150); disp._touch(2, X, Y - 70); disp._touch(2, X, Y + 60); disp._touch(3, X, Y + 60); await sleep(80); await drawn(); };
+        assert.ok(tgt('ov:pclose'), 'the list still open after a row played');
+        await pull();
+        assert.ok(!tgt('ov:pclose'), 'pulled down: the list closed');
+        // pulled down with no list: the next picture size (an older service: Fit -> Fill), said
+        hu.ctx.settings.set('picture', 'fit'); await sleep(50); await drawn();
+        await pull();
+        assert.strictEqual(hu.ctx.settings.get('picture'), 'fill', 'pulled down: Fill after Fit');
+        assert.ok(texts.indexOf('Fill') >= 0, 'and said: ' + texts.join('|'));
+        hu.ctx.settings.set('picture', 'fit'); await sleep(50);
+        console.log('ok   BCS Up next: pushed up opens it, a row plays; pulled down closes it, then changes the picture size');
     }
     // nothing new opens the speller while moving (or at all)
     speed(50 * 64);
@@ -2198,7 +2227,7 @@ function wp10Unit() {
 async function wp10Frames(x) {
     const { hu, d, disp, drawn, texts, wp5, speed } = x;
     const tgt = (k) => disp.pageTargets.find((t) => t.key === k);
-    const keys = () => disp.pageTargets.map((t) => t.key);
+    const keys = () => disp.pageTargets.map((t) => t.key).filter((k) => !/^hmi:/.test(k));
     // the HMI's speller, faked (as speller.js drives it): it answers with `typed` once started
     let typed = null;
     const fakeApp = { getUseCaseFactory: () => ({ create: () => {
@@ -2311,7 +2340,7 @@ async function wp10Frames(x) {
 async function offlineFrames(x) {
     const { hu, d, disp, drawn, texts } = x;
     const tgt = (k) => disp.pageTargets.find((t) => (k instanceof RegExp ? k.test(t.key) : t.key === k));
-    const keys = () => disp.pageTargets.map((t) => t.key);
+    const keys = () => disp.pageTargets.map((t) => t.key).filter((k) => !/^hmi:/.test(k));
     const vis = [], v = hu.ui.visible;
     hu.ui.visible = function (n, on) { if (n === 'BTN_LIB') vis.push(on); return v.apply(hu.ui, arguments); };
     d.send({ ev: 'auth', state: 'signed_in' });
@@ -2412,7 +2441,7 @@ async function wp12Frames(x) {
     const push = async () => { ccu({ frontRotaryEncoderPushButton: 1 }); ccu({}); await sleep(30); await settle(); };
     const tilt = async (dir) => { ccu({ frontRotaryEncoderDeflection: { N: 1, E: 4, S: 7, W: 10 }[dir] }); ccu({}); await sleep(30); await settle(); };
     const here = () => String(disp.focusKey || '').replace(/^tgt:/, '');
-    const keys = () => disp.pageTargets.map((t) => t.key);
+    const keys = () => disp.pageTargets.map((t) => t.key).filter((k) => !/^hmi:/.test(k));
     const keyOf = (id) => keys().find((k) => k.endsWith(':' + id)) || 'none:' + id;   // a tile's key, whichever row it is on
     const kept = (what) => assert.ok(keys().indexOf(here()) >= 0, what + ': the controller on ' + disp.focusKey + ', not on the page: ' + keys());
     // from the ring's start, turn until the focus rests: every key seen on the way (arrows for a finger aside) visited

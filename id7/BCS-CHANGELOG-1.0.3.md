@@ -92,3 +92,15 @@ BCS TUBE 1.0.8 (iDrive 7), service bcs-youtube-d 0.5.15, 2026-12-12:
 - Volume pill on the left.
 - Next (screen and steering wheel): "Loading..." while YouTube's up next comes, 4 s at most, then the list the video
   came from; "No next video available" when there is nothing (it said nothing before, and waited up to 20 s).
+
+BCS TUBE 1.0.9 (iDrive 7), service bcs-youtube-d 0.5.16, 2026-12-12:
+- The left column's back arrow works: without Full-width touch it is the app's own button, just right of the HMI's
+  column (the HMI's back does nothing there in a full-screen app).
+- The picture pulled down: the Up next list closes; with no list, the next picture size (Fit -> Stretch -> Fill), said.
+- Next is YouTube's own pick, always the same for the same list (no chance): music (an MV, a song, a music channel) is
+  followed by music; else what matches the search, then the same channel, else YouTube's first.
+- Autoplay at a video's end plays one video (it started one each frame until the next began: several in a row, then a
+  stop), and the 5 s preview shows each time.
+- Up next: at its end, more of the same kind (the related list of its first videos), up to 6 rounds.
+- Search: at its end, the next page of results (service cap searchmore).
+- Home pulled to refresh: Home's next page - new videos (service cap feedmore), not YouTube's same first page.

@@ -194,6 +194,29 @@ async function main() {
         assert.strictEqual(r.method, 'POST');
         assert.strictEqual(r.headers, null, 'anonymous');
         assert.deepStrictEqual(r.body, { context: { client: { clientName: 'TVHTML5', clientVersion: '7.20251101.10.00', hl: 'en' } }, query: 'bunny' });
+        // BCS: more of a search (cap searchmore): no page kept -> end; a page with a next-page token -> its continuation
+        c.clear();
+        c.send({ cmd: 'search', q: 'bunny', more: true });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'results' && x.more), { ev: 'results', q: 'bunny', items: [], more: true, end: true }, 'no next page kept: the end');
+        const page1 = JSON.parse(JSON.stringify(SEARCH));
+        page1.continuations = [{ nextContinuationData: { continuation: 'TOK-PAGE-2' } }];
+        const page2 = JSON.parse(JSON.stringify(SEARCH));
+        page2.onResponseReceivedCommands = [{ appendContinuationItemsAction: { continuationItems: [{ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'TOK-PAGE-3' } } } }] } }];
+        let pageN = 0;
+        yt.search = (h, body) => ({ status: 200, body: JSON.stringify(body.continuation ? (pageN++ ? SEARCH : page2) : page1) });
+        c.clear(); yt.calls.length = 0;
+        c.send({ cmd: 'search', q: 'bunny' });
+        await c.waitFor((x) => x.ev === 'results' && !x.more);
+        c.send({ cmd: 'search', q: 'bunny', more: true });
+        const m2 = await c.waitFor((x) => x.ev === 'results' && x.more);
+        assert.strictEqual(m2.items.length, 3, 'page 2: its tiles');
+        assert.strictEqual(m2.end, false, 'page 2 has a next page');
+        assert.strictEqual(ytCalls('/youtubei/v1/search')[1].body.continuation, 'TOK-PAGE-2', 'asked with page 1 token');
+        c.clear();
+        c.send({ cmd: 'search', q: 'bunny', more: true });
+        const m3 = await c.waitFor((x) => x.ev === 'results' && x.more);
+        assert.strictEqual(ytCalls('/youtubei/v1/search')[2].body.continuation, 'TOK-PAGE-3', 'page 3: the continuationCommand token');
+        assert.strictEqual(m3.end, true, 'page 3: no next page');
         yt.search = () => Promise.reject(new Error('ENETUNREACH'));
         c.send({ cmd: 'search', q: 'x' });
         await c.waitFor((x) => x.ev === 'error' && x.msg === 'search offline');
@@ -1925,6 +1948,25 @@ async function main() {
         assert.strictEqual(fs.statSync(acct).mode & 0o777, 0o600);
     });
 
+    await t('BCS feedmore: Home refreshed with its next page (the section list continuation)', async () => {
+        c.clear(); yt.calls.length = 0;
+        const p1 = JSON.parse(JSON.stringify(BROWSE)), p2 = JSON.parse(JSON.stringify(BROWSE));
+        p1.contents.tvBrowseRenderer.content.tvSurfaceContentRenderer.content.sectionListRenderer.continuations = [{ nextContinuationData: { continuation: 'HOME-PAGE-2' } }];
+        yt.browse = (h, b) => ok(b.continuation ? p2 : p1);
+        c.send({ cmd: 'feed', which: 'home' });
+        await c.waitFor((x) => x.ev === 'feed' && !x.more && !x.partial);
+        c.clear();
+        c.send({ cmd: 'feed', which: 'home', more: true });
+        const m = await c.waitFor((x) => x.ev === 'feed' && x.more);
+        assert.strictEqual(m.items.length, 4, JSON.stringify(m));
+        assert.strictEqual(m.end, true, 'page 2 has no next page');
+        assert.strictEqual(ytCalls('/browse').slice(-1)[0].body.continuation, 'HOME-PAGE-2', 'asked with page 1 token');
+        c.clear();
+        c.send({ cmd: 'feed', which: 'home', more: true });   // no token left: Home read again
+        const m3 = await c.waitFor((x) => x.ev === 'feed');
+        assert.ok(!m3.more && ytCalls('/browse').slice(-1)[0].body.browseId === 'FEwhat_to_watch', 'no next page: Home again');
+    });
+
     await t('youtube offline: feed error, still signed in', async () => {
         c.clear();
         yt.browse = () => Promise.reject(new Error('ENETUNREACH'));
@@ -2619,8 +2661,8 @@ async function main() {
     });
 
     await t('hello: service version and caps; lang / region kept for the connection; a bad one dropped, never refused', async () => {
-        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary', 'ask', 'captions'];
-        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.5.9: comments, summary, ask)');
+        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore'];
+        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.5.9: comments, summary, ask)');
         assert.ok(CAPS.every((x) => FROZEN.indexOf(x) >= 0), 'caps only from the frozen names');
         c.clear();
         c.send({ cmd: 'hello', app: '0.4.0', lang: 'ru', region: 'RU' });
