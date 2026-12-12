@@ -290,6 +290,7 @@ class Model {
             this.toast = { text: 'Skipped ' + (names[m.category] || 'segment') + ' · ' + clock(m.ms), until: Date.now() + 4000 };
         } else if (m.ev === 'hello') {
             this.caps = Array.isArray(m.caps) ? m.caps.filter((x) => typeof x === 'string') : [];
+            this.serviceVersion = typeof m.service === 'string' && /^\d+\.\d+\.\d+$/.test(m.service) ? m.service : null;   // BCS: shown in Settings
             this.ev_clock(m);
             if (this.can('ytdlp')) this.send({ cmd: 'ytdlp', auto: this.ytdlpAuto });   // the setting, once the service says it has it
             if (this.can('proxy')) this.send({ cmd: 'proxy', mode: this.storeProxy ? 'store' : 'off' });

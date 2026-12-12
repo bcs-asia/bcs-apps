@@ -70,6 +70,8 @@ function count(n, one, other, tr) {
     return s.replace(/\{count\}/g, String(n));
 }
 const { setImage } = require('./kit/record');
+const BCS_LOGO = require('./bcs_logo');
+const BCS_LOGO_PIC = { w: BCS_LOGO.w, h: BCS_LOGO.h, buf: Buffer.from(BCS_LOGO.rgba, 'base64') };
 const { HMI } = require('./kit/display');
 const Parked = require('./kit/parked');
 const { Touchpad, TouchMode, MODE: PAD_MODE } = require('./kit/touchpad');
@@ -324,12 +326,14 @@ mgu.run({
         }
         // it: the tile tapped (its title and channel show while the video is prepared)
         // list: the shelf, or the whole grid, it was picked from; the videos after it play next when one ends (autoplay)
-        const QUALITIES = ['auto', '1080', '720', '480', '360'];   // app.json's Video quality values, in the list's order (BCS: 1080)
+        const QUALITIES_ALL = ['auto', '1080', '720', '480', '360'];   // app.json's Video quality values, in the list's order (BCS: 1080)
         // BCS: the picture size - Fit (the whole picture, bars), Stretch (the whole picture over the whole screen), Fill (crops)
         const PICTURES = ['fit', 'stretch', 'fill'];
         // BCS: Stretch needs bcs-youtube-d 0.5.14+ (its ytdec --stretch); 0.5.14 is also the first with captions, so that cap tells
         const canStretch = () => model.can('captions');
         const picList = () => (canStretch() ? PICTURES : PICTURES.filter((v) => v !== 'stretch'));
+        // 1080p as Stretch: an older service plays 720p for it
+        const qualities = () => (canStretch() ? QUALITIES_ALL : QUALITIES_ALL.filter((v) => v !== '1080'));
         const picMode = () => { const p = settings.get('picture'); return picList().indexOf(p) >= 0 ? p : 'fit'; };   // (BCS: Fit by default, the choice kept)
         const PIC_LABEL = { fit: 'Fit', stretch: 'Stretch', fill: 'Fill' };
         let picker = null;                                 // BCS: the list open over Quality ('q') or Picture size ('z')
@@ -617,8 +621,10 @@ mgu.run({
         const sbJump = (g) => () => model.skip(g[1] - shownAt());
         // two buttons for 10 s after a play the service resumed: "Resumed at 12:34" (keep it, the notice goes) and
         // "Start over" (back to the start). Drawn by the player and podcast mode where the kit runs the screen; true when drawn
+        // BCS: no buttons - a video played before carries on where it was left, without "Resumed at" / "Start over"
+        const RESUME_PILLS = false;
         function resumePill(cv, x, y, h, size, tg, run) {
-            const r = model.resumedNow(Date.now());
+            const r = RESUME_PILLS ? model.resumedNow(Date.now()) : null;
             if (!r) return false;
             const pill = (tt, key, fn) => {
                 const w = cv.textWidth(tt, size, LITB) + h, f = focusKey === key;
@@ -851,13 +857,13 @@ mgu.run({
             const cc = ccCan(), ccw = 140, x0 = LX + 40;
             const qw = Math.round(cv.textWidth(translate('Quality'), 22, LIT) + cv.textWidth(qv === 'auto' ? translate('Auto') : qv + 'p', 24, LITB) + 84);
             const zt = picList().map((v) => translate(PIC_LABEL[v])).join(' · ');
-            const zw = Math.round(110 + Math.max(cv.textWidth(translate(PIC_LABEL[picMode()]), 26, LITB), cv.textWidth(zt, 17, LIT)));
+            const zw = Math.round(88 + 36 + Math.max(cv.textWidth(translate(PIC_LABEL[picMode()]), 26, LITB), cv.textWidth(zt, 17, LIT)));
             const y = pane ? cb - 150 : cb - h / 2;
-            return { cb, h, y, cc, ccx: x0, ccw, qx: x0 + (cc ? ccw + 14 : 0), qw, zx: SW - 40 - zw, zw };
+            return { cb, h, y, cc, ccx: x0, ccw, qx: x0 + (cc ? ccw + 14 : 0), qw, zx: SW - 40 - zw, zw, zt };
         }
         // BCS: the rows of the open list (kind 'q': Video quality, 'z': Picture size), upwards from above its button at qx / zx
         function pickList(kind, qx, zx, cy) {
-            const vals = kind === 'q' ? QUALITIES : picList(), cur = kind === 'q' ? String(settings.get('quality') || 'auto') : picMode();
+            const vals = kind === 'q' ? qualities() : picList(), cur = kind === 'q' ? String(settings.get('quality') || 'auto') : picMode();
             const rh = 58, w = kind === 'q' ? 150 : 170, h = vals.length * rh + 12, bx = kind === 'q' ? qx : zx;
             const x = Math.round(bx - w / 2), y = Math.max(8, cy - 60 - h);
             const rows = vals.map((v, i) => ({
@@ -1320,11 +1326,13 @@ mgu.run({
             else openFeed();
             flash(translate('Refreshing...'));
         }
-        // the rail's Home: back to the top of Home (shelves at their start), loaded again
+        // the rail's Home (as YouTube): from another page, Home where it was left (its scroll and the tile it was on);
+        // pressed again on Home, the top of Home (shelves at their start), loaded again
         function homeTop() {
+            if (mode !== 'home') { vs('home').off = {}; return goBack('home'); }   // (shelves at their start: a reload can change them)
             const st = vs('home');
             st.sy = 0; st.off = {}; backKey.home = null;
-            if (mode === 'home') { openFeed(); flash(translate('Refreshing...')); dirty = true; } else show('home');   // (show loads it)
+            openFeed(); flash(translate('Refreshing...')); dirty = true;
         }
         if (ctx.onScrollEnd) ctx.onScrollEnd(() => {
             if (!pull) return false;
@@ -1691,7 +1699,7 @@ mgu.run({
                 (v) => { settings.set('picture', v); });
             ly += ROW;
             label(LX, ly, translate('Video quality'));
-            choices('quality', LX, ly + 12, QUALITIES.map((v) => [v, v === 'auto' ? translate('Auto') : v + 'p']), String(settings.get('quality') || 'auto'),
+            choices('quality', LX, ly + 12, qualities().map((v) => [v, v === 'auto' ? translate('Auto') : v + 'p']), String(settings.get('quality') || 'auto'),
                 (v) => { settings.set('quality', v); model.quality(v); });
             ly += ROW;
             label(LX, ly, translate('When a video ends'));
@@ -1745,16 +1753,25 @@ mgu.run({
             });
             // BCS: bottom right - Developed by, the BCS mark (three slanted stripes and the name), the version
             pills.push(() => {
-                const fy = by + PH / 2, vt = 'v' + APP_VERSION, vw = cv.textWidth(vt, 20, LIT), fx = W - 40 - vw;
+                const vt = 'v' + APP_VERSION + (model.serviceVersion ? ' · bcs-youtube-d ' + model.serviceVersion : ''), vw = cv.textWidth(vt, 20, LIT), fx = W - 40 - vw;
+                const footW = 40 + vw + 18 + BCS_LOGO.w + 14 + cv.textWidth(translate('Developed by'), 20, LIT);
+                const fy = W - footW > bx + 8 ? by + PH / 2 : by - PH / 2 - 14;   // (no room beside the buttons: a row higher)
                 cv.text(vt, fx, fy + 7, 20, '#717171', LIT);
-                const nameW = cv.textWidth('BCS', 28, LITB), nx = fx - 18 - nameW;
-                cv.text('BCS', nx, fy + 10, 28, '#ffffff', LITB);
-                [['#4fb3ff', 0], ['#1f4fa8', 13], ['#e4002b', 26]].forEach(([c, o]) => {
-                    const sx = nx - 46 + o;
-                    cv.quad([[sx + 4, fy - 13], [sx + 13, fy - 13], [sx + 5, fy + 13], [sx - 4, fy + 13]], c);
-                });
+                // the BCS logo (the BCS Store's mark, bcs_logo.js) as a picture; where pictures can't be drawn, its stripes and name
+                const lx = fx - 18 - BCS_LOGO.w, ly = Math.round(fy - BCS_LOGO.h / 2);
+                const lpid = cv.place ? slot('bcs:logo', BCS_LOGO_PIC) : null;
+                if (lpid) cv.picture(lpid, lx, ly, BCS_LOGO.w, BCS_LOGO.h, 0);
+                else {
+                    const k = BCS_LOGO.h / 127;   // (the logo's 600 x 127 geometry)
+                    // (each stripe: top 84..136, bottom 0..52, the next 56 to the right)
+                    ['#136bad', '#044375', '#d54527'].forEach((c, i) => {
+                        const X = (v) => lx + Math.round((v + 56 * i) * k);
+                        cv.quad([[X(84), ly], [X(136), ly], [X(52), ly + BCS_LOGO.h], [X(0), ly + BCS_LOGO.h]], c);
+                    });
+                    cv.text('BCS', lx + Math.round(250 * k), fy + 11, 30, '#ffffff', LITB);
+                }
                 const dt = translate('Developed by');
-                cv.text(dt, nx - 62 - cv.textWidth(dt, 20, LIT), fy + 7, 20, C.dim, LIT);
+                cv.text(dt, lx - 14 - cv.textWidth(dt, 20, LIT), fy + 7, 20, C.dim, LIT);
             });
             // the language list over the rest: its targets recorded first (the first target under a tap wins)
             let langDraw = null;
@@ -1849,7 +1866,7 @@ mgu.run({
             const q = k.indexOf('ov:qr');
             const k2 = model.can('download') && model.id ? k.slice(0, q).concat('ov:dl', k.slice(q)) : k;
             if (!picker) return k2;
-            const at = k2.indexOf('ov:q'), n = QUALITIES.length;
+            const at = k2.indexOf('ov:q'), n = qualities().length;
             return k2.slice(0, at + 1).concat(Array.from({ length: n }, (_, i) => 'ov:pk:' + i), k2.slice(at + 1));
         };
         // a play failed with no internet while downloads are on the car: where they are
@@ -2153,7 +2170,7 @@ mgu.run({
                     cv.polyline([[ix - 15, iy - 4], [ix - 15, iy - 15], [ix - 4, iy - 15]], 3, c); cv.line(ix - 15, iy - 15, ix - 4, iy - 4, 3, c);
                     cv.polyline([[ix + 15, iy + 4], [ix + 15, iy + 15], [ix + 4, iy + 15]], 3, c); cv.line(ix + 15, iy + 15, ix + 4, iy + 4, 3, c);
                     cv.text(translate(PIC_LABEL[pm]), G.zx + 88, iy + 2, 26, c, LITB);
-                    cv.text(translate('Fit') + ' · ' + translate('Stretch') + ' · ' + translate('Fill'), G.zx + 88, iy + 26, 17, c === '#ffffff' ? '#cfcfcf' : c, LIT);
+                    cv.text(G.zt, G.zx + 88, iy + 26, 17, c === '#ffffff' ? '#cfcfcf' : c, LIT);
                 });
                 if (was === 'q') {
                     // the list above Quality, drawn last; its targets were recorded first, so a tap on it is its
@@ -2477,6 +2494,13 @@ mgu.run({
         // the same two icons where the HMI has them (screen px), on the scrim
         function hmiIcons(cv) {
             cv.xf(1, 0, 0);
+            // BCS: where the renderers give the app the HMI's back column (Full-width touch: taps from x 0), the HMI no
+            // longer sees taps there - so these two act themselves: Home leaves the app for the car's screen (as the HMI's
+            // Home: the sound plays on), Back goes back to the list (as the player's back)
+            if (cv.place && cv.place.touchX === 0) {
+                cv.target(4, 2, 80, 80, () => { Promise.resolve(ui.close('VIEW')).catch((e) => log.warn('home: ' + e)); }, 'hmi:home', 40);
+                cv.target(4, 348, 96, 100, () => { goBack(browse); dirty = true; }, 'hmi:back', 40);
+            }
             cv.circle(44, 42, 30, '#00000099');
             RAIL[1][2](cv, 44, 44, '#ffffff', '#1a1a1a');
             cv.circle(52, 398, 30, '#00000099');
