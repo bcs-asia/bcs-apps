@@ -504,16 +504,30 @@ async function appFrames() {
             assert.ok(r('ov:play').w >= 120, 'Play big: ' + r('ov:play').w);
         }
         // BCS: Quality and Picture size open a list upwards; a row picks (auto, 1080, 720, 480, 360 / fit, stretch, fill)
+        // (1080p needs service 0.5.14+: an older one's list has no 1080p row)
+        disp.pageTargets.find((t) => t.key === 'ov:q').run();
+        await hu.loopFn();
+        assert.ok(!disp.pageTargets.some((t) => t.key === 'ov:pk:4'), 'older service: no 1080p row (4 rows)');
+        disp.pageTargets.find((t) => t.key === 'ov:q').run(); await hu.loopFn();
+        d.send({ ev: 'hello', service: '0.5.14', caps: ['loop', 'captions'] });
+        await sleep(50); await hu.loopFn();
         disp.pageTargets.find((t) => t.key === 'ov:q').run();
         await hu.loopFn();
         disp.pageTargets.find((t) => t.key === 'ov:pk:1').run();
         await lastIs(d, { cmd: 'quality', quality: '1080' }, 'Quality: 1080p picked from the list');
+        d.send({ ev: 'hello', service: '0.5.8', caps: ['loop'] }); await sleep(50);
         assert.strictEqual(hu.ctx.settings.get('quality'), '1080');
         await hu.loopFn();
         assert.ok(!disp.pageTargets.some((t) => /^ov:pk:/.test(t.key)), 'the list closed');
         // BCS: Zoom (the expand button) - each press the next of Fit, Stretch, Fill, no list; kept
         hu.ctx.settings.set('picture', 'fit');
         await hu.loopFn();
+        // a service before 0.5.14 (no captions cap) has no Stretch: Fit -> Fill
+        disp.pageTargets.find((t) => t.key === 'ov:zoom').run();
+        await lastIs(d, { cmd: 'fill', on: true, stretch: false }, 'Zoom, older service: Fill after Fit (no Stretch)');
+        hu.ctx.settings.set('picture', 'fit');
+        d.send({ ev: 'hello', service: '0.5.14', caps: ['loop', 'captions'] });
+        await sleep(50); await hu.loopFn();
         disp.pageTargets.find((t) => t.key === 'ov:zoom').run();
         await lastIs(d, { cmd: 'fill', on: false, stretch: true }, 'Zoom: Stretch after Fit');
         await hu.loopFn();
@@ -522,6 +536,8 @@ async function appFrames() {
         await lastIs(d, { cmd: 'fill', on: true, stretch: false }, 'Zoom: Fill after Stretch');
         assert.strictEqual(hu.ctx.settings.get('picture'), 'fill');
         await hu.loopFn();
+        d.send({ ev: 'hello', service: '0.5.8', caps: ['loop'] });   // back to the older service for the checks below (no CC key)
+        await sleep(50); await hu.loopFn();
         hu.ctx.settings.set('quality', 'auto'); hu.ctx.settings.set('picture', 'stretch');
         await hu.loopFn();
         disp.pageTargets.find((t) => t.key === 'ov:qr').run();
@@ -660,7 +676,13 @@ async function appFrames() {
             speedH({ speedVehicleCentreOfGravity: 0 }); await sleep(300); await hu.loopFn();   // (parked: the full overlay)
             disp.pageTargets.find((t) => t.key === 'ov:back').run();
             await sleep(100); await hu.loopFn();
+            // an older service: no Stretch on the page (it needs bcs-youtube-d 0.5.14+)
+            strs.length = 0;
             disp.pageTargets.find((t) => t.key === 'rail:more').run();
+            await sleep(100); await hu.loopFn();
+            assert.ok(keys().indexOf('set:picture:stretch') < 0 && keys().indexOf('set:picture:fit') >= 0, 'older service: no Stretch: ' + keys());
+            assert.ok(strs.some((t) => /^Update the BCS TUBE service/.test(t)), 'and why: ' + strs.slice(-40).join('|'));
+            d.send({ ev: 'hello', service: '0.5.14', caps: ['loop', 'captions'] });
             await sleep(100); await hu.loopFn();
             const k = keys();
             ['set:picture:fit', 'set:picture:stretch', 'set:picture:fill', 'set:quality:1080', 'set:repeat:next', 'set:repeat:repeat', 'set:btn:language',
@@ -670,6 +692,20 @@ async function appFrames() {
             await lastIs(d, { cmd: 'fill', on: false, stretch: false }, 'Settings: Fit applied to the video playing');
             assert.strictEqual(hu.ctx.settings.get('picture'), 'fit', 'Fit kept');
             await hu.loopFn();
+            {   // each choice row: its pills side by side, none on another (the drawing once put every pill at the row's end)
+                const row = (re) => disp.pageTargets.filter((t) => re.test(t.key)).sort((a1, b1) => a1.x - b1.x);
+                [/^set:picture:/, /^set:quality:/, /^set:repeat:/, /^set:battery:/].forEach((re) => {
+                    const r = row(re);
+                    r.slice(1).forEach((t, i) => assert.ok(t.x >= r[i].x + r[i].w - 8, re + ' pills apart'));
+                });
+                const pl = [], rr = RecP.roundRect;
+                RecP.roundRect = function (x, y, w, h) { if (h === 46) pl.push(Math.round(x) + ':' + Math.round(y)); return rr.apply(this, arguments); };
+                dirtyFrame: { disp.onPageFocus(null); await sleep(300); await hu.loopFn(); }
+                RecP.roundRect = rr;
+                assert.ok(new Set(pl).size >= 16, 'the pills drawn at their own places: ' + Array.from(new Set(pl)).join(','));
+            }
+            d.send({ ev: 'hello', service: '0.5.8', caps: ['loop'] });   // the older service again for the checks below
+            await sleep(100); await hu.loopFn();
             disp.pageTargets.find((t) => t.key === 'set:skip_ads').run();
             assert.strictEqual(hu.ctx.settings.get('skip_ads'), false, 'Skip ads off');
             await hu.loopFn();
@@ -1769,23 +1805,18 @@ async function wp5Frames(x) {
     parked();
     d.send({ ev: 'state', state: 'playing', id: 'RESUME00001', title: 'Lecture' }); d.send({ ev: 'time', elapsed: 754000, total: 1200000 });
     await sleep(100); await drawn();
-    assert.ok(texts.indexOf('Resumed at 12:34') >= 0 && texts.indexOf('Start over') >= 0 && tgt('ov:resume') && tgt('ov:startover'), 'two buttons: ' + keys());
+    // BCS: no "Resumed at" / "Start over" buttons - the video just plays on from where it was left
     const n0 = d.cmds('seek').length;
-    tgt('ov:resume').run();
-    await drawn();
-    assert.ok(!tgt('ov:resume') && !tgt('ov:startover'), 'Resumed at: the notice goes');
-    assert.strictEqual(d.cmds('seek').length, n0, 'and it plays on from 12:34');
+    assert.ok(!tgt('ov:resume') && !tgt('ov:startover') && texts.indexOf('Start over') < 0 && !texts.some((t) => /^Resumed at/.test(t)), 'no resume buttons: ' + keys());
+    assert.strictEqual(d.cmds('seek').length, n0, 'it plays on from 12:34');
     d.send({ ev: 'state', state: 'idle' }); await sleep(50);
     hu.handlers.BTN_RESULTS(); await drawn();
     tgt(/^r:\d+:RESUME00001$/).run();
     await until(() => plays().filter((x) => x === 'RESUME00001').length === 2, 2000, 'played again');
     d.send({ ev: 'state', state: 'playing', id: 'RESUME00001', title: 'Lecture' }); d.send({ ev: 'time', elapsed: 754000, total: 1200000 });
     await sleep(100); await drawn();
-    tgt('ov:startover').run();
-    await lastIs(d, { cmd: 'seek', ms: 0 }, 'Start over seeks to 0');
-    await drawn();
-    assert.ok(!tgt('ov:resume') && !tgt('ov:startover'), 'and the notice goes');
-    console.log('ok   WP5 resume notice: two buttons, Resumed at 12:34 plays on, Start over seeks to 0');
+    assert.ok(!tgt('ov:resume') && !tgt('ov:startover'), 'played again: still no buttons');
+    console.log('ok   WP5 resumed video: plays on, no Resumed at / Start over buttons');
     // the wheel's next, first match wins: an asked segment; the list's next; the next chapter; the first related video
     d.send({ ev: 'results', q, items: [{ id: 'WHEEL000001', title: 'One', channel: 'C', duration_s: 600 }, { id: 'WHEEL000002', title: 'Two', channel: 'C', duration_s: 600 }] });
     await sleep(100);
@@ -2256,6 +2287,7 @@ async function offlineFrames(x) {
     await until(() => d.cmds('library').length > nLib, 2000, 'hello: the library asked');
     await lastIs(d, { cmd: 'auto_download', max: 0 }, 'the auto-download setting told: off by default');
     assert.strictEqual(vis.slice(-1)[0], true, 'the menu\'s Library shown');
+    if (tgt('rail:home')) { tgt('rail:home').run(); await drawn(); }   // (Home pressed on Home: its top, shelves at their start)
     d.send({ ev: 'library', items: [
         { id: 'DLREADY0001', title: 'Saved for the trip', channel: 'Chan', duration_s: 600, ready: true },
         { id: 'DLGOING0001', title: 'On its way', channel: 'Chan', duration_s: 300, ready: false, pct: 42 },
@@ -2265,7 +2297,13 @@ async function offlineFrames(x) {
     d.send({ ev: 'feed', which: 'home', items: [{ id: 'HOMEVIDEO01', title: 'A home video', channel: 'X', duration_s: 60 }] });
     await sleep(100); await drawn();
     assert.ok(texts.indexOf('On this car') >= 0 && tgt(/^h:\d+:DLREADY0001$/), 'Home: the On this car shelf: ' + texts.join('|'));
-    ['Downloading 42 %', 'Downloading...', 'Download failed', 'Not enough space'].forEach((t) => assert.ok(texts.indexOf(t) >= 0, t + ': ' + texts.join('|')));
+    ['Downloading 42 %', 'Downloading...', 'Download failed'].forEach((t) => assert.ok(texts.indexOf(t) >= 0, t + ': ' + texts.join('|')));
+    {   // the shelf's fifth tile, past the screen's edge: brought in by the controller
+        const k5 = keys().find((k) => /^h:\d+:DLFULL00001$/.test(k));
+        if (k5) { disp.focusPage(k5); await sleep(100); await drawn(); }
+        assert.ok(texts.indexOf('Not enough space') >= 0, 'Not enough space: ' + texts.join('|'));
+        disp._focus(null); await drawn();
+    }
     tgt('rail:collection').run(); await drawn();   // (BCS: Downloads on the Library page)
     tgt('c:0:::library').run();
     await sleep(50); await drawn();
@@ -2371,6 +2409,23 @@ async function wp12Frames(x) {
     await sleep(80); await settle();
     // Home: three shelves (two of them past the screen's edge), Watch later, the rail
     const home = await sweep('Home', ['rail:search', 'rail:collection', 'rail:more', vid('HOMEA', 8), vid('HOMEB', 8), vid('HOMEC', 4)]);
+    {   // BCS: the rail's Home from another page: Home where it was left; pressed on Home: its top again (and loaded)
+        const t3 = () => disp.pageTargets.find((t) => /^h:2:/.test(t.key));
+        const y0 = t3().y, nFeed = d.cmds('feed').length;
+        disp.pageTargets.find((t) => t.key === 'rail:search').run(); await sleep(50); await settle();
+        disp.pageTargets.find((t) => t.key === 'rail:home').run(); await sleep(80); await settle();
+        assert.ok(t3() && Math.abs(t3().y - y0) < 2, 'back from Search: Home where it was (' + y0 + ' -> ' + (t3() && t3().y) + ')');
+        d.send({ ev: 'feed', which: 'home', items: vids('HOMEA', 6), shelves: [{ title: 'One', items: vids('HOMEA', 9) }, { title: 'Two', items: vids('HOMEB', 9) }, { title: 'Three', items: vids('HOMEC', 5) }] }); await sleep(80); await settle();   // (its reload answered: still where it was)
+        assert.ok(Math.abs(t3().y - y0) < 2, 'reloaded: still where it was');
+        const nF2 = d.cmds('feed').length;
+        disp.pageTargets.find((t) => t.key === 'rail:home').run(); await sleep(80); await settle();
+        assert.ok(t3().y > y0 + 50, 'Home pressed on Home: the top (' + y0 + ' -> ' + t3().y + ')');
+        assert.ok(d.cmds('feed').slice(nF2).some((c) => c.which === 'home'), 'and Home loaded again');
+        d.send({ ev: 'feed', which: 'home', items: vids('HOMEA', 6), shelves: [{ title: 'One', items: vids('HOMEA', 9) }, { title: 'Two', items: vids('HOMEB', 9) }, { title: 'Three', items: vids('HOMEC', 5) }] }); await sleep(80); await settle();   // (the same Home again)
+        // (Home as the sweep left it, at its bottom, for the checks below)
+        disp.focusPage(keyOf(vid('HOMEC', 4))); await settle(); await sleep(50); await settle(); disp._focus(null); await settle();
+        console.log('ok   BCS rail Home: back from Search where it was; on Home, the top and reloaded');
+    }
     // the knob goes tile to tile from its first turn: no page-wide scroll place, so no frame round the page
     disp._focus(null); await turn(1);
     assert.ok(here() && here() !== 'scroll' && keys().indexOf(here()) >= 0, 'first turn on Home: a tile or the rail, not the page frame: ' + here());

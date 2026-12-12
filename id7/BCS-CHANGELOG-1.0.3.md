@@ -54,3 +54,27 @@ BCS TUBE 1.0.5 (iDrive 7), service bcs-youtube-d 0.5.14, 2026-12-11:
 
 Activation removed 2026-12-11: BCS no longer uses the activation token; the token check (bcs_activation_check.js) and
 its lock screen are gone from BCS YouTube / BCS TUBE. Nothing reads /var/opt/bcs-activation/token.json any more.
+
+BCS TUBE 1.0.6 (iDrive 7), 2026-12-11:
+- Settings: the choice rows (Picture size, Video quality, When a video ends, 12 V battery) drew every pill at the row's
+  end, one over another; each is drawn at its own place again (the taps were already right). A test now checks it.
+- Stretch only where the service has it (bcs-youtube-d 0.5.14+, told by its captions cap): with an older service the
+  Zoom button goes Fit -> Fill and Settings shows "Update the BCS TUBE service" next to Picture size. A Stretch chosen
+  earlier plays as Fit until the service is updated.
+- Tools removable after their source is gone: our tool packages (bcs-youtube-d, Full-width touch; ID8: bcs-youtube-d,
+  jap-node22 kit from this repo) now carry "uninstallable": true in their own component.json too (release.py
+  mark_uninstallable). mgu-store's packer leaves it to the catalog, and the updater reads the installed copy once no
+  source lists the tool (a USB stick out, a source removed) - so BCS Store showed no Remove. Takes effect from the next
+  install of each tool; a 0.5.12 already on a car shows Remove again once its source lists it (stick back in, or the
+  id7 catalog.json source).
+
+BCS TUBE 1.0.7 (iDrive 7), 2026-12-12:
+- No "Resumed at" / "Start over" buttons: a video played before just carries on where it was left.
+- The rail's Home from another page (Search, Subs, ...) brings Home back where it was (its scroll; shelves at their
+  start); pressed again on Home it goes to the top and reloads, as YouTube.
+- Zoom button: its line under the mode (Fit · Stretch · Fill, or Fit · Fill) drawn inside the button (it ran out).
+- 1080p as Stretch: offered only with bcs-youtube-d 0.5.14+ (an older one plays 720p for it).
+- Settings: the BCS Store's own BCS logo (bcs_logo.js, from app-store brand/bcs_logo_header.png); the version line
+  shows the service too (v1.0.7 · bcs-youtube-d 0.5.14), a row higher when there is no room beside the buttons.
+- Player: the drawn Home and Back in the left column work where Full-width touch gives the app that column (the HMI
+  no longer sees taps there): Home leaves the app for the car's screen, Back goes back to the list.
