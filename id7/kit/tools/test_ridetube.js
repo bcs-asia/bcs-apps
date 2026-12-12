@@ -495,6 +495,20 @@ async function appFrames() {
         assert.deepStrictEqual(bar(), [], 'no bar where the kit runs the screen');
         assert.ok(pl.extra > 0, 'so the page reaches the screen bottom: extra ' + pl.extra);
         assert.deepStrictEqual(frame().vrect, [0, 0, pl.w, pl.h], 'the player: the video over the whole screen at once');
+        // BCS: a video starts with the picture alone (the panel hidden: each key the whole screen); a tap shows it
+        assert.ok(disp.pageTargets.length && disp.pageTargets.every((t) => t.w > 1000 && t.h > 500), 'starts with no panel: ' + disp.pageTargets.map((t) => t.key + ' ' + t.w + 'x' + t.h).join(', '));
+        disp.pageTargets.find((t) => t.key === 'ov:play').run(); await hu.loopFn();   // (a tap on the picture: the panel)
+        {   // from here on, as a passenger would: a new video started (the panel hidden), a tap on the picture shows it
+            const send0 = d.send.bind(d), loop0 = hu.loopFn, seen = new Set();
+            let tapNext = false;
+            d.send = (m) => { send0(m); if (m && m.ev === 'state' && m.state === 'playing' && m.id && !seen.has(m.id)) { seen.add(m.id); tapNext = true; } };
+            hu.loopFn = async () => {
+                await loop0();
+                if (!tapNext) return;
+                const hiddenKey = disp.pageTargets.find((t) => t.key === 'ov:play' && t.w > 1000 && t.h > 500);
+                if (hiddenKey) { tapNext = false; hiddenKey.run(); await loop0(); }
+            };
+        }
         assert.deepStrictEqual(keys(), ['ov:back', 'ov:qr', 'ov:close', 'ov:prev', 'ov:rw', 'ov:play', 'ov:ff', 'ov:next', 'ov:q', 'ov:zoom', 'ov:bar'], 'the overlay controls (BCS: the bottom bar, no Repeat; CC only with cap captions)');
         {   // BCS: the bottom bar's controls clear of each other and of the progress bar; Close in the top bar
             const r = (k) => disp.pageTargets.find((t) => t.key === k), apart = (a, b) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
@@ -1211,6 +1225,7 @@ async function appFrames() {
         d.send({ ev: 'gemini', set: false }); d.send({ ev: 'auth', state: 'signed_in' });
         d.send({ ev: 'state', state: 'playing', id: 'SIGNEDIN001' });
         await sleep(100); await hu.loopFn();
+        at(/^ov:play$/).run(); await hu.loopFn();   // (BCS: a new video starts without the panel: a tap shows it)
         at(/^ov:ask$/).run();
         await drawnUntil(() => d.cmds('ask').some((x) => x.id === 'SIGNEDIN001'), 'signed in: YouTube\'s questions asked');
         assert.strictEqual(d.cmds('summary').length, s0 + 1, 'nothing summed up by itself');
@@ -1862,6 +1877,27 @@ async function wp5Frames(x) {
     for (let k = 0; k < 40 && plays().length === nP; k++) { await sleep(200); await hu.loopFn(); }
     assert.deepStrictEqual(plays().slice(nP), ['RELNEXT0001'], 'and it plays after 5 s');
     console.log('ok   WP5 watch-next: the list done, the first related video plays after 5 s');
+    {   // BCS: Up next - the picture pushed up opens the related list beside it; a row tapped plays it; X closes it
+        parked(); await sleep(300);
+        d.send({ ev: 'state', state: 'playing', id: 'RELNEXT0001' }); d.send({ ev: 'time', elapsed: 1000, total: 600000 });
+        await sleep(80); await drawn();
+        const pl = disp.place, X = pl.ox + pl.w * 0.35, Y = pl.oy + pl.h * 0.5;   // (the picture's middle: not on the seek bar)
+        disp._touch(1, X, Y); disp._touch(2, X, Y - 80); disp._touch(2, X, Y - 200); disp._touch(3, X, Y - 200);
+        await sleep(80); await drawn();
+        assert.ok(texts.indexOf('Up next') >= 0 && tgt('ov:pclose'), 'pushed up: the Up next pane: ' + texts.join('|'));
+        await lastIs(d, { cmd: 'related', id: 'RELNEXT0001' }, 'its list asked');
+        d.send({ ev: 'related', id: 'RELNEXT0001', items: Array.from({ length: 8 }, (_, i) => ({ id: ('UPNEXT' + i + 'xxxxxx').slice(0, 11), title: 'Next one ' + i, channel: 'C', duration_s: 90 })) });
+        await sleep(80); await drawn();
+        assert.ok(texts.indexOf('Next one 0') >= 0 && tgt('ov:nx:UPNEXT0xxxx'), 'its rows: ' + texts.join('|'));
+        const nP2 = plays().length;
+        tgt('ov:nx:UPNEXT1xxxx').run();
+        await until(() => plays().length > nP2, 2000, 'a row plays');
+        assert.deepStrictEqual(plays().slice(nP2), ['UPNEXT1xxxx'], 'the row tapped plays');
+        d.send({ ev: 'state', state: 'playing', id: 'UPNEXT1xxxx' }); await sleep(80); await drawn();
+        if (tgt('ov:pclose')) { tgt('ov:pclose').run(); await drawn(); }
+        assert.ok(!tgt('ov:pclose'), 'X: closed');
+        console.log('ok   BCS Up next: pushed up opens it, a row plays, X closes it');
+    }
     // nothing new opens the speller while moving (or at all)
     speed(50 * 64);
     const sp = wp5.spells;
@@ -2313,6 +2349,7 @@ async function offlineFrames(x) {
     await until(() => (d.cmds('play').slice(-1)[0] || {}).id === 'DLREADY0001', 2000, 'the download plays');
     d.send({ ev: 'state', state: 'playing', id: 'DLREADY0001', title: 'Saved for the trip' }); d.send({ ev: 'time', elapsed: 1000, total: 600000 });
     hu.handlers.BTN_NOW(); await sleep(100); await drawn();
+    if (tgt('ov:play')) { tgt('ov:play').run(); await drawn(); }   // (BCS: started without the panel: a tap shows it)
     assert.ok(tgt('ov:dl') && texts.indexOf('Downloaded') >= 0, 'the player: Downloaded: ' + texts.join('|'));
     const nRm = d.cmds('remove').length;
     tgt('ov:dl').run();

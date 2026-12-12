@@ -84,4 +84,11 @@ BCS TUBE 1.0.8 (iDrive 7), service bcs-youtube-d 0.5.15, 2026-12-12:
   release.py under BCS's id - the same Node binary) and runs /var/opt/bcs-node22/current/bin/node. BCS TUBE no longer
   shares jap-node22 with RideTube / Moonride: both can be installed side by side, and removing one never takes the
   other's Node. Full-width touch (mgu-render-id7-touch) stays shared on purpose: it is one renderer setting.
-- No app change beyond the version (it pulls the new service).
+- A video starts with the picture alone: no panel when it starts or resumes (a tap brings it).
+- CC: its button opens a list - Off, English, Bahasa Melayu, 中文 (简体), 中文 (繁體), 한국어, 日本語 - kept; English by
+  default. A track in another language is not shown ("No subtitles in this language").
+- Up next (as YouTube): push the picture up (or scroll down on the touchpad) and the video's related list opens on the
+  right - thumbnails, titles, channel, length; drag it, tap one to play; X closes it.
+- Volume pill on the left.
+- Next (screen and steering wheel): "Loading..." while YouTube's up next comes, 4 s at most, then the list the video
+  came from; "No next video available" when there is nothing (it said nothing before, and waited up to 20 s).
