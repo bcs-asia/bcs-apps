@@ -6,6 +6,13 @@
 name: Build and release BCS YouTube
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'id7/apps/bcs_youtube/app.json'
+      - 'id8/apps/bcs_youtube/app.json'
+      - 'id7/native/bcs-youtube-d/component.json'
+      - 'id8/native/bcs-youtube-d8/component.json'
   workflow_dispatch:
     inputs:
       target:
@@ -27,7 +34,7 @@ concurrency:
 
 jobs:
   id7:
-    if: inputs.target == 'both' || inputs.target == 'id7'
+    if: github.event_name == 'push' || inputs.target == 'both' || inputs.target == 'id7'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -80,7 +87,7 @@ jobs:
           name: bcs-youtube-id7
           path: id7/dist/release/
       - name: Publish release id7
-        if: inputs.publish
+        if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -89,7 +96,7 @@ jobs:
           gh release upload id7 id7/dist/release/* --clobber
 
   id8:
-    if: inputs.target == 'both' || inputs.target == 'id8'
+    if: github.event_name == 'push' || inputs.target == 'both' || inputs.target == 'id8'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -117,7 +124,7 @@ jobs:
           name: bcs-youtube-id8
           path: id8/dist/release/
       - name: Publish release id8
-        if: inputs.publish
+        if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
