@@ -79,7 +79,7 @@ const SEARCH_MS = 8000;                                  // a search with no ans
 const SUGGEST = ['Music', 'News', 'Cars', 'Podcasts', 'Comedy', 'Trailers'];
 const SLOTS = ['BTN_S1', 'BTN_S2', 'BTN_S3', 'BTN_S4', 'BTN_S5', 'BTN_S6'];
 const TABS = ['home', 'subs', 'wl'];
-const NAMES = { home: 'Home', subs: 'Subscriptions', wl: 'Watch later', results: 'Results' };
+const NAMES = { home: 'Home', subs: 'Subscriptions', wl: 'Watch later', hist: 'History', liked: 'Liked videos', results: 'Results' };
 const FEED_MS = 15000;                                   // a feed with no answer by then is an error on screen
 const SIGNIN_URL = 'https://www.google.com/device';
 
@@ -183,7 +183,7 @@ mgu.run({
         SLOTS.forEach((b, i) => ui.onClick(b, () => search(slots()[i])));
         ui.onClick('BTN_NOW', () => { show('player'); ui.open('VIEW'); });
         ui.onClick('BTN_RESULTS', () => { show('results'); ui.open('VIEW'); });
-        [['BTN_HOME', 'home'], ['BTN_SUBS', 'subs'], ['BTN_WL', 'wl']].forEach(([b, m]) => ui.onClick(b, () => { show(m); ui.open('VIEW'); }));
+        [['BTN_HOME', 'home'], ['BTN_SUBS', 'subs'], ['BTN_WL', 'wl'], ['BTN_HIST', 'hist'], ['BTN_LIKED', 'liked']].forEach(([b, m]) => ui.onClick(b, () => { show(m); ui.open('VIEW'); }));
         // Sign in: the Home tab shows how (after a failed try, asks again). Sign out: pressed twice within 5 s
         let signOutArmed = null;
         ui.onClick('BTN_ACCOUNT', () => {
@@ -289,7 +289,7 @@ mgu.run({
                         } }
                         : { label: 'Sign in', run: () => { show('home'); model.authStart(true); return 'close'; } },
                     { label: 'Diagnostics', run: () => { openDiag(); return null; } },
-                ].concat(model.snd ? [{ label: 'Sound: start over', run: () => { model.soundReset(); return 'close'; } }] : [], [
+                ].concat(signedIn() ? [{ label: 'Watch history', run: () => { show('hist'); return 'close'; } }, { label: 'Liked videos', run: () => { show('liked'); return 'close'; } }] : [], model.snd ? [{ label: 'Sound: start over', run: () => { model.soundReset(); return 'close'; } }] : [], [
                     { label: 'Settings', primary: true, run: () => { ctx.sheet(listSheet(settings, null, { version: mgu.SPEC.version })); return null; } },
                 ]),
             }));

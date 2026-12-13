@@ -8,7 +8,7 @@
     "maxDiskUsage": 268435456,
     "description": "Video in the car, for iDrive 8: an unofficial client for YouTube. Your Home, Subscriptions and Watch later (signed in on the car), search with an on-screen keyboard, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Touch only. Needs the bcs-youtube-d8 tool and the GPU renderer (mgu-render)."
   },
-  "version": "1.0.9",
+  "version": "1.1.0",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "OAA6",
@@ -91,6 +91,16 @@
           "button",
           "BTN_WL",
           "Watch later"
+        ],
+        [
+          "button",
+          "BTN_HIST",
+          "History"
+        ],
+        [
+          "button",
+          "BTN_LIKED",
+          "Liked videos"
         ],
         [
           "button",
