@@ -1070,12 +1070,12 @@ async function main() {
             [{ id: 'AAAAAAAAAAA', title: 'AAAAAAAAAAA', channel: '', duration_s: null, meta: [] }], 'a bare lockup');
     });
 
-    await t('members-only tiles flagged (their badge); Video quality: 360/480/720, auto = 720 on Wi-Fi or unknown, 480 on phone data', async () => {
+    await t('members-only tiles flagged (their badge); Video quality: 360/480/720/1080, auto = 720 on Wi-Fi or unknown, 480 on phone data', async () => {
         const mb = { lineItemRenderer: { badge: { metadataBadgeRenderer: { style: 'BADGE_STYLE_TYPE_MEMBERS_ONLY', label: 'Members only' } } } };
         const items = feedItems({ a: [tile('MMMMMMMMMM1', 'TILE_CONTENT_TYPE_VIDEO', 'Perk', 'Chan', '9:00', [mb]), tile('MMMMMMMMMM2', 'TILE_CONTENT_TYPE_VIDEO', 'Free', 'Chan', '9:00')] });
         assert.deepStrictEqual(items.map((x) => !!x.members), [true, false]);
         const { qualityHeight } = require('../ytd.js');
-        assert.deepStrictEqual([qualityHeight('360'), qualityHeight(480), qualityHeight('720'), qualityHeight('1080', null)], [360, 480, 720, 720]);
+        assert.deepStrictEqual([qualityHeight('360'), qualityHeight(480), qualityHeight('720'), qualityHeight('1080', null)], [360, 480, 720, 1080]);
         assert.strictEqual(qualityHeight('auto', { interface: 'wlan0' }), 720);
         assert.strictEqual(qualityHeight('auto', { interface: 'usb0' }), 480);
         assert.strictEqual(qualityHeight(undefined, null), 720, 'no uplink known: as before');
