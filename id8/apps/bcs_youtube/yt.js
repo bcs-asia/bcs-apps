@@ -105,6 +105,7 @@ class Model {
         this.resume = [];            // Continue watching: started, not finished, newest first
         this.extras = null;          // the playing video's {id, chapters: [[ms, title]], segments: [[ms, ms, category]]}
         this.toast = null;           // {text, until}: a skipped sponsor
+        this.playlists = null; this.playlist = null;
         this.chans = null;           // the subscribed channels: {items:[{id,title,handle}], loading, error, t}
         this.chan = null;            // the channel page shown: {id, title, items, shelves, loading, error, t}
         this.diag = null;            // the service's diagnostics, once asked: {lines, version, ready, t} (askDiag)
@@ -121,6 +122,7 @@ class Model {
             this.searching = false; this.state = 'idle'; this.pending.clear();
             this.auth = { state: 'unknown', code: null, url: null, msg: null };
             Object.keys(this.feeds).forEach((w) => { this.feeds[w].loading = false; });
+            this.playlists = null; this.playlist = null;
         }
         this._changed();
     }
@@ -174,6 +176,16 @@ class Model {
                     .map((x) => ({ title: String(x.title || ''), items: valid(x.items, SHELF_MAX) })).filter((x) => x.items.length).slice(0, SHELVES);
                 this._prune();
             }
+        } else if (m.ev === 'playlists') {
+            if (!this.playlists || this.auth.state !== 'signed_in') return;
+            this.playlists.loading = false;
+            this.playlists.error = m.error ? String(m.error) : null;
+            if (!m.error) this.playlists.items = valid(m.items, 100);
+        } else if (m.ev === 'playlist') {
+            const p = this.playlist;
+            if (!p || p.id !== m.id || this.auth.state !== 'signed_in') return;
+            p.loading = false; p.error = m.error ? String(m.error) : null;
+            if (!m.error) { p.title = m.title || p.title; p.items = valid(m.items, FEED_MAX); this._prune(); }
         } else if (m.ev === 'feed') {
             if (FEEDS.indexOf(m.which) < 0) return;
             const f = this.feeds[m.which] = this.feeds[m.which] || { items: [] };
@@ -222,6 +234,7 @@ class Model {
     _items() {
         const f = FEEDS.map((w) => this.feeds[w]).filter(Boolean);
         if (this.chan) f.push(this.chan);
+        if (this.playlist) f.push(this.playlist);
         return this.results.concat(this.resume, ...f.map((x) => x.items || []), ...f.map((x) => [].concat(...(x.shelves || []).map((s) => s.items))));
     }
     _known(id) { return this._items().some((r) => r.id === id); }
@@ -305,6 +318,18 @@ class Model {
         return this.send({ cmd: 'auth' });
     }
     signOut() { return this.auth.state === 'signed_in' ? this.send({ cmd: 'sign_out' }) : false; }
+    loadPlaylists() {
+        if (this.auth.state !== 'signed_in' || (this.playlists && this.playlists.loading)) return false;
+        this.playlists = { items: [], loading: true, t: Date.now() }; this._changed();
+        if (this.send({ cmd: 'playlists' })) return true;
+        this.playlists.loading = false; this.playlists.error = 'Service unavailable'; return false;
+    }
+    openPlaylist(id, title) {
+        if (this.auth.state !== 'signed_in') return false;
+        this.playlist = { id, title, items: [], loading: true, t: Date.now() }; this._changed();
+        if (this.send({ cmd: 'playlist', id })) return true;
+        this.playlist.loading = false; this.playlist.error = 'Service unavailable'; return false;
+    }
     /** (re)load feed which (home|subs|wl); its items stay shown meanwhile */
     feed(which) {
         if (FEEDS.indexOf(which) < 0) return false;
@@ -319,7 +344,7 @@ class Model {
     /** a feed with no answer after ms: an error, as for searches */
     checkFeeds(now, ms) {
         let any = false;
-        FEEDS.map((w) => this.feeds[w]).concat([this.chans, this.chan])
+        FEEDS.map((w) => this.feeds[w]).concat([this.chans, this.chan, this.playlists, this.playlist])
             .forEach((f) => { if (f && f.loading && now - f.t >= ms) { f.loading = false; f.error = 'No answer from the BCS YouTube service'; any = true; } });
         if (any) this._changed();
         return any;
