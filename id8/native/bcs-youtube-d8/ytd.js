@@ -2916,6 +2916,18 @@ Daemon.prototype.onPlayerState = function (v) {
             this.stop('ended').catch((e) => this.log('stop: ' + e));
             return;
         }
+        // Recover once from an unexpected STOP during a saved-position seek.
+        const pending = this.settle;
+        if (pending && pending.resumeSeek && Date.now() < pending.until && !this.paused && !this.headWait && this.cur && !this.cur.resumeStopRetried) {
+            this.cur.resumeStopRetried = true;
+            this.stoppedAt = this.elapsed = pending.ms;
+            this.paused = true;
+            this.toYtdec('pause');
+            this.setState('paused');
+            this.log('resume: player stopped during seek, restarting at ' + pending.ms);
+            this.resume().catch((e) => this.log('resume recovery: ' + e));
+            return;
+        }
         this.log('audio stopped at ' + this.elapsed + ' of ' + this.total + ': held as paused');
         this.stoppedAt = this.elapsed;
         this.paused = true;
