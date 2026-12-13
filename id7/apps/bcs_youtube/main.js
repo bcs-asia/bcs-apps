@@ -2177,7 +2177,8 @@ mgu.run({
             if (model.state === 'preparing') {
                 // BCS: what is loading - its thumbnail (the ring over it), the title, the channel and the length beside it
                 const p = Math.max(0, Math.min(100, model.pct || 0)), it = model.item(model.id) || {};
-                const tw = Math.min(560, Math.round(SW * 0.38)), th = Math.round(tw * 9 / 16), tx = Math.max(LX + 120, cx - tw - 40), ty = cy - th / 2 + 10;
+                const ty = 112, by2 = SH - 62;
+                const tw = Math.min(560, Math.round(SW * 0.38), Math.floor(Math.max(96, by2 - 54 - ty) * 16 / 9)), th = Math.round(tw * 9 / 16), tx = Math.max(LX + 120, cx - tw - 40);
                 if (loadPic) cv.picture(loadPic, tx, ty, tw, th, 20); else cv.roundRect(tx, ty, tw, th, 20, C.ph);
                 cv.roundRect(tx, ty, tw, th, 20, '#00000059');
                 const rx = tx + tw / 2, ry = ty + th / 2;
@@ -2192,7 +2193,7 @@ mgu.run({
                 }
                 const lx = tx + tw + 48, lw = Math.max(200, SW - lx - 60);
                 cv.text(translate('Loading video'), lx, ty + 40, 22, '#ffb3c0', LITB);
-                const tl = paragraph(cv, String(model.title || it.title || ''), 34, lw).slice(0, 3);
+                const tl = paragraph(cv, String(model.title || it.title || ''), 34, lw).slice(0, Math.max(1, Math.min(3, Math.floor((by2 - 54 - ty - 146) / 44))));
                 tl.forEach((l, i) => cv.text(fit(cv, l, 34, lw, LITB), lx, ty + 92 + i * 44, 34, '#ffffff', LITB));
                 const ly = ty + 92 + Math.max(1, tl.length) * 44;
                 const chn = model.channel || it.channel;
@@ -2200,13 +2201,13 @@ mgu.run({
                 cv.text(fit(cv, prepText(), 22, lw, LIT), lx, ly + 46, 22, '#9a9a9a', LIT);
                 // BCS: Previous and Next while it loads (as the player's, on its bottom row), and the Up next list by
                 // pushing the picture up - another video can be picked without waiting for this one
-                const by2 = G.cb;
+                cv.gradientRect(0, SH - 118, SW, 118, [[0, '#00000000'], [1, '#000000d8']]);
                 const stepL = (key, x, dir, fn) => ctl(key, x, by2, 42, fn, (c) => {
                     cv.quad([[x - 12 * dir, by2 - 15], [x + 8 * dir, by2], [x - 12 * dir, by2 + 15], [x - 12 * dir, by2 - 15]], c);
                     cv.fillRect(x + (dir > 0 ? 10 : -15), by2 - 15, 5, 30, c);
                 });
-                stepL('ov:prev', cx - 256, -1, () => skipPrev(false));
-                stepL('ov:next', cx + 256, 1, () => { if (!skipNext(false, true)) sayNoNext(); });
+                stepL('ov:prev', cx - 100, -1, () => skipPrev(false));
+                stepL('ov:next', cx + 100, 1, () => { if (!skipNext(false, true)) sayNoNext(); });
             } else if (live) {
                 // BCS: the bottom bar - Previous, -10 s, Play / pause, +10 s, Next in the middle (held -10 / +10: previous /
                 // next video, #18); CC and Quality on the left; Zoom (Fit, Stretch, Fill) on the right. Big, for a moving car
