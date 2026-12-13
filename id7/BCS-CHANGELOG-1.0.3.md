@@ -104,3 +104,14 @@ BCS TUBE 1.0.9 (iDrive 7), service bcs-youtube-d 0.5.16, 2026-12-12:
 - Up next: at its end, more of the same kind (the related list of its first videos), up to 6 rounds.
 - Search: at its end, the next page of results (service cap searchmore).
 - Home pulled to refresh: Home's next page - new videos (service cap feedmore), not YouTube's same first page.
+
+BCS TUBE 1.0.10 (iDrive 7), 2026-12-13:
+- The left back arrow really taps now: its button was placed in screen pixels where the page's units were wanted
+  (1.2 x off: below and right of the arrow drawn). Mapped through the place; a test taps where it is drawn.
+- Faster starts: the service looks up the stream ahead (prefetch) for the video Next / autoplay would pick (its up
+  next list now asked 1.5 s into a video, was 4 s) and for a fresh search's first result - the controller's dwell
+  prefetch never ran for a finger.
+- The loading screen has Previous and Next, and pushing the picture up opens Up next there too.
+- Next for music (next_pick.js, its own test): the most alike among YouTube's first 20 - a music video, the same scene
+  (K-pop by Hangul or its labels: HYBE, SMTOWN, JYP, YG, 1theK, Stone Music, Mnet...), the same script, the same
+  artist a little (others of the kind welcome). A K-pop MV is followed by K-pop, C-pop by C-pop.

@@ -71,6 +71,7 @@ function count(n, one, other, tr) {
 }
 const { setImage } = require('./kit/record');
 const BCS_LOGO = require('./bcs_logo');
+const { pickNext } = require('./next_pick');
 const BCS_LOGO_PIC = { w: BCS_LOGO.w, h: BCS_LOGO.h, buf: Buffer.from(BCS_LOGO.rgba, 'base64') };
 const { HMI } = require('./kit/display');
 const Parked = require('./kit/parked');
@@ -400,7 +401,7 @@ mgu.run({
             nextAt = 0;
             if (model.id === id && model.active()) return;
             playRect = rect();
-            setTimeout(() => { if (model.id === id) model.loadRelated(id); }, 4000);   // BCS: up next ready before Next is pressed
+            setTimeout(() => { if (model.id === id) model.loadRelated(id); }, 1500);   // BCS: up next ready before Next is pressed (and its pick prefetched)
             if (ccOn()) setTimeout(() => { if (model.id === id) model.loadCaptions(id, subsLang()); }, 1500);   // BCS: its subtitles
             model.play(id, playRect, picMode() === 'fill', it, { quality: settings.get('quality'), skip: sbSkip(), noUpscale: true, next: upcoming(), stretch: picMode() === 'stretch' });
         }
@@ -415,30 +416,17 @@ mgu.run({
         // nothing is before it (as music players do), else the video before it
         // watch-next (cap related): the first video YouTube lists after the one playing worth playing (not itself, not
         // one just played, not a Short unless they show); undefined while that list is on its way (asked here once)
-        // a music video by its title or channel: MV, lyrics, official video / audio, a song's "feat."; a music channel
-        // (VEVO, "- Topic", ...Music, ...Records); Chinese, Korean and Japanese MV / 歌 / 뮤직비디오 / 歌詞 too
-        const MUSIC_TITLE = /(\bm\/?v\b|official (music )?video|music video|official audio|lyric|\blive\b|\bcover\b|\bremix\b|\bfeat\.|\bft\.|\bost\b|\bsong\b|\bkaraoke\b|歌|曲|音樂|音乐|뮤직비디오|노래|歌詞|主題歌)/i;
-        const MUSIC_CHANNEL = /(vevo|- topic$|\bmusic\b|\brecords?\b|\bentertainment\b|音樂|音乐|뮤직)/i;
-        const isMusic = (x) => !!x && (MUSIC_TITLE.test(String(x.title || '')) || MUSIC_CHANNEL.test(String(x.channel || '')));
         function relatedNext() {
             const r = model.related;
             if (!model.can('related') || !model.id) return null;
             if (!r || r.id !== model.id) return model.loadRelated(model.id) ? undefined : null;
             if (r.loading) return undefined;
-            // BCS: as YouTube's up next, and always the same pick for the same list (no chance: the preview and what plays
-            // agree). YouTube's list is in its own order, its first the one it would play. Music (an MV, a song, a music
-            // channel): the first music video in that order, so a song is followed by songs; else among YouTube's first
-            // five, one matching the search the video came from, then the same channel (the next episode); else its first
+            // BCS: as YouTube's up next, and always the same pick for the same list - next_pick.js (music follows music of
+            // its kind, K-pop K-pop; else a search match, the same channel, YouTube's first)
             const seen = new Set(prevs.map((p) => p.id).concat([model.id]));
             const cands = r.items.filter((x) => playable(x) && !seen.has(x.id) && (!x.short || settings.get('shorts')));
-            if (!cands.length) return null;
-            const low = (v) => String(v || '').toLowerCase();
-            const cur = current() || {}, ch = low(model.channel || cur.channel);
-            if (isMusic({ title: model.title || cur.title, channel: model.channel || cur.channel })) return cands.find(isMusic) || cands[0];
-            const q = browse === 'results' ? low(model.q).trim() : '', top5 = cands.slice(0, 5);
-            const words = q ? [q].concat(q.split(/\s+/).filter((w) => w.length > 1)) : [];
-            return (words.length && top5.find((x) => words.some((w) => low(x.title).indexOf(w) >= 0)))
-                || (ch && top5.find((x) => low(x.channel) === ch)) || cands[0];
+            const cur = current() || {};
+            return pickNext({ title: model.title || cur.title, channel: model.channel || cur.channel }, cands, browse === 'results' ? model.q : '');
         }
         // a next waiting for that list {id, stay, until}: played when it comes (also hidden: the wheel works then),
         // dropped once another video plays, it was closed, or after 20 s
@@ -604,9 +592,11 @@ mgu.run({
         }
         // BCS: the picture pushed up (a finger moving up 120 px, not across): the Up next pane opens beside it
         let swipe = null;
-        const canSwipeNext = () => mode === 'player' && !paneBody && !!model.id && canPane('next') && !noVideo() && live();
+        // (while loading too: what is up next can be picked before this one has started)
+        const liveOrLoading = () => live() || model.state === 'preparing';
+        const canSwipeNext = () => mode === 'player' && !paneBody && !!model.id && canPane('next') && !noVideo() && liveOrLoading();
         // the picture pulled down: the Up next pane closes, else the next picture size (Fit -> Stretch -> Fill), said
-        const onPicture = (sx) => mode === 'player' && !!model.id && !noVideo() && live() && (!paneBody || sx / paneBody.s < paneBody.x0);
+        const onPicture = (sx) => mode === 'player' && !!model.id && !noVideo() && liveOrLoading() && (!paneBody || sx / paneBody.s < paneBody.x0);
         function nextPicture() {
             const pl = picList(), nx = pl[(pl.indexOf(picMode()) + 1) % pl.length];
             settings.set('picture', nx);
@@ -2208,6 +2198,15 @@ mgu.run({
                 const chn = model.channel || it.channel;
                 if (chn) cv.text(fit(cv, chn, 24, lw, LIT), lx, ly + 6, 24, '#cfcfcf', LIT);
                 cv.text(fit(cv, prepText(), 22, lw, LIT), lx, ly + 46, 22, '#9a9a9a', LIT);
+                // BCS: Previous and Next while it loads (as the player's, on its bottom row), and the Up next list by
+                // pushing the picture up - another video can be picked without waiting for this one
+                const by2 = G.cb;
+                const stepL = (key, x, dir, fn) => ctl(key, x, by2, 42, fn, (c) => {
+                    cv.quad([[x - 12 * dir, by2 - 15], [x + 8 * dir, by2], [x - 12 * dir, by2 + 15], [x - 12 * dir, by2 - 15]], c);
+                    cv.fillRect(x + (dir > 0 ? 10 : -15), by2 - 15, 5, 30, c);
+                });
+                stepL('ov:prev', cx - 256, -1, () => skipPrev(false));
+                stepL('ov:next', cx + 256, 1, () => { if (!skipNext(false, true)) sayNoNext(); });
             } else if (live) {
                 // BCS: the bottom bar - Previous, -10 s, Play / pause, +10 s, Next in the middle (held -10 / +10: previous /
                 // next video, #18); CC and Quality on the left; Zoom (Fit, Stretch, Fill) on the right. Big, for a moving car
@@ -2650,8 +2649,12 @@ mgu.run({
             // back arrow is then the app's own, just right of the column (a real button, bigger)
             const own = !!(cv.place && cv.place.touchX === 0), edge = cv.place ? cv.place.touchX : 84;
             const bx = own ? 52 : edge + 50, by = 398, br = own ? 30 : 36;
-            if (own) cv.target(4, 2, 80, 80, () => { Promise.resolve(ui.close('VIEW')).catch((e) => log.warn('home: ' + e)); }, 'hmi:home', 40);
-            cv.target(bx - 52, by - 56, 104, 112, () => { goBack(browse); dirty = true; }, 'hmi:back', 52);
+            // (targets are in the page's units, not the screen pixels drawn here under xf(1): mapped back through the place)
+            const P = cv.place || { scale: 1, ox: 0, oy: 0 }, k0 = P.scale || 1;
+            const tgPx = (x, y, w, h, fn, key, r) => cv.target((x - (P.ox || 0)) / k0, (y - (P.oy || 0)) / k0, w / k0, h / k0, fn, key, r / k0);
+            if (own) tgPx(4, 2, 80, 80, () => { Promise.resolve(ui.close('VIEW')).catch((e) => log.warn('home: ' + e)); }, 'hmi:home', 40);
+            const tx0 = own ? bx - 52 : Math.max(bx - 52, edge);   // (not into the HMI's column: its taps are the HMI's)
+            tgPx(tx0, by - 56, bx + 52 - tx0, 112, () => { goBack(browse); dirty = true; }, 'hmi:back', 52);
             cv.circle(44, 42, 30, '#00000099');
             RAIL[1][2](cv, 44, 44, '#ffffff', '#1a1a1a');
             cv.circle(bx, by, br, focusKey === 'hmi:back' ? '#ffffff' : '#00000099');
@@ -2676,7 +2679,23 @@ mgu.run({
             setImmediate(() => ctx.focus(k));
         }
         let last = null, lastRev = -1, lastT = 0, upNext = null;
+        // BCS: faster starts for touch (the controller's dwell prefetch never runs for a finger): the service looks up the
+        // stream of what is likely next ahead (prefetch: ~2.5 s of yt-dlp saved, and a warm fetcher) - while a video
+        // plays, the one Next / autoplay would pick, once its list is in; on a fresh search, its first result
+        let preFor = null, preQ = null;
+        function prefetchAhead() {
+            if (model.id && model.active() && preFor !== model.id && model.related && model.related.id === model.id && !model.related.loading) {
+                preFor = model.id;
+                const n = relatedNext();
+                if (n && n.id) model.prefetch(n.id);
+            } else if (!model.active() && model.q && preQ !== model.q && !model.searching && model.results.length) {
+                preQ = model.q;
+                const f = model.results.find((x) => playable(x) && !x.short);
+                if (f) model.prefetch(f.id);
+            }
+        }
         function render() {
+            prefetchAhead();
             const now = Date.now();
             upNext = autoNext();
             // the wrong-clock warning, the first time a page (not the player or the logs) is drawn this app session
