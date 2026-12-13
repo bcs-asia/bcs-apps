@@ -1141,7 +1141,7 @@ mgu.run({
                 cv.text(fit(cv, model.channel || it.channel || '', 24, lw, LIT), lx, ty + 122, 24, '#cccccc', LIT);
                 cv.text(fit(cv, prepText(), 24, lw, LIT), lx, ty + 162, 24, '#dddddd', LIT);
                 const step = (key, x, dir, fn) => ctl(key, x, bottom, 36, fn, (c) => {
-                    cv.quad([[x - 12 * dir, bottom - 13], [x + 6 * dir, bottom], [x - 12 * dir, bottom - 13]], c);
+                    cv.quad([[x - 12 * dir, bottom - 13], [x + 6 * dir, bottom], [x - 12 * dir, bottom + 13], [x - 12 * dir, bottom - 13]], c);
                     cv.fillRect(x + (dir > 0 ? 8 : -12), bottom - 13, 4, 26, c);
                 });
                 if (hist.length) step('ov:prev', cx - 100, -1, playPrev);
