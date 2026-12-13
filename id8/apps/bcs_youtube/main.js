@@ -240,7 +240,7 @@ mgu.run({
         // first 5 s - the video played before it (this one goes back to the head of what plays next)
         function playNext() { const r = queue.shift(); if (r) play(r.id, r); }
         function playPrev() {
-            if (model.elapsed > 5000 || !hist.length) { if (model.active()) model.skip(-model.elapsed); return; }
+            if ((model.state !== 'preparing' && model.elapsed > 5000) || !hist.length) { if (model.active()) model.skip(-model.elapsed); return; }
             const p = hist.pop();
             if (cur) queue.unshift(cur.it && cur.it.id ? cur.it : { id: cur.id });
             play(p.id, p.it, null, true);
@@ -1121,11 +1121,31 @@ mgu.run({
             else if (live && !videoShown) mid = 'Starting the picture...';
             if (model.state === 'preparing') {
                 const p = Math.max(0, Math.min(100, model.pct || 0));
-                cv.circle(cx, cy, 56, '#00000099');
-                cv.arc(cx, cy, 44, 52, 0, 360, '#ffffff26');
-                if (p > 0) cv.arc(cx, cy, 44, 52, 0, p * 3.6, C.red, { round: true });
-                cv.text(Math.round(p) + '%', cx, cy + 10, 30, '#ffffff', { literal: true, font: 'bold', align: 'center' });
-                cv.text(prepText(), cx, cy + 100, 26, '#dddddd', { literal: true, align: 'center' });
+                const it = model.item(model.id) || {}, th = model.thumbs[model.id];
+                if (model.id && !th) model.wantThumb(model.id);
+                const pid = th && cv.place ? slot(model.id, th) : null;
+                const bottom = SH - 58, ty = 112;
+                const tw = Math.min(560, Math.round(SW * 0.32), Math.floor(Math.max(96, bottom - 54 - ty) * 16 / 9));
+                const hh = Math.round(tw * 9 / 16), tx = Math.max(LX + 40, cx - tw - 40);
+                if (pid) cv.picture(pid, tx, ty, tw, hh, 18);
+                else cv.roundRect(tx, ty, tw, hh, 18, C.ph);
+                cv.roundRect(tx, ty, tw, hh, 18, '#00000059');
+                const rx = tx + tw / 2, ry = ty + hh / 2;
+                cv.circle(rx, ry, 56, '#00000099');
+                cv.arc(rx, ry, 44, 52, 0, 360, '#ffffff26');
+                if (p > 0) cv.arc(rx, ry, 44, 52, 0, p * 3.6, C.red, { round: true });
+                cv.text(Math.round(p) + '%', rx, ry + 10, 30, '#ffffff', { literal: true, align: 'center' });
+                const lx = tx + tw + 40, lw = Math.max(100, SW - lx - 40);
+                cv.text('Loading video', lx, ty + 34, 22, '#ffb3c0', LITB);
+                cv.text(fit(cv, model.title || it.title || '', 32, lw, LITB), lx, ty + 84, 32, '#ffffff', LITB);
+                cv.text(fit(cv, model.channel || it.channel || '', 24, lw, LIT), lx, ty + 122, 24, '#cccccc', LIT);
+                cv.text(fit(cv, prepText(), 24, lw, LIT), lx, ty + 162, 24, '#dddddd', LIT);
+                const step = (key, x, dir, fn) => ctl(key, x, bottom, 36, fn, (c) => {
+                    cv.quad([[x - 12 * dir, bottom - 13], [x + 6 * dir, bottom], [x - 12 * dir, bottom - 13]], c);
+                    cv.fillRect(x + (dir > 0 ? 8 : -12), bottom - 13, 4, 26, c);
+                });
+                if (hist.length) step('ov:prev', cx - 100, -1, playPrev);
+                if (queue.length) step('ov:next', cx + 100, 1, playNext);
             } else if (live) {
                 const skip = (key, x, dir, ms) => ctl(key, x, cy, 42, () => model.skip(ms), (c) => {
                     cv.arc(x, cy, 19, 23.5, dir < 0 ? 0 : 60, dir < 0 ? 300 : 360, c);
