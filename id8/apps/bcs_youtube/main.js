@@ -1129,12 +1129,14 @@ mgu.run({
                 const hh = Math.round(tw * 9 / 16), tx = Math.max(LX + 40, cx - tw - 40);
                 if (pid) cv.picture(pid, tx, ty, tw, hh, 18);
                 else cv.roundRect(tx, ty, tw, hh, 18, C.ph);
+                const snap = (n) => Math.round(n * s) / s;
+                const crisp = (str, x, y, size, color, opts) => cv.text(str, snap(x), snap(y), snap(size), color, opts);
                 const lx = tx + tw + 40, lw = Math.max(100, SW - lx - 40);
-                cv.text(fit(cv, model.title || it.title || '', 32, lw, LITB), lx, ty + 40, 32, '#ffffff', LITB);
-                cv.text(fit(cv, model.channel || it.channel || '', 24, lw, LIT), lx, ty + 80, 24, '#cccccc', LIT);
+                crisp(fit(cv, model.title || it.title || '', 32, lw, LIT), lx, ty + 40, 32, '#ffffff', LIT);
+                crisp(fit(cv, model.channel || it.channel || '', 24, lw, LIT), lx, ty + 80, 24, '#cccccc', LIT);
                 const py = ty + 132, pw = Math.min(lw, 560);
-                cv.text(fit(cv, 'Loading video', 26, pw - 100, LITB), lx, py, 26, '#ffffff', LITB);
-                cv.text(Math.round(p) + '%', lx + pw, py, 32, '#ffffff', { literal: true, font: 'bold', align: 'right' });
+                crisp(fit(cv, 'Loading video', 26, pw - 100, LITB), lx, py, 26, '#ffffff', LITB);
+                crisp(Math.round(p) + '%', lx + pw, py, 32, '#ffffff', { literal: true, font: 'bold', align: 'right' });
                 cv.roundRect(lx, py + 16, pw, 14, 7, '#ffffff40');
                 if (p > 0) cv.roundRect(lx, py + 16, Math.max(1, pw * p / 100), 14, 7, C.red);
                 const step = (key, x, dir, fn) => ctl(key, x, bottom, 36, fn, (c) => {
