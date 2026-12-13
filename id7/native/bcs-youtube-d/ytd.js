@@ -26,7 +26,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.16';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.17';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
@@ -3724,7 +3724,7 @@ Daemon.prototype.replayFile = async function (why, me) {
     if (gone() || this.state !== 'playing') return;
     const at = this.stoppedAt;  // (a seek meanwhile moved it: seek() keeps it while the file restarts)
     this.stoppedAt = null;
-    this.settle = { ms: at, until: Date.now() + 3000 };
+    this.settle = { ms: at, until: Date.now() + 3000, resumeSeek: true };
     this.lastTickAt = Date.now(); // the clock extrapolates from here, not from before the stop
     await this.audio.seek(at);
 };
@@ -3822,7 +3822,21 @@ Daemon.prototype.onTime = function (v) {
         return;
     }
     if (this.headWait) return; // a paused player
-    if (this.settle && Date.now() < this.settle.until && v.elapsed < this.settle.ms - 2000) return; // before our setTime landed
+    if (this.settle && v.elapsed < this.settle.ms - 2000) {
+        const pending = this.settle;
+        if (Date.now() < pending.until) return; // before our setTime landed
+        // A saved-position seek can be acknowledged but ignored by the BMW player.
+        // Only retry on actual stale clock events, never during an external audio hold.
+        if (pending.resumeSeek && !pending.retried && !this.paused && this.state === 'playing' && !this.headWait) {
+            pending.retried = true;
+            pending.until = Date.now() + 3000;
+            this.log('resume: retrying unapplied seek to ' + pending.ms);
+            this.ytdecSeek(pending.ms);
+            this.audio.seek(pending.ms).catch((e) => this.log('resume seek retry: ' + e));
+            return;
+        }
+    }
+    this.settle = null;
     const step = v.elapsed - this.elapsed;
     if (step > 0 && step < 2000) this.played = (this.played || 0) + step;   // the watchdog's audio time (seeks excluded)
     this.elapsed = v.elapsed;
@@ -3840,7 +3854,7 @@ Daemon.prototype.onTime = function (v) {
         if (at > 0) {
             // the player's next times can still be the old place: none of them goes out as `time` (the app's first one
             // after a play says where it resumed: "Resumed at 12:34")
-            this.settle = { ms: at, until: Date.now() + 3000 };
+            this.settle = { ms: at, until: Date.now() + 3000, resumeSeek: true };
             return;
         }
     }
@@ -3866,7 +3880,7 @@ Daemon.prototype.onTime = function (v) {
 Daemon.prototype.onPlayerState = function (v) {
     if (!this.ticking) return;
     if (v === 'PLAYER_STATE_PLAY') this.sawPlay = true; // also mid-switch: the full file's own PLAY arms its end
-    if (this.switching) return;
+    if (this.switching || this.replayingNow()) return;
     // paused with the place kept (a STOP heeded late, or the file ran out while it played on): resume() starts it there
     if (v === 'PLAYER_STATE_STOP' && this.paused && this.stoppedAt !== null && this.stoppedAt !== undefined) { this.sawPlay = false; return; }
     // the head file ran out (before onTime saw its end): wait for audio.m4a, never `ended`
@@ -3883,6 +3897,16 @@ Daemon.prototype.onPlayerState = function (v) {
             if (this.loop && this.loopAgain()) return;
             this.log('audio ended');
             this.stop('ended').catch((e) => this.log('stop: ' + e));
+            return;
+        }
+        // A STOP immediately after a saved-position seek is not a user pause.
+        // Reconnect once at the requested position instead of requiring a manual toggle.
+        const pending = this.settle;
+        if (pending && pending.resumeSeek && Date.now() < pending.until && !this.paused && !this.headWait && this.cur && !this.cur.resumeStopRetried) {
+            this.cur.resumeStopRetried = true;
+            this.stoppedAt = this.elapsed = pending.ms;
+            this.log('resume: player stopped during seek, reconnecting at ' + pending.ms);
+            this.replayAt('resume seek recovery').catch((e) => this.log('resume recovery: ' + e));
             return;
         }
         this.log('audio stopped at ' + this.elapsed + ' of ' + this.total + ': held as paused');

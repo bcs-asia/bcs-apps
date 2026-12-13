@@ -16,7 +16,7 @@ const cp = require('child_process');
 const readline = require('readline');
 
 // this service's version (component.json's: test_ytd.js checks they agree), told to the app with the diagnostics
-const VERSION = '0.5.3';
+const VERSION = '0.5.4';
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 // the audio route on iDrive 7 (measured on the car); state/audio.json overrides them (see Audio.init)
 const SOURCE_ID = 1046, SINK_ID = 1024, MEDIA_INSTANCE = 'OapGenericMedia';
@@ -2612,7 +2612,7 @@ Daemon.prototype.switchToFull = async function () {
     this.headWait = false;
     this.elapsed = target;
     this.lastTickAt = Date.now();
-    this.settle = { ms: target, until: Date.now() + 3000 };
+    this.settle = { ms: target, until: Date.now() + 3000, resumeSeek: waiting };
     if (waiting) {
         this.toYtdec('seek ' + target);
         if (!this.paused) this.toYtdec('resume');
@@ -2806,7 +2806,7 @@ Daemon.prototype.resume = async function () {
         if (gen !== this.gen || this.state !== 'playing') return;
         const at = this.stoppedAt;  // (a seek meanwhile moved it: seek() keeps it while the file restarts)
         this.stoppedAt = null;
-        this.settle = { ms: at, until: Date.now() + 3000 };
+        this.settle = { ms: at, until: Date.now() + 3000, resumeSeek: true };
         await this.audio.seek(at);
         return;
     }
@@ -2859,7 +2859,19 @@ Daemon.prototype.onTime = function (v) {
     if (!(v.total > 1)) return; // {elapsed:0,total:1} right after playFile
     if (this.tickWaiter) { this.tickWaiter(); return; } // resume(): the restarted file plays, its setTime can follow
     if (this.switching || this.headWait) return; // the restart's times, or a paused player
-    if (this.settle && Date.now() < this.settle.until && v.elapsed < this.settle.ms - 2000) return; // before our setTime landed
+    if (this.settle && v.elapsed < this.settle.ms - 2000) {
+        const pending = this.settle;
+        if (Date.now() < pending.until) return;
+        if (pending.resumeSeek && !pending.retried && !this.paused && this.state === 'playing' && !this.headWait) {
+            pending.retried = true;
+            pending.until = Date.now() + 3000;
+            this.log('resume: retrying unapplied seek to ' + pending.ms);
+            this.toYtdec('seek ' + pending.ms);
+            this.audio.seek(pending.ms).catch((e) => this.log('resume seek retry: ' + e));
+            return;
+        }
+    }
+    this.settle = null;
     this.elapsed = v.elapsed;
     this.lastTickAt = Date.now();
     this.total = this.head ? (this.cur.durationMs || v.total) : v.total; // the head's own total is ~60 s
@@ -2867,7 +2879,13 @@ Daemon.prototype.onTime = function (v) {
         this.waitFull(v.elapsed).catch((e) => this.log(e));
         return;
     }
-    if (this.startAt) { const at = this.startAt; this.startAt = null; this.seek(at).catch((e) => this.log('resume at: ' + e)); return; }
+    if (this.startAt) {
+        const at = this.startAt;
+        this.startAt = null;
+        this.seek(at).catch((e) => this.log('resume at: ' + e));
+        this.settle = { ms: this.elapsed, until: Date.now() + 3000, resumeSeek: true };
+        return;
+    }
     if (this.skipSegments()) return;
     this.savePos(false);
     if (this.cur.track && Date.now() - this.cur.track.at > 60000) this.ping(this.cur, true);
