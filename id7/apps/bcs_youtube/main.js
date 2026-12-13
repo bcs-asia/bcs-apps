@@ -2094,7 +2094,7 @@ mgu.run({
             // BCS: loading - the video's thumbnail over the whole screen, dimmed, under everything else
             const loadTh = model.state === 'preparing' && model.id ? (model.thumbs[model.id] || (model.wantThumb(model.id), null)) : null;
             const loadPic = loadTh && cv.place ? slot(model.id, loadTh) : null;
-            if (loadPic) { cv.picture(loadPic, 0, 0, SW, SH, 0); cv.fillRect(0, 0, SW, SH, '#000000b8'); }
+            // Keep loading background solid black: one thumbnail draw, no full-screen texture or dim overlay.
             // top: back to the list, the title and channel over a scrim
             cv.gradientRect(0, 0, SW, 160, [[0, '#000000d8'], [1, '#00000000']]);
             const bx = LX + 44, by = 52, topAt = cv.targets.length;
@@ -2185,15 +2185,17 @@ mgu.run({
                     cv.roundRect(tx + tw - dw - 12, ty + th - 44, dw, 32, 8, '#000000cc');
                     cv.text(dt, tx + tw - dw / 2 - 12, ty + th - 21, 20, '#ffffff', { literal: true, font: 'bold', align: 'center' });
                 }
+                const snap = (n) => Math.round(n * s) / s;
+                const crisp = (str, x, y, size, color, opts) => cv.text(str, snap(x), snap(y), snap(size), color, opts);
                 const lx = tx + tw + 48, lw = Math.max(200, SW - lx - 60);
                 const tl = paragraph(cv, String(model.title || it.title || ''), 34, lw).slice(0, Math.max(1, Math.min(3, Math.floor((by2 - 54 - ty - 146) / 44))));
-                tl.forEach((l, i) => cv.text(fit(cv, l, 34, lw, LITB), lx, ty + 40 + i * 44, 34, '#ffffff', LITB));
+                tl.forEach((l, i) => crisp(fit(cv, l, 34, lw, LIT), lx, ty + 40 + i * 44, 34, '#ffffff', LIT));
                 const ly = ty + 40 + Math.max(1, tl.length) * 44;
                 const chn = model.channel || it.channel;
-                if (chn) cv.text(fit(cv, chn, 24, lw, LIT), lx, ly + 6, 24, '#cfcfcf', LIT);
+                if (chn) crisp(fit(cv, chn, 24, lw, LIT), lx, ly + 6, 24, '#cfcfcf', LIT);
                 const py = ly + 42, pw = Math.min(lw, 560);
-                cv.text(fit(cv, translate('Loading video'), 26, pw - 100, LITB), lx, py, 26, '#ffffff', LITB);
-                cv.text(Math.round(p) + '%', lx + pw, py, 32, '#ffffff', { literal: true, font: 'bold', align: 'right' });
+                crisp(fit(cv, translate('Loading video'), 26, pw - 100, LITB), lx, py, 26, '#ffffff', LITB);
+                crisp(Math.round(p) + '%', lx + pw, py, 32, '#ffffff', { literal: true, font: 'bold', align: 'right' });
                 cv.roundRect(lx, py + 16, pw, 14, 7, '#ffffff40');
                 if (p > 0) cv.roundRect(lx, py + 16, Math.max(1, pw * p / 100), 14, 7, C.red);
                 // BCS: Previous and Next while it loads (as the player's, on its bottom row), and the Up next list by
