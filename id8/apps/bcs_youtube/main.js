@@ -1129,19 +1129,16 @@ mgu.run({
                 const hh = Math.round(tw * 9 / 16), tx = Math.max(LX + 40, cx - tw - 40);
                 if (pid) cv.picture(pid, tx, ty, tw, hh, 18);
                 else cv.roundRect(tx, ty, tw, hh, 18, C.ph);
-                cv.roundRect(tx, ty, tw, hh, 18, '#00000059');
-                const rx = tx + tw / 2, ry = ty + hh / 2;
-                cv.circle(rx, ry, 56, '#00000099');
-                cv.arc(rx, ry, 44, 52, 0, 360, '#ffffff26');
-                if (p > 0) cv.arc(rx, ry, 44, 52, 0, p * 3.6, C.red, { round: true });
-                cv.text(Math.round(p) + '%', rx, ry + 10, 30, '#ffffff', { literal: true, align: 'center' });
                 const lx = tx + tw + 40, lw = Math.max(100, SW - lx - 40);
-                cv.text('Loading video', lx, ty + 34, 22, '#ffb3c0', LITB);
-                cv.text(fit(cv, model.title || it.title || '', 32, lw, LITB), lx, ty + 84, 32, '#ffffff', LITB);
-                cv.text(fit(cv, model.channel || it.channel || '', 24, lw, LIT), lx, ty + 122, 24, '#cccccc', LIT);
-                cv.text(fit(cv, prepText(), 24, lw, LIT), lx, ty + 162, 24, '#dddddd', LIT);
+                cv.text(fit(cv, model.title || it.title || '', 32, lw, LITB), lx, ty + 40, 32, '#ffffff', LITB);
+                cv.text(fit(cv, model.channel || it.channel || '', 24, lw, LIT), lx, ty + 80, 24, '#cccccc', LIT);
+                const py = ty + 132, pw = Math.min(lw, 560);
+                cv.text(fit(cv, 'Loading video', 26, pw - 100, LITB), lx, py, 26, '#ffffff', LITB);
+                cv.text(Math.round(p) + '%', lx + pw, py, 32, '#ffffff', { literal: true, font: 'bold', align: 'right' });
+                cv.roundRect(lx, py + 16, pw, 14, 7, '#ffffff40');
+                if (p > 0) cv.roundRect(lx, py + 16, Math.max(1, pw * p / 100), 14, 7, C.red);
                 const step = (key, x, dir, fn) => ctl(key, x, bottom, 36, fn, (c) => {
-                    cv.quad([[x - 12 * dir, bottom - 13], [x + 6 * dir, bottom], [x - 12 * dir, bottom - 13]], c);
+                    cv.quad([[x - 12 * dir, bottom - 13], [x + 6 * dir, bottom], [x - 12 * dir, bottom + 13], [x - 12 * dir, bottom - 13]], c);
                     cv.fillRect(x + (dir > 0 ? 8 : -12), bottom - 13, 4, 26, c);
                 });
                 if (hist.length) step('ov:prev', cx - 100, -1, playPrev);

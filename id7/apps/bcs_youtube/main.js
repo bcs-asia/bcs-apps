@@ -2180,25 +2180,22 @@ mgu.run({
                 const ty = 112, by2 = SH - 62;
                 const tw = Math.min(560, Math.round(SW * 0.38), Math.floor(Math.max(96, by2 - 54 - ty) * 16 / 9)), th = Math.round(tw * 9 / 16), tx = Math.max(LX + 120, cx - tw - 40);
                 if (loadPic) cv.picture(loadPic, tx, ty, tw, th, 20); else cv.roundRect(tx, ty, tw, th, 20, C.ph);
-                cv.roundRect(tx, ty, tw, th, 20, '#00000059');
-                const rx = tx + tw / 2, ry = ty + th / 2;
-                cv.circle(rx, ry, 62, '#00000099');
-                cv.arc(rx, ry, 50, 60, 0, 360, '#ffffff30');
-                if (p > 0) cv.arc(rx, ry, 50, 60, 0, p * 3.6, C.red, { round: true });
-                cv.text(Math.round(p) + '%', rx, ry + 11, 32, '#ffffff', { literal: true, font: 'bold', align: 'center' });
                 if (it.duration_s > 0) {
                     const dt = clock(it.duration_s * 1000), dw = cv.textWidth(dt, 20, LITB) + 20;
                     cv.roundRect(tx + tw - dw - 12, ty + th - 44, dw, 32, 8, '#000000cc');
                     cv.text(dt, tx + tw - dw / 2 - 12, ty + th - 21, 20, '#ffffff', { literal: true, font: 'bold', align: 'center' });
                 }
                 const lx = tx + tw + 48, lw = Math.max(200, SW - lx - 60);
-                cv.text(translate('Loading video'), lx, ty + 40, 22, '#ffb3c0', LITB);
                 const tl = paragraph(cv, String(model.title || it.title || ''), 34, lw).slice(0, Math.max(1, Math.min(3, Math.floor((by2 - 54 - ty - 146) / 44))));
-                tl.forEach((l, i) => cv.text(fit(cv, l, 34, lw, LITB), lx, ty + 92 + i * 44, 34, '#ffffff', LITB));
-                const ly = ty + 92 + Math.max(1, tl.length) * 44;
+                tl.forEach((l, i) => cv.text(fit(cv, l, 34, lw, LITB), lx, ty + 40 + i * 44, 34, '#ffffff', LITB));
+                const ly = ty + 40 + Math.max(1, tl.length) * 44;
                 const chn = model.channel || it.channel;
                 if (chn) cv.text(fit(cv, chn, 24, lw, LIT), lx, ly + 6, 24, '#cfcfcf', LIT);
-                cv.text(fit(cv, prepText(), 22, lw, LIT), lx, ly + 46, 22, '#9a9a9a', LIT);
+                const py = ly + 42, pw = Math.min(lw, 560);
+                cv.text(fit(cv, translate('Loading video'), 26, pw - 100, LITB), lx, py, 26, '#ffffff', LITB);
+                cv.text(Math.round(p) + '%', lx + pw, py, 32, '#ffffff', { literal: true, font: 'bold', align: 'right' });
+                cv.roundRect(lx, py + 16, pw, 14, 7, '#ffffff40');
+                if (p > 0) cv.roundRect(lx, py + 16, Math.max(1, pw * p / 100), 14, 7, C.red);
                 // BCS: Previous and Next while it loads (as the player's, on its bottom row), and the Up next list by
                 // pushing the picture up - another video can be picked without waiting for this one
                 cv.gradientRect(0, SH - 118, SW, 118, [[0, '#00000000'], [1, '#000000d8']]);
