@@ -16,7 +16,7 @@ const cp = require('child_process');
 const readline = require('readline');
 
 // this service's version (component.json's: test_ytd.js checks they agree), told to the app with the diagnostics
-const VERSION = '0.5.4';
+const VERSION = '0.5.5';
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 // the audio route on iDrive 7 (measured on the car); state/audio.json overrides them (see Audio.init)
 const SOURCE_ID = 1046, SINK_ID = 1024, MEDIA_INSTANCE = 'OapGenericMedia';
@@ -128,9 +128,9 @@ function monoMs() {
     const t = process.hrtime(); // CLOCK_MONOTONIC on Linux
     return Math.floor(t[0] * 1000 + t[1] / 1e6);
 }
-// the app's Video quality: 360 | 480 | 720, else auto: 720 on Wi-Fi (the uplink's wlan*) or no uplink known, 480 on phone data
+// the app's Video quality: 360 | 480 | 720 | 1080, else auto: 720 on Wi-Fi (the uplink's wlan*) or no uplink known, 480 on phone data
 function qualityHeight(q, lease) {
-    if ([360, 480, 720].indexOf(Number(q)) >= 0) return Number(q);
+    if ([360, 480, 720, 1080].indexOf(Number(q)) >= 0) return Number(q);
     return lease && lease.interface && !/^wlan/.test(String(lease.interface)) ? 480 : 720;
 }
 // members-only (or members-first) videos: a badge somewhere in the tile, its shape unknown (no capture) - matched on the text
@@ -2914,6 +2914,18 @@ Daemon.prototype.onPlayerState = function (v) {
         if (!this.total || this.total - this.elapsed < 4000) {
             this.log('audio ended');
             this.stop('ended').catch((e) => this.log('stop: ' + e));
+            return;
+        }
+        // Recover once from an unexpected STOP during a saved-position seek.
+        const pending = this.settle;
+        if (pending && pending.resumeSeek && Date.now() < pending.until && !this.paused && !this.headWait && this.cur && !this.cur.resumeStopRetried) {
+            this.cur.resumeStopRetried = true;
+            this.stoppedAt = this.elapsed = pending.ms;
+            this.paused = true;
+            this.toYtdec('pause');
+            this.setState('paused');
+            this.log('resume: player stopped during seek, restarting at ' + pending.ms);
+            this.resume().catch((e) => this.log('resume recovery: ' + e));
             return;
         }
         this.log('audio stopped at ' + this.elapsed + ' of ' + this.total + ': held as paused');
