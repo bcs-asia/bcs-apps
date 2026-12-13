@@ -79,7 +79,7 @@ const SEARCH_MS = 8000;                                  // a search with no ans
 const SUGGEST = ['Music', 'News', 'Cars', 'Podcasts', 'Comedy', 'Trailers'];
 const SLOTS = ['BTN_S1', 'BTN_S2', 'BTN_S3', 'BTN_S4', 'BTN_S5', 'BTN_S6'];
 const TABS = ['home', 'subs', 'wl'];
-const NAMES = { home: 'Home', subs: 'Subscriptions', wl: 'Watch later', hist: 'History', liked: 'Liked videos', results: 'Results' };
+const NAMES = { home: 'Home', subs: 'Subscriptions', wl: 'Watch later', hist: 'History', liked: 'Liked videos', playlists: 'Playlists', playlist: 'Playlist', results: 'Results' };
 const FEED_MS = 15000;                                   // a feed with no answer by then is an error on screen
 const SIGNIN_URL = 'https://www.google.com/device';
 
@@ -107,6 +107,7 @@ mgu.run({
         // a feed tab: signed in, (re)load it; signed out, ask for a sign-in code (the daemon says the one shown again).
         // A new device flow starts only from here (show), the account button or the page's "tap" - never on its own
         const openFeed = () => {
+            if (mode === 'playlists') { if (model.auth.state === 'signed_in') model.loadPlaylists(); else model.authStart(); return; }
             if (!isFeed(mode)) return;
             if (model.auth.state !== 'signed_in') { model.authStart(); return; }
             model.feed(mode);
@@ -289,7 +290,7 @@ mgu.run({
                         } }
                         : { label: 'Sign in', run: () => { show('home'); model.authStart(true); return 'close'; } },
                     { label: 'Diagnostics', run: () => { openDiag(); return null; } },
-                ].concat(signedIn() ? [{ label: 'Watch history', run: () => { show('hist'); return 'close'; } }, { label: 'Liked videos', run: () => { show('liked'); return 'close'; } }] : [], model.snd ? [{ label: 'Sound: start over', run: () => { model.soundReset(); return 'close'; } }] : [], [
+                ].concat(signedIn() ? [{ label: 'Playlists', run: () => { show('playlists'); return 'close'; } }, { label: 'Watch history', run: () => { show('hist'); return 'close'; } }, { label: 'Liked videos', run: () => { show('liked'); return 'close'; } }] : [], model.snd ? [{ label: 'Sound: start over', run: () => { model.soundReset(); return 'close'; } }] : [], [
                     { label: 'Settings', primary: true, run: () => { ctx.sheet(listSheet(settings, null, { version: mgu.SPEC.version })); return null; } },
                 ]),
             }));
@@ -408,6 +409,7 @@ mgu.run({
         // edge (the rail): back to Subscriptions. Both put the controller back on the tile it left from
         if (ctx.onBack) ctx.onBack((edge) => {
             if (mode === 'player') { goBack(browse); return true; }
+            if (mode === 'playlist' && edge) { goBack('playlists'); return true; }
             if (mode === 'channel' && edge) { goBack(chanFrom); return true; }
             return false;
         });
@@ -617,6 +619,25 @@ mgu.run({
             const all = { id: '::all', title: 'All channels', sub: ch.items.length + ' subscriptions', act: () => { chanQ = ''; resetOff('subs'); dirty = true; }, glyph: ALL };
             return [{ title: (chanQ.length === 1 ? 'Channels starting with “' : 'Channels matching “') + chanQ + '”',
                 sub: hits.length ? hits.length + (hits.length === 1 ? ' channel' : ' channels') : 'none', items: [find, all].concat(hits), chan: true, grid: true }];
+        }
+        function drawPlaylists(cv) {
+            if (!model.connected) return say(cv, OFF, OFF2);
+            if (model.auth.state !== 'signed_in') return drawSignIn(cv);
+            const p = model.playlists;
+            if (!p || !p.items.length) return say(cv, !p || p.loading ? 'Loading playlists...' : p.error || 'No playlists');
+            const items = p.items.map((r) => ({
+                id: r.id, title: r.title, sub: r.count == null ? '' : r.count + ' videos',
+                glyph: ALL, act: () => { model.openPlaylist(r.id, r.title); show('playlist'); vs('playlist').sy = 0; resetOff('playlist'); }
+            }));
+            drawPage(cv, [{ title: 'Playlists', items, grid: true }]);
+        }
+        function drawPlaylist(cv) {
+            if (!model.connected) return say(cv, OFF, OFF2);
+            if (model.auth.state !== 'signed_in') return drawSignIn(cv);
+            const p = model.playlist;
+            if (!p) return say(cv, 'Select a playlist');
+            if (!p.items.length) return say(cv, p.loading ? 'Loading playlist...' : p.error || 'No videos', p.title);
+            drawPage(cv, [{ title: p.title, items: p.items, grid: true }]);
         }
         function drawChannel(cv) {
             const c = model.chan;
@@ -1293,7 +1314,7 @@ mgu.run({
                 if (mode === 'player' && cv.own && cv.place && cv.place.full) drawFull(cv);
                 else {
                     if (browsing()) drawRail(cv);
-                    if (mode === 'player') drawPlayer(cv); else if (mode === 'channel') drawChannel(cv); else if (mode === 'results') drawResults(cv); else drawFeed(cv, isFeed(mode) ? mode : 'home');
+                    if (mode === 'player') drawPlayer(cv); else if (mode === 'playlists') drawPlaylists(cv); else if (mode === 'playlist') drawPlaylist(cv); else if (mode === 'channel') drawChannel(cv); else if (mode === 'results') drawResults(cv); else drawFeed(cv, isFeed(mode) ? mode : 'home');
                     // where the kit runs the screen the rail has the pages: the header shows just the name
                     if (cv.own) G.frame(cv, ctx.theme(), [], -1); else G.frame(cv, ctx.theme(), TABS.map((m) => NAMES[m]), TABS.indexOf(mode));
                 }
