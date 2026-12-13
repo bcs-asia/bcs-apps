@@ -500,7 +500,9 @@ async function appFrames() {
         disp.pageTargets.find((t) => t.key === 'ov:play').run(); await hu.loopFn();   // (a tap on the picture: the panel)
         {   // BCS: the left column's back arrow is a real button - right of the HMI's column when the HMI keeps it (touchX 84)
             const hb = disp.pageTargets.find((t) => t.key === 'hmi:back');
-            assert.ok(hb && hb.x >= 84 / disp.place.scale - 1, 'the back arrow: a button right of the HMI column: ' + JSON.stringify(hb));
+            const k = disp.place.scale, ax = (84 + 50) / k, ay = 398 / k;   // the arrow as drawn: screen px (134, 398)
+            assert.ok(hb && ax >= hb.x && ax <= hb.x + hb.w && ay >= hb.y && ay <= hb.y + hb.h, 'the back arrow: its button where it is drawn: ' + JSON.stringify(hb));
+            assert.ok(hb.x >= 84 / k - 1, 'right of the HMI column');
             console.log('ok   BCS left back arrow: a button beside the HMI column');
         }
         {   // from here on, as a passenger would: a new video started (the panel hidden), a tap on the picture shows it
@@ -1886,6 +1888,16 @@ async function wp5Frames(x) {
     console.log('ok   WP5 watch-next: the list done, the first related video plays after 5 s');
     {   // BCS: Up next - the picture pushed up opens the related list beside it; a row tapped plays it; X closes it
         parked(); await sleep(300);
+        // while it loads: Previous and Next on the bottom row, and pushing the picture up opens Up next
+        d.send({ ev: 'state', state: 'preparing', pct: 30, id: 'RELNEXT0001' }); await sleep(80); await drawn();
+        assert.ok(tgt('ov:next') && tgt('ov:prev'), 'loading: Previous and Next: ' + keys());
+        {
+            const p0 = disp.place, X0 = p0.ox + p0.w * 0.35, Y0 = p0.oy + p0.h * 0.5;
+            disp._touch(1, X0, Y0); disp._touch(2, X0, Y0 - 80); disp._touch(2, X0, Y0 - 200); disp._touch(3, X0, Y0 - 200);
+            await sleep(80); await drawn();
+            assert.ok(tgt('ov:pclose'), 'loading: pushed up opens Up next');
+            tgt('ov:pclose').run(); await drawn();
+        }
         d.send({ ev: 'state', state: 'playing', id: 'RELNEXT0001' }); d.send({ ev: 'time', elapsed: 1000, total: 600000 });
         await sleep(80); await drawn();
         const pl = disp.place, X = pl.ox + pl.w * 0.35, Y = pl.oy + pl.h * 0.5;   // (the picture's middle: not on the seek bar)
@@ -2059,6 +2071,10 @@ async function wp7Frames(x) {
     speed(0);
     d.send({ ev: 'state', state: 'idle' });
     d.send({ ev: 'auth', state: 'signed_in' });
+    // (BCS: an earlier Home request answered, then Home left and opened again: a fresh request on its way below, not
+    // one from an earlier test near its timeout)
+    d.send({ ev: 'feed', which: 'home', items: [] }); d.send({ ev: 'feed', which: 'wl', items: [] }); await sleep(50);
+    hu.handlers.BTN_RESULTS(); await sleep(100);
     hu.handlers.BTN_HOME(); await sleep(300); await drawn();      // (an unchanged page redraws after 250 ms)
     // a settings write puts Home back at the top in the stub (the WP9 HMI pass leaves it scrolled): settle that first
     set.set('zz_settle', 1); await sleep(300); await drawn();
@@ -2075,7 +2091,7 @@ async function wp7Frames(x) {
     assert.deepStrictEqual(d.cmds('hello').slice(-1)[0], { cmd: 'hello', app: ver, lang: 'ru', region: 'GB' }, 'hello: ru, the country still the car\'s (en_GB)');
     // Home was on its way (asked in English): its answer comes, then Home is asked again in Russian
     await sleep(50);
-    assert.ok(!d.got.slice(n0).some((m) => m.cmd === 'feed'), 'not asked twice while on its way');
+    assert.ok(!d.got.slice(n0).some((m) => m.cmd === 'feed'), 'not asked twice while on its way: ' + JSON.stringify(d.got.slice(n0)));
     d.send({ ev: 'feed', which: 'home', items: [] });
     await until(() => d.got.slice(n0).some((m) => m.cmd === 'feed' && m.which === 'home'), 2000, 'Home asked again');
     const after = d.got.slice(n0).map((m) => m.cmd);
