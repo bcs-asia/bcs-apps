@@ -832,6 +832,25 @@ async function main() {
         assert.strictEqual(ytCalls('/youtubei/v1/search')[0].headers.Authorization, 'Bearer ACCESS-1', 'signed in: searched with the token');
     });
 
+    await t('playlists: authenticated list and selected playlist, no background fetch', async () => {
+        c.clear(); yt.calls.length = 0;
+        yt.browse = (h, b) => b.browseId === 'FEplaylist_aggregation' ? ok({ tileRenderer: {
+            contentType: 'TILE_CONTENT_TYPE_PLAYLIST', contentId: 'PLtest123',
+            metadata: { tileMetadataRenderer: { title: { simpleText: 'Road music' } } }
+        } }) : ok(BROWSE);
+        c.send({ cmd: 'playlists' });
+        const list = await c.waitFor((x) => x.ev === 'playlists');
+        assert.strictEqual(list.items[0].id, 'PLtest123');
+        assert.strictEqual(list.items[0].title, 'Road music');
+        c.send({ cmd: 'playlist', id: 'PLtest123' });
+        const p = await c.waitFor((x) => x.ev === 'playlist');
+        assert.ok(p.items.length);
+        assert.deepStrictEqual(ytCalls('/browse').map((x) => x.body.browseId), ['FEplaylist_aggregation', 'VLPLtest123']);
+        c.send({ cmd: 'playlist', id: '../bad' });
+        await c.waitFor((x) => x.ev === 'playlist' && x.error === 'bad playlist');
+        yt.browse = (h, b) => ok(BROWSE);
+    });
+
     await t('token with < 5 min left refreshed before the browse; a 401 forces one more refresh', async () => {
         const a = readAcct(); a.exp = Date.now() + 60000; fs.writeFileSync(acct, JSON.stringify(a), { mode: 0o600 });
         c.clear(); yt.calls.length = 0;
