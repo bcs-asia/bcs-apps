@@ -22,7 +22,7 @@ const net = require('net');
 
 const SOCKET = '/run/bcs-youtube-d8/ctl.sock';
 const MAX_LINE = 1 << 20;            // a 320x180 thumb is 307 kB of base64; anything far past that is not ours
-const FEEDS = ['home', 'subs', 'wl'];
+const FEEDS = ['home', 'subs', 'wl', 'hist', 'liked'];
 const FEED_MAX = 20;                 // a feed's flat list (its pictures: as many as drawn, main.js's pool)
 const SHELVES = 8, SHELF_MAX = 12;   // a feed's shelves, the videos in each
 const SIZES = ['160x90', '320x180']; // the thumb sizes the daemon sends
