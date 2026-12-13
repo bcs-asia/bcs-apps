@@ -223,7 +223,7 @@ mgu.run({
         }
         // it: the tile tapped (its title and channel show while the video is prepared)
         // list: the row it was picked from; the videos after it play next when one ends (autoplay)
-        const QUALITIES = ['auto', '720', '480', '360'];   // app.json's Video quality values, in the button's order
+        const QUALITIES = ['auto', '1080', '720', '480', '360'];   // app.json's Video quality values, in the button's order
         // hist: the videos played before this one (the player's Previous goes back through them), cur: this one
         let queue = [], nextAt = 0, hist = [], cur = null;
         const start = (id, it) => model.play(id, rect(), ID8 ? false : settings.get('fill') === true, it, { quality: settings.get('quality'), skip: sbSkip() });
