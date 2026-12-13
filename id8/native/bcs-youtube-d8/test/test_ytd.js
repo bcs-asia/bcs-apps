@@ -819,6 +819,12 @@ async function main() {
         c.send({ cmd: 'feed', which: 'wl' });
         await c.waitFor((x) => x.ev === 'feed' && x.which === 'wl');
         assert.strictEqual(ytCalls('/browse')[1].body.browseId, 'VLWL');
+        c.send({ cmd: 'feed', which: 'hist' });
+        await c.waitFor((x) => x.ev === 'feed' && x.which === 'hist');
+        assert.strictEqual(ytCalls('/browse')[2].body.browseId, 'FEhistory');
+        c.send({ cmd: 'feed', which: 'liked' });
+        await c.waitFor((x) => x.ev === 'feed' && x.which === 'liked');
+        assert.strictEqual(ytCalls('/browse')[3].body.browseId, 'VLLL');
         c.send({ cmd: 'feed', which: 'nope' });
         await c.waitFor((x) => x.ev === 'feed' && x.which === 'nope' && x.error === 'unknown feed');
         c.send({ cmd: 'search', q: 'bunny' });
