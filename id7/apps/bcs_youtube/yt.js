@@ -119,6 +119,7 @@ class Model {
         this.connected = false;
         this.q = null; this.searching = false;
         this.results = [];           // [{id,title,channel,duration_s}]
+        this.hdThumb = null; this.hdAsked = null;
         this.thumbs = {};            // id -> { w, h, buf } (RGBA, 160x90 or 320x180), for ids some list shows
         this.pending = new Set();    // ids whose thumb was asked and has not come yet
         this.searchError = null;     // what the last search got instead of results (proxy offline, no answer)
@@ -178,6 +179,7 @@ class Model {
     setConnected(on) {
         this.connected = on;
         if (on) { this.send(Object.assign({ cmd: 'hello' }, this.hi)); this.send({ cmd: 'status' }); this.send({ cmd: 'auth_status' }); this.send({ cmd: 'positions' }); this.videoOn = null; this._video(); } else {
+            this.hdThumb = null; this.hdAsked = null;
             this.caps = []; this.clock = null; this.library = []; this.notes = null; this.ask = null; this.replies = null; this.avPending.clear(); this.moments = null;
             this.searching = false; this.state = 'idle'; this.pending.clear();
             this.auth = { state: 'unknown', code: null, url: null, msg: null };
@@ -202,6 +204,11 @@ class Model {
             this.searching = false; this.searchError = null;
             this.results = valid(m.items);
             this._prune();
+        } else if (m.ev === 'thumbhd') {
+            if (m.id !== this.id || typeof m.rgba !== 'string' || m.w !== 480 || m.h !== 270) return;
+            const buf = Buffer.from(m.rgba, 'base64');
+            if (buf.length !== 480 * 270 * 4) return;
+            this.hdThumb = { id: m.id, w: 480, h: 270, buf };
         } else if (m.ev === 'thumb') {
             if (typeof m.rgba !== 'string' || !this._known(m.id)) return;
             const w = m.w === undefined ? 160 : m.w, h = m.h === undefined ? 90 : m.h, buf = Buffer.from(m.rgba, 'base64');
@@ -370,6 +377,10 @@ class Model {
     /** a stream lookup ahead of a likely play (the daemon skips cached and fresh ones) */
     prefetch(id) { return this.connected && this._known(id) ? this.send({ cmd: 'prefetch', id }) : false; }
     /** the screens draw item id: its thumb asked once (until it comes, or the item goes), if not held; true when asked now */
+    wantHDThumb(id) {
+        if (!id || id !== this.id || !this.connected || !this.can('thumbhd') || this.hdAsked === id) return;
+        if (this.send({ cmd: 'thumbhd', id })) { this.hdAsked = id; this.hdThumb = null; }
+    }
     wantThumb(id) {
         if (this.thumbs[id] || this.pending.has(id) || !this.connected || !this._known(id)) return false;
         if (!this.send({ cmd: 'thumb', id })) return false;

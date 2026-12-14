@@ -26,13 +26,13 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.17';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.18';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
-const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore'];   // BCS: captions, searchmore, feedmore
+const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore', 'thumbhd'];   // BCS: captions, searchmore, feedmore
 const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
 // the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go. MGU_YT_REPORT_URL or opts.reportUrl override it
 // BCS: BCS's own relay (worker/bcs-logs in bcs-asia/bcs-apps): it files each report in the private repo bcs-asia/bcs-logs.
@@ -2102,6 +2102,7 @@ Daemon.prototype.onLine = function (line) {
     case 'ytdlp': return typeof m.auto === 'boolean' ? this.setYtdlpAuto(m.auto) : this.sendYtdlp();
     case 'search': return this.search(m.q, m.more === true);
     case 'thumb': return this.thumb(m.id);
+    case 'thumbhd': return this.thumbHD(m.id);
     // BCS: fill is the picture size: true (Fill, crops), 'stretch' (the whole picture over the whole box) or false (Fit)
     case 'play': return this.play(m.id, m.rect, m.stretch === true ? 'stretch' : !!m.fill, m.at, m.quality, m.skip, undefined, m.noUpscale === true, m.next);
     case 'pause': return this.pause();
@@ -3087,6 +3088,16 @@ Daemon.prototype.thumb = async function (id) {
     if (!wh) { this.log('thumb ' + id + ': ' + data.length + ' bytes, not 160x90 or 320x180 RGBA'); return undefined; }
     return this.emit({ ev: 'thumb', id: id, w: wh[0], h: wh[1], rgba: data.toString('base64') });
 };
+Daemon.prototype.thumbHD = async function (id) {
+    if (!isVid(id) || this.thumbHDInFlight) return;
+    this.thumbHDInFlight = true;
+    const client = this.client;
+    try {
+        const data = await this.thumbFetch([id, '--hd'], 480 * 270 * 4);
+        if (this.client === client) this.emit({ ev: 'thumbhd', id, w: 480, h: 270, rgba: data.toString('base64') });
+    } catch (e) { this.log('thumbhd: ' + e.message); }
+    finally { this.thumbHDInFlight = false; }
+};
 // id's thumb: the cached one, else fetched (thumb.js) and kept in thumbs/ (a download's stays there, offline too)
 Daemon.prototype.thumbData = async function (id) {
     const tdir = path.join(this.opts.cacheDir, 'thumbs'), tf = path.join(tdir, id + '.rgba');
@@ -3141,7 +3152,8 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
     const own = restore || { ms: 0, paused: false, height: qualityHeight(quality, readJson(this.opts.leaseFile)) };
     this.restart = own;
     // no YouTube position on the tile (Continue watching): ask the account's History, 2.5 s at most, meanwhile the stop
-    const ask = !restore && this.opts.resume && !(Number(at) > 10000) && this.account.load()
+    const local = this.opts.resume && !restore ? this.positions()[id] : null;
+    const ask = !restore && this.opts.resume && !(Number(at) > 10000) && !(local && !local.done && local.ms > 10000) && this.account.load()
         ? withTimeout(this.account.resumeAt(id), 2500, 'history').catch((e) => { this.log('resume: ' + e.message); return 0; }) : null;
     await Promise.all([this.stop(null), this.stopDownload()]);   // playing always wins: a download starts again later
     if (this.restart !== own) return undefined;   // stopped, or replaced, while the one before stopped
@@ -3382,7 +3394,7 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
             if (p !== this.pct && this.state === 'preparing') { this.pct = p; this.sendState(); }
         };
         const check = () => {
-            if (!started && (audio || head !== null) && (done || this.fetchedMs >= (c.lowMs || 0) + this.opts.startVideoMs)) { started = true; resolve(audio ? null : head); }
+            if (!started && (audio || (head !== null && head > Math.max(startMs, this.restart ? Number(this.restart.ms) || 0 : 0) + this.opts.headMarginMs)) && (done || this.fetchedMs >= (c.lowMs || 0) + this.opts.startVideoMs)) { started = true; resolve(audio ? null : head); }
         };
         const end = (why) => {
             if (child === this.fetcher) {

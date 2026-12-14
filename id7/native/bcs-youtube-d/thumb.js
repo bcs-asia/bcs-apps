@@ -54,7 +54,8 @@ function thumbRgba(jpeg, w, h) {
     const img = decode(jpeg, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 4, maxMemoryUsageInMB: 64 });
     const out = Buffer.alloc(w * h * 4);
     for (let y = 0; y < h; y++) {
-        const sy = Math.floor((y + 0.5) * img.height / h);
+        const cropH = w === 480 && h === 270 ? Math.min(img.height, img.width * h / w) : img.height;
+        const sy = Math.floor((img.height - cropH) / 2 + (y + 0.5) * cropH / h);
         for (let x = 0; x < w; x++) {
             const s = (sy * img.width + Math.floor((x + 0.5) * img.width / w)) * 4;
             const d = (y * w + x) * 4;
@@ -75,11 +76,11 @@ module.exports = { thumbRgba, uplinkLookup, avatarWhere };
 if (require.main === module) {
     const fail = (m) => { process.stderr.write('thumb: ' + m + '\n'); process.exit(1); };
     const a = process.argv.slice(2);
-    const av = a[0] === '--avatar', id = av ? null : a[0], where = av ? avatarWhere(a[1]) : ['i.ytimg.com', '/vi/' + id + '/mqdefault.jpg'];
+    const av = a[0] === '--avatar', hd = !av && a.indexOf('--hd') >= 0, id = av ? null : a[0], where = av ? avatarWhere(a[1]) : ['i.ytimg.com', '/vi/' + id + (hd ? '/hqdefault.jpg' : '/mqdefault.jpg')];
     const li = a.indexOf('--lease');
     if (av ? !where : !/^[A-Za-z0-9_-]{11}$/.test(id || '')) fail(av ? 'bad avatar' : 'bad id');
     if (li > 0 && !a[li + 1]) fail('--lease needs a path');
     fetchJpeg(where[0], where[1], uplinkLookup(li > 0 ? a[li + 1] : undefined), proxy.fromEnv())
-        .then((jpeg) => { const b = av ? thumbRgba(jpeg, AV, AV) : thumbRgba(jpeg); process.stdout.write(b, () => process.exit(0)); })
+        .then((jpeg) => { const b = av ? thumbRgba(jpeg, AV, AV) : hd ? thumbRgba(jpeg, 480, 270) : thumbRgba(jpeg); process.stdout.write(b, () => process.exit(0)); })
         .catch((e) => fail(e.message));
 }

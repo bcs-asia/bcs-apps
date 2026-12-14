@@ -2092,9 +2092,11 @@ mgu.run({
                 L.rows.forEach((r) => tg(L.x, r.y, L.w, L.rh, () => { picker = null; r.pick(); wake(); }, r.key, 12));
             }
             // BCS: loading - the video's thumbnail over the whole screen, dimmed, under everything else
-            const loadTh = model.state === 'preparing' && model.id ? (model.thumbs[model.id] || (model.wantThumb(model.id), null)) : null;
+            if (model.state === 'preparing' && model.id && model.wantHDThumb) model.wantHDThumb(model.id);
+            const hd = model.hdThumb && model.hdThumb.id === model.id ? model.hdThumb : null;
+            const loadTh = model.state === 'preparing' && model.id ? (hd || model.thumbs[model.id] || (model.wantThumb(model.id), null)) : null;
             const loadPic = loadTh && cv.place ? slot(model.id, loadTh) : null;
-            // Keep loading background solid black: one thumbnail draw, no full-screen texture or dim overlay.
+            if (loadPic !== null && loadPic !== undefined) { cv.picture(loadPic, 0, 0, SW, SH, 0); cv.fillRect(0, 0, SW, SH, '#000000c8'); }
             // top: back to the list, the title and channel over a scrim
             cv.gradientRect(0, 0, SW, 160, [[0, '#000000d8'], [1, '#00000000']]);
             const bx = LX + 44, by = 52, topAt = cv.targets.length;
@@ -2185,8 +2187,12 @@ mgu.run({
                     cv.roundRect(tx + tw - dw - 12, ty + th - 44, dw, 32, 8, '#000000cc');
                     cv.text(dt, tx + tw - dw / 2 - 12, ty + th - 21, 20, '#ffffff', { literal: true, font: 'bold', align: 'center' });
                 }
-                const snap = (n) => Math.round(n * s) / s;
-                const crisp = (str, x, y, size, color, opts) => cv.text(str, snap(x), snap(y), snap(size), color, opts);
+                const crisp = (str, x, y, size, color, opts) => {
+                    const ts = cv.textScale;
+                    cv.xf(1, 0, 0);
+                    try { if (typeof ts === 'number') cv.textScale = 1; return cv.text(str, Math.round(x * s), Math.round(y * s), Math.max(1, Math.round(size * s)), color, opts); }
+                    finally { if (typeof ts === 'number') cv.textScale = ts; cv.xf(s, 0, 0); }
+                };
                 const lx = tx + tw + 48, lw = Math.max(200, SW - lx - 60);
                 const tl = paragraph(cv, String(model.title || it.title || ''), 34, lw).slice(0, Math.max(1, Math.min(3, Math.floor((by2 - 54 - ty - 146) / 44))));
                 tl.forEach((l, i) => crisp(fit(cv, l, 34, lw, LIT), lx, ty + 40 + i * 44, 34, '#ffffff', LIT));
