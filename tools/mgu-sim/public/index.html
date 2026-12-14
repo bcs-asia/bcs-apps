@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BCS MGU Simulator</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="stripes"><i></i><i></i><i></i></span><b>BCS</b> MGU Simulator</div>
+  <div class="seg" id="carSeg" role="tablist" aria-label="Car"></div>
+  <div class="seg" id="viewSeg" role="tablist" aria-label="View">
+    <button data-view="cockpit" class="on">Cockpit</button><button data-view="cid">CID</button><button data-view="kombi">Kombi</button><button data-view="hud">HUD</button>
+  </div>
+  <div class="status"><span id="appStatus">No app running</span><span id="conn" class="dot" title="Simulator connection"></span></div>
+</header>
+
+<main>
+  <section class="stage" id="stage">
+    <div class="cockpit" id="cockpit">
+      <div class="disp hud" id="hudWrap"><div class="label">HUD</div><div class="frame"><canvas id="hud"></canvas><div class="web" id="webHud"></div></div></div>
+      <div class="dash">
+        <div class="disp kombi" id="kombiWrap"><div class="label" id="kombiLabel">Kombi 12.3"</div><div class="frame"><canvas id="kombi"></canvas><div class="web" id="webKombi"></div></div></div>
+        <div class="disp cid" id="cidWrap"><div class="label" id="cidLabel">CID</div><div class="frame"><canvas id="cid"></canvas><div class="web" id="webCid"></div></div></div>
+      </div>
+    </div>
+    <div class="controller" id="controller">
+      <div class="keys left">
+        <button data-hmi="home" title="MENU (H)">MENU</button>
+        <button data-hmi="back" title="BACK (Backspace)">BACK</button>
+        <button data-ccu="longpress" title="Long press">HOLD</button>
+      </div>
+      <div class="knob" id="knob" title="iDrive controller: wheel or drag to turn, click to press; arrows tilt">
+        <button class="tilt n" data-ccu="n" aria-label="Tilt up">▲</button>
+        <button class="tilt w" data-ccu="w" aria-label="Tilt left">◀</button>
+        <div class="dial" id="dial"><div class="grip"></div><span>iDrive</span></div>
+        <button class="tilt e" data-ccu="e" aria-label="Tilt right">▶</button>
+        <button class="tilt s" data-ccu="s" aria-label="Tilt down">▼</button>
+      </div>
+      <div class="keys right">
+        <button data-ccu="left" title="Turn left (, or [)">⟲ Turn</button>
+        <button data-ccu="right" title="Turn right (. or ])">Turn ⟳</button>
+        <button data-ccu="press" title="Press (Enter)">PUSH</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <nav class="tabs" id="tabs">
+      <button data-tab="apps" class="on">Apps</button><button data-tab="vehicle">Vehicle</button><button data-tab="displays">Displays</button><button data-tab="app">App</button><button data-tab="log">Log</button>
+    </nav>
+
+    <div class="tab on" id="tab-apps">
+      <h3>This repository</h3>
+      <div class="list" id="repoApps"></div>
+      <h3>Imported</h3>
+      <div class="list" id="pkgApps"><p class="muted">None yet.</p></div>
+      <label class="drop" id="drop">Drop a <b>.tgz</b> / <b>.mgu</b> package here, or <u>choose a file</u><input type="file" id="file" accept=".tgz,.mgu,.gz,.tar"></label>
+      <h3>From a Store catalog</h3>
+      <div class="row"><select id="catSel"></select><button id="catLoad">Open</button></div>
+      <div class="row"><input id="catUrl" placeholder="https://…/catalog.json"><button id="catAdd">Add</button></div>
+      <div class="list" id="catItems"></div>
+      <p class="muted small">Apps built on the MGU app kit run for real. Tools and services (the BCS TUBE service, mgu-render, node) and apps on other frameworks need the car.</p>
+    </div>
+
+    <div class="tab" id="tab-vehicle">
+      <div class="row wrap">
+        <button class="pill" id="demo">▶ Demo drive</button>
+        <button class="pill" data-quick="park">Parked</button>
+        <button class="pill" data-quick="city">City 50</button>
+        <button class="pill" data-quick="hwy">Highway 110</button>
+      </div>
+      <h3>Drive mode</h3>
+      <div class="seg full" id="modeSeg"><button data-mode="eco">ECO PRO</button><button data-mode="comfort" class="on">COMFORT</button><button data-mode="sport">SPORT</button><button data-mode="sportplus">SPORT+</button></div>
+      <h3>Gear</h3>
+      <div class="seg full" id="gearSeg"><button data-gear="P" class="on">P</button><button data-gear="R">R</button><button data-gear="N">N</button><button data-gear="D">D</button><button data-gear="M">M</button></div>
+      <div class="sliders" id="sliders"></div>
+      <h3>Navigation (Kombi + HUD)</h3>
+      <div class="seg full" id="navSrc"><button data-src="bmw" class="on">BMW Maps</button><button data-src="waze">Waze</button><button data-src="google">Google Maps</button><button data-src="off">Off</button></div>
+      <div class="row"><select id="routeSel"></select><button id="routeReset">Restart</button></div>
+      <h3>Light</h3>
+      <div class="seg full" id="daySeg"><button data-day="1" class="on">Day</button><button data-day="0">Night</button></div>
+    </div>
+
+    <div class="tab" id="tab-displays">
+      <h3>Kombi centre</h3>
+      <div class="seg full" id="kMode"><button data-k="nav" class="on">Turn card</button><button data-k="map">Map</button><button data-k="fullmap">Full-screen map</button><button data-k="media">Media</button><button data-k="mirror">CID video</button><button data-k="web">Web page</button></div>
+      <h3>HUD</h3>
+      <div class="seg full" id="hMode"><button data-h="std" class="on">Standard</button><button data-h="nav">Navigation</button><button data-h="sport">Sport</button><button data-h="web">Web page</button><button data-h="off">Off</button></div>
+      <h3>Web prototypes</h3>
+      <p class="muted small">Load a page (your own cluster or HUD design, a cluster-render stream page…) into a display. It gets the vehicle state 10× a second by <code>postMessage</code> - see README.</p>
+      <div class="row"><select id="webTarget"><option value="kombi">Kombi centre</option><option value="kombifull">Kombi full</option><option value="hud">HUD</option><option value="cid">CID (over the app)</option></select></div>
+      <div class="row"><input id="webUrl" placeholder="http://localhost:5173/cluster.html"><button id="webGo">Load</button><button id="webClear">Clear</button></div>
+      <h3>CID overlays</h3>
+      <label class="check"><input type="checkbox" id="showClaims"> Touch areas the app claims</label>
+      <label class="check"><input type="checkbox" id="showFps" checked> Frame time</label>
+      <h3>Snapshot</h3>
+      <div class="row wrap"><button id="shotCid">CID PNG</button><button id="shotKombi">Kombi PNG</button><button id="shotHud">HUD PNG</button></div>
+    </div>
+
+    <div class="tab" id="tab-app">
+      <div id="appInfo" class="muted">Start an app to see its settings, screens and renderer.</div>
+      <div id="appSettings"></div>
+      <h3>HMI buttons of this screen</h3>
+      <div class="row wrap" id="appButtons"></div>
+      <h3>Renderer</h3>
+      <pre id="rendererInfo" class="mono small">-</pre>
+      <div class="row wrap"><button id="stopApp" class="danger">Stop app</button><button id="restartApp">Restart</button></div>
+    </div>
+
+    <div class="tab" id="tab-log">
+      <div class="row"><select id="logLevel"><option value="debug">All</option><option value="info" selected>Info +</option><option value="warn">Warnings +</option><option value="error">Errors</option></select><button id="logClear">Clear</button></div>
+      <div id="log" class="log mono"></div>
+    </div>
+  </aside>
+</main>
+<div id="toast" class="toast"></div>
+<script src="vehicle.js"></script>
+<script src="kombi.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

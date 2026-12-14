@@ -6,6 +6,7 @@ Apps by BCS Automotive Solutions for BMW MGU head units (iDrive 7 / iDrive 8).
 |---|---|---|
 | `id7/` | BCS YouTube 1.0.2 for iDrive 7: app `bcs_youtube`, service `bcs-youtube-d` 0.5.12 | ID7 |
 | `id8/` | BCS YouTube 1.0.2 for iDrive 8: app `bcs_youtube8`, service `bcs-youtube-d` 0.5.3 | ID8 |
+| `tools/mgu-sim/` | **BCS MGU Simulator**: iDrive 7 / iDrive 8 CID, Kombi and HUD on a PC - runs the apps for real (`node tools/mgu-sim/sim.js`, see its README) | PC |
 | `worker/bcs-logs/` | Cloudflare Worker that receives "Send logs" reports from cars and files them in the private repo `bcs-asia/bcs-logs` | server |
 
 BCS YouTube is a GPL-3.0-or-later reskin of [RideTube by JustAnotherPU](https://github.com/JustAnotherPU/ridetube)
