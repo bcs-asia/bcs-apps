@@ -1,0 +1,141 @@
+{
+  "id": "bcs-nav-d",
+  "kind": "tool",
+  "version": "0.2.0",
+  "license": "GPL-3.0-or-later",
+  "title": "BCS NAV service",
+  "description": "The car side of BCS NAV: the phone's map full size between the cluster's dials, the turn card and arrival time on the HUD, BCS TUBE's picture on the cluster and the HUD while parked. Draws through bcs-nav-render; reads the navigation's guidance (bcs-nav-guide). Controlled by the BCS NAV app over /run/bcs-nav-d/ctl.sock",
+  "requires": {
+    "mgu-deploy": "0.8.35",
+    "bcs-nav-render": "0.9.7",
+    "bcs-nav-map": "0.17.0"
+  },
+  "uninstallable": true,
+  "mguHmi": [
+    "ID7"
+  ],
+  "files": [
+    {
+      "path": "clusterd.js",
+      "from": "clusterd.js",
+      "mode": "0644"
+    },
+    {
+      "path": "layout.js",
+      "from": "layout.js",
+      "mode": "0644"
+    },
+    {
+      "path": "mgvf.js",
+      "from": "mgvf.js",
+      "mode": "0644"
+    },
+    {
+      "path": "heartbeat.js",
+      "from": "heartbeat.js",
+      "mode": "0644"
+    },
+    {
+      "path": "component.json",
+      "from": "component.json",
+      "mode": "0644"
+    },
+    {
+      "path": "vendor/cluster_render_client.js",
+      "from": "vendor/cluster_render_client.js",
+      "mode": "0644"
+    },
+    {
+      "path": "vendor/LICENSE-MPL-2.0.txt",
+      "from": "vendor/LICENSE-MPL-2.0.txt",
+      "mode": "0644"
+    },
+    {
+      "path": "bcs-nav-guide",
+      "from": "guide/build/target/bcs-nav-guide",
+      "mode": "0755"
+    },
+    {
+      "path": "fonts/card-ja.font",
+      "from": "../bcs-nav-map/fonts/card-ja.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-zh-hant.font",
+      "from": "../bcs-nav-map/fonts/card-zh-hant.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-zh-hans.font",
+      "from": "../bcs-nav-map/fonts/card-zh-hans.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-ko.font",
+      "from": "../bcs-nav-map/fonts/card-ko.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-ar.font",
+      "from": "../bcs-nav-map/fonts/card-ar.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-he.font",
+      "from": "../bcs-nav-map/fonts/card-he.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-th.font",
+      "from": "../bcs-nav-map/fonts/card-th.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/LICENSE-OFL-1.1.txt",
+      "from": "../bcs-nav-map/LICENSES/OFL-1.1.txt",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/LICENSE-Apache-2.0.txt",
+      "from": "../bcs-nav-map/LICENSES/Apache-2.0.txt",
+      "mode": "0644"
+    },
+    {
+      "path": "check.sh",
+      "from": "check.sh",
+      "mode": "0755"
+    },
+    {
+      "path": "LICENSE",
+      "from": "../../LICENSE",
+      "mode": "0644"
+    }
+  ],
+  "check": [
+    "check.sh"
+  ],
+  "units": [
+    {
+      "name": "bcs-nav-d.service",
+      "from": "systemd/bcs-nav-d.service"
+    },
+    {
+      "name": "bcs-nav-guide.service",
+      "from": "systemd/bcs-nav-guide.service"
+    }
+  ],
+  "enable": [
+    {
+      "unit": "bcs-nav-d.service",
+      "target": "multi-user.target"
+    },
+    {
+      "unit": "bcs-nav-guide.service",
+      "target": "multi-user.target"
+    }
+  ],
+  "restart": [
+    "bcs-nav-guide.service",
+    "bcs-nav-d.service"
+  ]
+}

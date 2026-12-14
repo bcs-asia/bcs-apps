@@ -57,7 +57,7 @@ function defaults() {
         cacheDir: env.MGU_YT_CACHE || '/var/opt/bcs-youtube-d/cache',
         logDir: env.MGU_YT_LOGDIR || '/var/opt/bcs-youtube-d/log',
         sock: env.MGU_YT_SOCK || '/run/bcs-youtube-d/ctl.sock',
-        clusterWantFile: env.MGU_YT_CLUSTER_WANT !== undefined ? env.MGU_YT_CLUSTER_WANT : '/run/bcs-cluster-d/video-wanted',
+        clusterWantFile: env.MGU_YT_CLUSTER_WANT !== undefined ? env.MGU_YT_CLUSTER_WANT : '/run/bcs-nav-d/video-wanted',
         sockGid: 12202, // tm_oap_app
         accountFile: env.MGU_YT_ACCOUNT || '/var/opt/bcs-youtube-d/state/account.json',
         reportUrl: env.MGU_YT_REPORT_URL || REPORT_URL,
@@ -1900,7 +1900,7 @@ Daemon.prototype.start = async function () {
     // the uplink learns our fetch uid at start (its 5 s rescan), before anyone signs in
     if (this.childFetch && this.fetchUid === null) { try { this.fetchUid = pickFetchUid(this.opts); } catch (e) { this.log('internet uid: ' + e.message); } }
     this.timers.push(setInterval(() => this.guard(() => this.watchdog()), 1000));
-    this.timers.push(setInterval(() => this.guard(() => this.clusterTick()), 1000));   // BCS CLUSTER's ask (clusterWants)
+    this.timers.push(setInterval(() => this.guard(() => this.clusterTick()), 1000));   // BCS NAV's ask (clusterWants)
     this.timers.push(setInterval(() => this.guard(() => this.keepWarm()), this.opts.tickMs));
     this.timers.push(setInterval(() => this.guard(() => this.lockSocket()), this.opts.tickMs));   // a reinstall can change the app's uid
     this.ytdlpNext = Date.now() + this.opts.ytdlpFirstMs;
@@ -3804,8 +3804,8 @@ Daemon.prototype.setVideo = function (on) {
     this.videoApp = on;
     this.applyVideo();
 };
-// BCS CLUSTER (bcs-cluster-d) wants the picture on the instrument cluster / HUD while the car is parked: it touches
-// /run/bcs-cluster-d/video-wanted every second (its own check of the car's speed). Fresh (under 3 s), the picture is
+// BCS NAV (bcs-nav-d) wants the picture on the instrument cluster / HUD while the car is parked: it touches
+// /run/bcs-nav-d/video-wanted every second (its own check of the car's speed). Fresh (under 3 s), the picture is
 // decoded even with BCS TUBE's player off the centre screen; stale or gone, only the app's own ask counts.
 Daemon.prototype.clusterWants = function () {
     const f = this.opts.clusterWantFile;
@@ -3816,7 +3816,7 @@ Daemon.prototype.clusterTick = function () {
     const w = this.clusterWants();
     if (w === this.videoCluster) return;
     this.videoCluster = w;
-    this.log('BCS CLUSTER ' + (w ? 'wants' : 'no longer wants') + ' the picture');
+    this.log('BCS NAV ' + (w ? 'wants' : 'no longer wants') + ' the picture');
     this.applyVideo();
 };
 Daemon.prototype.applyVideo = function () {

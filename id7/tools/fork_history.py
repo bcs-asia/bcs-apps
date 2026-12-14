@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""The earlier releases bcs-cluster-map's tests upgrade from, for BCS's fork.
+"""The earlier releases bcs-nav-map's tests upgrade from, for BCS's fork.
 
-The patcher's tests (native/bcs-cluster-map/patch/test: earlier_patcher.js, rollback*, recovery) run the code of
+The patcher's tests (native/bcs-nav-map/patch/test: earlier_patcher.js, rollback*, recovery) run the code of
 earlier releases against this one: a car can hold what an earlier release wrote. BCS's fork has the same history as
 the code it came from, so its earlier releases are Robert Nisipeanu's waze-on-cluster@<v> releases with BCS's names
-(fork_rename.py). This makes a local git repository (default native/bcs-cluster-map/build/history; never pushed)
-with one commit per release, tagged bcs-cluster-map@<v>, holding native/bcs-cluster-map and native/bcs-cluster-render
+(fork_rename.py). This makes a local git repository (default native/bcs-nav-map/build/history; never pushed)
+with one commit per release, tagged bcs-nav-map@<v>, holding native/bcs-nav-map and native/bcs-nav-render
 as they were then, renamed. The tests find it through release_tags.js (BCS_MAP_HISTORY).
 
     python3 tools/fork_history.py [--out DIR] [--upstream URL]
@@ -24,7 +24,7 @@ def git(args, cwd, **kw):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--out', default=os.path.join(ROOT, 'native', 'bcs-cluster-map', 'build', 'history'))
+    ap.add_argument('--out', default=os.path.join(ROOT, 'native', 'bcs-nav-map', 'build', 'history'))
     ap.add_argument('--upstream', default='https://github.com/robertnisipeanu/idrive-apps')
     a = ap.parse_args()
     out = a.out
@@ -36,11 +36,11 @@ def main():
         git(['remote', 'add', 'upstream', a.upstream], out)
     git(['fetch', '-q', '--filter=blob:none', 'upstream', '+refs/tags/waze-on-cluster@*:refs/upstream/waze-on-cluster@*'], out)
     ups = [r.split('refs/upstream/')[1] for r in git(['for-each-ref', '--format=%(refname)', 'refs/upstream/'], out).split()]
-    have = set(git(['tag', '-l', 'bcs-cluster-map@*'], out).split())
+    have = set(git(['tag', '-l', 'bcs-nav-map@*'], out).split())
     made = 0
     for u in sorted(ups):
         v = u.split('@', 1)[1]
-        tag = 'bcs-cluster-map@' + v
+        tag = 'bcs-nav-map@' + v
         if tag in have:
             continue
         with tempfile.TemporaryDirectory() as tmp:
@@ -58,7 +58,7 @@ def main():
                                env=dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)).stdout.strip()
             git(['tag', tag, c], out)
             made += 1
-    print('%s: %d release tags (%d new)' % (out, len(git(['tag', '-l', 'bcs-cluster-map@*'], out).split()), made))
+    print('%s: %d release tags (%d new)' % (out, len(git(['tag', '-l', 'bcs-nav-map@*'], out).split()), made))
 
 
 if __name__ == '__main__':

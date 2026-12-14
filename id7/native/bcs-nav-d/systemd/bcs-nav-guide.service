@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=bcs-nav-guide: the navigation's next turn and arrival time for BCS NAV (reads SOME/IP only)
+After=local-fs.target
+
+[Service]
+# uid 5000: its vsomeip policy allows reading the navigation's Guidance / GuidanceEventList and KombiIF's clock
+User=hmi_5000
+Group=hmi_5000
+RuntimeDirectory=bcs-nav-guide
+RuntimeDirectoryMode=0755
+ExecStart=/var/opt/bcs-nav-d/current/bcs-nav-guide --out /run/bcs-nav-guide
+Slice=standard.slice
+MemoryLimit=64M
+NoNewPrivileges=yes
+ProtectHome=yes
+Restart=on-failure
+RestartSec=5
+LimitCORE=1
+
+[Install]
+WantedBy=multi-user.target

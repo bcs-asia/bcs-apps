@@ -128,7 +128,7 @@ BCS TUBE 1.0.14 (iDrive 7), service bcs-youtube-d 0.5.18, 2026-12-14:
 - test_ytd's "wrong clock" check no longer reads the fake job's file half-written (it failed now and then).
 
 bcs-youtube-d 0.5.19 (iDrive 7), 2026-12-14:
-- BCS CLUSTER: while /run/bcs-cluster-d/video-wanted is fresh (under 3 s; bcs-cluster-d touches it every second only
+- BCS NAV: while /run/bcs-nav-d/video-wanted is fresh (under 3 s; bcs-nav-d touches it every second only
   while its app says the car is parked), the picture is decoded with BCS TUBE's player off the centre screen too, so
-  BCS CLUSTER can show it on the instrument cluster / HUD. Stale or missing: as before (only the app's own ask).
+  BCS NAV can show it on the instrument cluster / HUD. Stale or missing: as before (only the app's own ask).
 - Not tested on a car.

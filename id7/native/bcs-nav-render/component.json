@@ -1,0 +1,73 @@
+{
+  "id": "bcs-nav-render",
+  "kind": "tool",
+  "version": "0.9.7",
+  "title": "BCS NAV Renderer",
+  "description": "BCS's own cluster renderer (from Robert Nisipeanu's cluster-render, GPL/MPL): draws BCS NAV's and its map's layers on the instrument cluster and the HUD",
+  "mguHmi": [
+    "ID7",
+    "ID8"
+  ],
+  "requires": {
+    "mgu-deploy": "0.4.0"
+  },
+  "uninstallable": true,
+  "build": [
+    "make",
+    "target"
+  ],
+  "files": [
+    {
+      "path": "bcs-nav-render",
+      "from": "build/target/bcs-nav-render",
+      "mode": "0755"
+    },
+    {
+      "path": "bcs-nav-render-idrive7",
+      "from": "build/target/bcs-nav-render-idrive7",
+      "mode": "0755"
+    },
+    {
+      "path": "bcs-nav-render-idrive8",
+      "from": "build/target/bcs-nav-render-idrive8",
+      "mode": "0755"
+    },
+    {
+      "path": "bcs-nav-render.conf",
+      "from": "bcs-nav-render.conf",
+      "mode": "0644"
+    },
+    {
+      "path": "cluster_render_client.js",
+      "from": "js/cluster_render_client.js",
+      "mode": "0644"
+    },
+    {
+      "path": "cluster_render_text.js",
+      "from": "js/cluster_render_text.js",
+      "mode": "0644"
+    }
+  ],
+  "units": [
+    {
+      "name": "bcs-nav-render.socket",
+      "from": "systemd/bcs-nav-render.socket"
+    },
+    {
+      "name": "bcs-nav-render.service",
+      "from": "systemd/bcs-nav-render.service"
+    }
+  ],
+  "enable": [
+    {
+      "unit": "bcs-nav-render.socket",
+      "target": "sockets.target"
+    }
+  ],
+  "recmgr": [
+    "bcs-nav-render"
+  ],
+  "restart": [
+    "bcs-nav-render.service"
+  ]
+}

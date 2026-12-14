@@ -1,0 +1,156 @@
+'use strict';
+// bcs-nav-d against a fake cluster-render (its socket's binary messages read back), a fake app, a fake guide card
+// and a fake BCS TUBE frame file. No car needed:  node test/test_clusterd.js
+const assert = require('assert');
+const fs = require('fs');
+const net = require('net');
+const os = require('os');
+const path = require('path');
+const L = require('../layout.js');
+const V = require('../mgvf.js');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms, what) { const end = Date.now() + (ms || 3000); while (!fn()) { if (Date.now() > end) throw new Error('timed out: ' + what); await sleep(10); } }
+
+function fakeRender(sock) {
+    const r = { msgs: [], frames: [] };
+    r.server = net.createServer((c) => {
+        r.conn = c;
+        let buf = Buffer.alloc(0);
+        c.on('data', (d) => {
+            buf = Buffer.concat([buf, d]);
+            while (buf.length >= 5) {
+                const n = buf.readUInt32LE(0);
+                if (buf.length < 4 + n) break;
+                const t = buf[4], body = buf.slice(5, 4 + n);
+                buf = buf.slice(4 + n);
+                if (t === 0x4a) {
+                    const m = JSON.parse(body.toString('utf8'));
+                    r.msgs.push(m);
+                    if (m.op === 'hello') c.write(ev({ ev: 'hello', proto: 1, backend: 'id7', targets: 'map:1088x480,panel:1920x720,hud:800x480', host_layers: 1, host_hide: 1 }));
+                } else if (t === 0x46) r.frames.push({ ref: body.readUInt32LE(0), bytes: body.length - 14 - body.readUInt16LE(12) * 8 });
+            }
+        });
+        c.on('error', () => {});
+    });
+    const ev = (o) => { const b = Buffer.from(JSON.stringify(o)); const m = Buffer.alloc(5 + b.length); m.writeUInt32LE(b.length + 1, 0); m[4] = 0x4a; b.copy(m, 5); return m; };
+    r.ops = (op) => r.msgs.filter((m) => m.op === op);
+    r.layer = (pred) => r.ops('layer').find(pred);
+    r.lastSet = (ref) => Object.assign.apply(null, [{}].concat(r.msgs.filter((m) => m.ref === ref && (m.op === 'layer' || m.op === 'set'))));
+    return new Promise((res) => r.server.listen(sock, () => res(r)));
+}
+
+function mgvf(file, w, h, seq, format) {
+    const fb = w * h * 3 / 2, b = Buffer.alloc(64 + 3 * fb, 128);
+    [V.MAGIC, 1, w, h, seq, seq % 3, 3, 1, 0, format || 0].forEach((v, i) => b.writeUInt32LE(v >>> 0, i * 4));
+    fs.writeFileSync(file + '.tmp', b); fs.renameSync(file + '.tmp', file);
+}
+
+(async () => {
+    /* layout */
+    const s = L.clean({});
+    let p = L.plan({ s: s, parked: true, video: null, card: null });
+    assert.ok(!p.full && !p.host && !p.video.length, 'normal map: Maps on cluster draws it, nothing of ours');
+    p = L.plan({ s: L.clean({ size: 'full' }), card: { kind: 'left' } });
+    assert.deepStrictEqual(p.full, L.FULL, 'full: the middle of the panel');
+    assert.deepStrictEqual(p.host.part, { src_x: 136, src_y: 0, src_w: 816, src_h: 480 }, 'the map\'s middle, cut to the rect\'s shape');
+    assert.ok(p.fullCard && p.hudCard, 'cards on the full map and the HUD');
+    p = L.plan({ s: L.clean({ size: 'full', show: 'hud' }) });
+    assert.ok(!p.full, 'HUD only: no full size on the cluster');
+    p = L.plan({ s: L.clean({ source: 'video', show: 'both' }), parked: false, video: { w: 1600, h: 520 } });
+    assert.ok(!p.video.length && p.why === 'parked' && !p.wantVideo, 'moving: no picture, none asked for');
+    p = L.plan({ s: L.clean({ source: 'video', show: 'both' }), parked: true, video: { w: 1600, h: 520 }, targets: 'hud:480x240' });
+    assert.deepStrictEqual(p.video.map((v) => v.target), ['map', 'hud'], 'parked: on the map slot and the HUD');
+    assert.ok(p.video[1].rect.w <= 480 && p.video[1].rect.h <= 240, 'fitted into the F Series HUD');
+    assert.ok(p.wantVideo, 'the picture asked of BCS TUBE');
+    p = L.plan({ s: L.clean({ size: 'full' }), locked: true, card: { kind: 'left' } });
+    assert.ok(!p.full && !p.hudCard, 'locked: nothing');
+    assert.deepStrictEqual(L.fullRect({ full: { x: 5000, y: -3, w: 10, h: 99999 } }), { x: 1600, y: 0, w: 320, h: 720 }, 'layout.json kept sane');
+    console.log('ok   layout');
+    /* mgvf */
+    {
+        const w = 8, h = 4, src = Buffer.alloc(w * h * 3 / 2);
+        for (let i = 0; i < w * h; i++) src[i] = i;
+        const u = w * h; for (let i = 0; i < 8; i++) { src[u + i] = 100 + i; src[u + 8 + i] = 200 + i; }   // I420: U 4x2, V 4x2
+        const o = V.outSize(w, h), out = V.toAtlas(src, w, h, 0, o, Buffer.alloc(w * h * 3 / 2));
+        assert.deepStrictEqual([...out.slice(32, 40)], [100, 101, 102, 103, 200, 201, 202, 203], 'I420: a row of U then V');
+        const nv = Buffer.from(src); for (let i = 0; i < 8; i++) { nv[u + 2 * i] = 100 + i; nv[u + 2 * i + 1] = 200 + i; }
+        const o2 = V.toAtlas(nv, w, h, 1, o, Buffer.alloc(w * h * 3 / 2));
+        assert.deepStrictEqual([...o2.slice(32, 40)], [100, 101, 102, 103, 200, 201, 202, 203], 'NV12: the pairs split');
+        assert.deepStrictEqual(V.outSize(2560, 1440), { w: 1280, h: 720, step: 2 }, 'too big: halved');
+        assert.deepStrictEqual(V.outSize(1602, 520), { w: 1600, h: 520, step: 1 }, 'width to a multiple of 4');
+        console.log('ok   mgvf: I420 / NV12 to the atlas');
+    }
+    /* the service */
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clusterd-'));
+    const F = (n) => path.join(dir, n);
+    const r = await fakeRender(F('render.sock'));
+    Object.assign(process.env, { BCS_CLUSTER_SOCK: F('ctl.sock'), BCS_CLUSTER_STATE: F('state'), BCS_CLUSTER_LAYOUT: F('layout.json'), BCS_CLUSTER_CR: F('render.sock'),
+        BCS_CLUSTER_VIDEO: F('video'), BCS_CLUSTER_CARD: F('card.json'), BCS_CLUSTER_WANT: F('want'), BCS_CLUSTER_GROUP: 'nogroup-x' });
+    delete require.cache[require.resolve('../clusterd.js')];
+    const { Service, OPTS } = require('../clusterd.js');
+    fs.mkdirSync(F('state'));
+    const svc = new Service(OPTS); svc.start();
+    await until(() => r.ops('hello').length, 3000, 'hello to the renderer');
+    const app = net.connect(F('ctl.sock')); let st = null, abuf = '';
+    app.setEncoding('utf8'); app.on('data', (d) => { abuf += d; let i; while ((i = abuf.indexOf('\n')) >= 0) { st = JSON.parse(abuf.slice(0, i)); abuf = abuf.slice(i + 1); } });
+    const say = (o) => app.write(JSON.stringify(o) + '\n');
+    await until(() => st, 2000, 'status to the app');
+    // a card from the guide
+    const card = { kind: 'left', distance: '200 m', road: 'Jalan Ampang', arrival: '18:42', remaining: '12 min', rgba: Buffer.alloc(360 * 56 * 4, 9).toString('base64'), compact: Buffer.alloc(360 * 34 * 4, 9).toString('base64') };
+    fs.writeFileSync(F('card.json'), JSON.stringify(card));
+    await until(() => r.layer((m) => m.target === 'hud' && m.kind === 'image'), 3000, 'the HUD card');
+    assert.ok(st && st.guide && st.guide.road === 'Jalan Ampang', 'the card in the status');
+    // the heartbeat: 200 m (from beyond 500 m) -> the HUD card's layer swells and comes back
+    {
+        const hud = r.layer((m) => m.target === 'hud' && m.kind === 'image');
+        fs.writeFileSync(F('card.json'), JSON.stringify(Object.assign({}, card, { distance: '900 m' })));
+        await sleep(1200);
+        fs.writeFileSync(F('card.json'), JSON.stringify(Object.assign({}, card, { distance: '250 m', road: 'Jalan Ampang' })));
+        await until(() => r.msgs.some((m) => m.op === 'set' && m.ref === hud.ref && m.sx > 1.05), 3000, 'the card beats');
+        await until(() => r.lastSet(hud.ref).sx === 1, 4000, 'and rests after its 3 beats');
+        console.log('ok   heartbeat: the HUD card beats within 300 m, then rests');
+    }
+    // full size: the backdrop, the host, the card on the panel
+    say({ cmd: 'set', size: 'full' });
+    await until(() => r.ops('host').length, 2000, 'the map hosted');
+    assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: 416, y: 40, w: 1088, h: 640, src_x: 136, src_y: 0, src_w: 816, src_h: 480, shown: 1 });
+    const bg = r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.iw === 8);
+    assert.ok(bg, 'the black backdrop');
+    assert.ok(r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.ih === 56), 'the card at the top of it');
+    assert.ok(JSON.parse(fs.readFileSync(F('state/settings.json'))).size === 'full', 'kept');
+    say({ cmd: 'set', size: 'normal' });
+    await until(() => r.ops('unhost').length, 2000, 'normal: unhosted');
+    assert.strictEqual(r.lastSet(bg.ref).visible, 0, 'the backdrop hidden');
+    // video: parked, frames moving -> a video layer on the map slot, frames sent, BCS TUBE asked for the picture
+    say({ cmd: 'set', source: 'video' }); say({ cmd: 'drive', parked: true });
+    let seq = 1; mgvf(F('video'), 1600, 520, seq);
+    const pump = setInterval(() => { say({ cmd: 'drive', parked: true }); mgvf(F('video'), 1600, 520, ++seq); }, 70);
+    await until(() => r.layer((m) => m.kind === 'video' && m.target === 'map'), 3000, 'a video layer on the map slot');
+    const vl = r.layer((m) => m.kind === 'video' && m.target === 'map');
+    assert.deepStrictEqual([vl.vw, vl.vh, vl.exclusive, vl.klass === undefined ? 'overlay' : vl.klass], [1600, 520, 1, 'overlay']);
+    await until(() => r.frames.some((f) => f.ref === vl.ref && f.bytes === 1600 * 520 * 1.5), 3000, 'frames sent');
+    await until(() => fs.existsSync(F('want')), 2000, 'video-wanted touched for bcs-youtube-d');
+    assert.strictEqual(st.video, 'showing');
+    // moving: hidden, the map shows again, BCS TUBE no longer asked
+    clearInterval(pump);
+    const pump2 = setInterval(() => { say({ cmd: 'drive', parked: false }); mgvf(F('video'), 1600, 520, ++seq); }, 70);
+    await until(() => r.lastSet(vl.ref).visible === 0, 3000, 'moving: the picture hidden');
+    await until(() => !fs.existsSync(F('want')), 2000, 'video-wanted gone');
+    assert.strictEqual(st.video, 'parked');
+    clearInterval(pump2);
+    // no heartbeat at all (the app gone): no picture either
+    say({ cmd: 'drive', parked: true });
+    await sleep(2800);
+    assert.ok(!svc.parkedNow(), 'a stale heartbeat counts as moving');
+    // the lock: everything hidden
+    say({ cmd: 'set', source: 'map', size: 'full' });
+    await until(() => r.ops('host').length >= 2, 2000, 'hosted again');
+    say({ cmd: 'lock', on: true });
+    await until(() => r.ops('unhost').length >= 2, 2000, 'locked: unhosted');
+    const hc = r.layer((m) => m.target === 'hud' && m.kind === 'image');
+    await until(() => r.lastSet(hc.ref).visible === 0, 2000, 'locked: the HUD card hidden');
+    console.log('ok   service: HUD card, full size host and card, BCS TUBE parked only with its heartbeat file, the lock');
+    svc.stop(); app.destroy(); r.server.close();
+    process.exit(0);
+})().catch((e) => { console.error(e); process.exit(1); });
