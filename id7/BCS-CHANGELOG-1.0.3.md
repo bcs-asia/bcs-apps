@@ -126,3 +126,9 @@ BCS TUBE 1.0.14 (iDrive 7), service bcs-youtube-d 0.5.18, 2026-12-14:
   top bar title and channel too (32 / 24 px).
 - The app reads lines up to 2 MB (the 640x360 picture is 1.23 MB of base64; 1 MB lines were dropped).
 - test_ytd's "wrong clock" check no longer reads the fake job's file half-written (it failed now and then).
+
+bcs-youtube-d 0.5.19 (iDrive 7), 2026-12-14:
+- BCS CLUSTER: while /run/bcs-cluster-d/video-wanted is fresh (under 3 s; bcs-cluster-d touches it every second only
+  while its app says the car is parked), the picture is decoded with BCS TUBE's player off the centre screen too, so
+  BCS CLUSTER can show it on the instrument cluster / HUD. Stale or missing: as before (only the app's own ask).
+- Not tested on a car.

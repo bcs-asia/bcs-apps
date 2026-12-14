@@ -1,0 +1,65 @@
+# Builds BCS CLUSTER for iDrive 7 and publishes the GitHub release the BCS Store reads:
+#   https://github.com/bcs-asia/bcs-apps/releases/download/cluster/catalog.json
+# Run it from the Actions tab: "Build and release BCS CLUSTER" -> Run workflow (tick publish for cars to get it).
+name: Build and release BCS CLUSTER
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to the cluster release (cars can install it)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-cluster
+  cancel-in-progress: false
+
+jobs:
+  cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq file >/dev/null
+          git clone --depth 1 https://github.com/robertnisipeanu/mgu-store "$RUNNER_TEMP/mgu-store"
+          echo "MGU_STORE=$RUNNER_TEMP/mgu-store" >> "$GITHUB_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: oap-sdk placeholder (the car links BMW's own; release strips it from the package)
+        working-directory: id7
+        run: |
+          mkdir -p oap-sdk
+          echo "module.exports = {}; // placeholder" > oap-sdk/index.js
+          echo '{"name":"oap-sdk","version":"0.0.0-placeholder"}' > oap-sdk/package.json
+      - name: App package and its tests
+        working-directory: id7
+        run: |
+          python3 kit/tools/build.py bcs_cluster
+          node kit/tools/test_cluster.js
+      - name: Service bcs-cluster-d (tests, bcs-cluster-guide built in the unit's toolchain image)
+        working-directory: id7/native/bcs-cluster-d
+        run: ./build.sh
+      - name: Release files
+        working-directory: id7
+        run: python3 tools/release_cluster.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bcs-cluster-id7
+          path: id7/dist/release-cluster/
+      - name: Publish release cluster
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view cluster >/dev/null 2>&1 || gh release create cluster --title "BCS CLUSTER for iDrive 7" \
+            --notes "BCS Store catalog for BCS CLUSTER (iDrive 7): https://github.com/${{ github.repository }}/releases/download/cluster/catalog.json"
+          gh release upload cluster id7/dist/release-cluster/* --clobber
