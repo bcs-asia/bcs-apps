@@ -1,0 +1,50 @@
+{
+  "id": "bcs-cluster-d",
+  "kind": "tool",
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "title": "BCS CLUSTER service",
+  "description": "The car side of BCS CLUSTER: the phone's map full size between the cluster's dials, the turn card and arrival time on the HUD, BCS TUBE's picture on the cluster and the HUD while parked. Draws through cluster-render; reads the navigation's guidance (bcs-cluster-guide). Controlled by the BCS CLUSTER app over /run/bcs-cluster-d/ctl.sock",
+  "requires": {
+    "mgu-deploy": "0.8.35",
+    "cluster-render": "0.9.2",
+    "waze-on-cluster": "0.16.6"
+  },
+  "uninstallable": true,
+  "mguHmi": [
+    "ID7"
+  ],
+  "files": [
+    { "path": "clusterd.js", "from": "clusterd.js", "mode": "0644" },
+    { "path": "layout.js", "from": "layout.js", "mode": "0644" },
+    { "path": "mgvf.js", "from": "mgvf.js", "mode": "0644" },
+    { "path": "component.json", "from": "component.json", "mode": "0644" },
+    { "path": "vendor/cluster_render_client.js", "from": "vendor/cluster_render_client.js", "mode": "0644" },
+    { "path": "vendor/LICENSE-MPL-2.0.txt", "from": "vendor/LICENSE-MPL-2.0.txt", "mode": "0644" },
+    { "path": "bcs-cluster-guide", "from": "guide/build/target/bcs-cluster-guide", "mode": "0755" },
+    { "path": "fonts/card-ja.font", "from": "guide/build/upstream/native/waze-on-cluster/fonts/card-ja.font", "mode": "0644" },
+    { "path": "fonts/card-ko.font", "from": "guide/build/upstream/native/waze-on-cluster/fonts/card-ko.font", "mode": "0644" },
+    { "path": "fonts/card-ar.font", "from": "guide/build/upstream/native/waze-on-cluster/fonts/card-ar.font", "mode": "0644" },
+    { "path": "fonts/card-he.font", "from": "guide/build/upstream/native/waze-on-cluster/fonts/card-he.font", "mode": "0644" },
+    { "path": "fonts/card-th.font", "from": "guide/build/upstream/native/waze-on-cluster/fonts/card-th.font", "mode": "0644" },
+    { "path": "fonts/LICENSE-OFL-1.1.txt", "from": "guide/build/upstream/native/waze-on-cluster/LICENSES/OFL-1.1.txt", "mode": "0644" },
+    { "path": "fonts/LICENSE-Apache-2.0.txt", "from": "guide/build/upstream/native/waze-on-cluster/LICENSES/Apache-2.0.txt", "mode": "0644" },
+    { "path": "check.sh", "from": "check.sh", "mode": "0755" },
+    { "path": "LICENSE", "from": "../../LICENSE", "mode": "0644" }
+  ],
+  "check": [
+    "check.sh"
+  ],
+  "units": [
+    { "name": "bcs-cluster-d.service", "from": "systemd/bcs-cluster-d.service" },
+    { "name": "bcs-cluster-guide.service", "from": "systemd/bcs-cluster-guide.service" }
+  ],
+  "enable": [
+    { "unit": "bcs-cluster-d.service", "target": "multi-user.target" },
+    { "unit": "bcs-cluster-guide.service", "target": "multi-user.target" }
+  ],
+  "restart": [
+    "bcs-cluster-guide.service",
+    "bcs-cluster-d.service"
+  ]
+}

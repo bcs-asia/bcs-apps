@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=bcs-cluster-d: BCS CLUSTER (full-size map, HUD turn card, BCS TUBE's picture while parked) through cluster-render
+RequiresMountsFor=/var/opt
+Wants=cluster-render.socket
+After=local-fs.target cluster-render.socket
+
+[Service]
+# nobody: reads BCS TUBE's frame file (ytdec writes it as nobody, 0600); tm_oap_app: cluster-render's socket and ours
+User=nobody
+SupplementaryGroups=tm_oap_app
+ExecStartPre=-+/bin/sh -c 'mkdir -p /var/opt/bcs-cluster-d/state && chown nobody /var/opt/bcs-cluster-d/state && chmod 0700 /var/opt/bcs-cluster-d/state'
+ExecStart=/usr/bin/node /var/opt/bcs-cluster-d/current/clusterd.js
+# ctl.sock (0660, group tm_oap_app) and video-wanted (read by bcs-youtube-d) live here
+RuntimeDirectory=bcs-cluster-d
+RuntimeDirectoryMode=0755
+Slice=standard.slice
+MemoryLimit=128M
+NoNewPrivileges=yes
+ProtectHome=yes
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=5
+LimitCORE=1
+
+[Install]
+WantedBy=multi-user.target

@@ -6,6 +6,7 @@ Apps by BCS Automotive Solutions for BMW MGU head units (iDrive 7 / iDrive 8).
 |---|---|---|
 | `id7/` | BCS YouTube 1.0.2 for iDrive 7: app `bcs_youtube`, service `bcs-youtube-d` 0.5.12 | ID7 |
 | `id8/` | BCS YouTube 1.0.2 for iDrive 8: app `bcs_youtube8`, service `bcs-youtube-d` 0.5.3 | ID8 |
+| `id7/apps/bcs_cluster`, `id7/native/bcs-cluster-d` | BCS CLUSTER 1.0.0 for iDrive 7: the phone's map (CarPlay / Android Auto) on the cluster and HUD, full size, turn card and arrival time, BCS TUBE's picture while parked; app `bcs_cluster`, service `bcs-cluster-d` 0.1.0. Release tag `cluster`: Actions → "Build and release BCS CLUSTER" | ID7 |
 | `worker/bcs-logs/` | Cloudflare Worker that receives "Send logs" reports from cars and files them in the private repo `bcs-asia/bcs-logs` | server |
 
 BCS YouTube is a GPL-3.0-or-later reskin of [RideTube by JustAnotherPU](https://github.com/JustAnotherPU/ridetube)

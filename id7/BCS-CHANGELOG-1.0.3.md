@@ -115,3 +115,9 @@ BCS TUBE 1.0.10 (iDrive 7), 2026-12-13:
 - Next for music (next_pick.js, its own test): the most alike among YouTube's first 20 - a music video, the same scene
   (K-pop by Hangul or its labels: HYBE, SMTOWN, JYP, YG, 1theK, Stone Music, Mnet...), the same script, the same
   artist a little (others of the kind welcome). A K-pop MV is followed by K-pop, C-pop by C-pop.
+
+bcs-youtube-d 0.5.18 (iDrive 7), 2026-12-14:
+- BCS CLUSTER: while /run/bcs-cluster-d/video-wanted is fresh (under 3 s; bcs-cluster-d touches it every second only
+  while its app says the car is parked), the picture is decoded with BCS TUBE's player off the centre screen too, so
+  BCS CLUSTER can show it on the instrument cluster / HUD. Stale or missing: as before (only the app's own ask).
+- Not tested on a car.
