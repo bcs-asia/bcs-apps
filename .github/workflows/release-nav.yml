@@ -12,6 +12,10 @@ on:
       - 'id7/tools/release_nav.py'
       - 'id7/tools/fork_*.py'
       - '.github/workflows/release-nav.yml'
+  # BCS NAV's test channel before it is merged: a push to this branch builds and publishes the nav release (only
+  # cars that added the nav catalog as a source see it; main, BCS TUBE and the Store are not touched)
+  push:
+    branches: [feature/bcs-nav]
   workflow_dispatch:
     inputs:
       publish:
@@ -81,7 +85,7 @@ jobs:
           name: bcs-nav-id7
           path: id7/dist/release-nav/
       - name: Publish release nav
-        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
