@@ -3141,7 +3141,8 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
     const own = restore || { ms: 0, paused: false, height: qualityHeight(quality, readJson(this.opts.leaseFile)) };
     this.restart = own;
     // no YouTube position on the tile (Continue watching): ask the account's History, 2.5 s at most, meanwhile the stop
-    const ask = !restore && this.opts.resume && !(Number(at) > 10000) && this.account.load()
+    const local = this.opts.resume && !restore ? this.positions()[id] : null;
+    const ask = !restore && this.opts.resume && !(Number(at) > 10000) && !(local && !local.done && local.ms > 10000) && this.account.load()
         ? withTimeout(this.account.resumeAt(id), 2500, 'history').catch((e) => { this.log('resume: ' + e.message); return 0; }) : null;
     await Promise.all([this.stop(null), this.stopDownload()]);   // playing always wins: a download starts again later
     if (this.restart !== own) return undefined;   // stopped, or replaced, while the one before stopped
@@ -3382,7 +3383,7 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
             if (p !== this.pct && this.state === 'preparing') { this.pct = p; this.sendState(); }
         };
         const check = () => {
-            if (!started && (audio || head !== null) && (done || this.fetchedMs >= (c.lowMs || 0) + this.opts.startVideoMs)) { started = true; resolve(audio ? null : head); }
+            if (!started && (audio || (head !== null && head > Math.max(startMs, this.restart ? Number(this.restart.ms) || 0 : 0) + this.opts.headMarginMs)) && (done || this.fetchedMs >= (c.lowMs || 0) + this.opts.startVideoMs)) { started = true; resolve(audio ? null : head); }
         };
         const end = (why) => {
             if (child === this.fetcher) {
