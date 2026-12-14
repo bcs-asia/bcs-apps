@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
-const { thumbRgba } = require('../thumb.js');
+const { thumbRgba, bigRgba } = require('../thumb.js');
 
 const bin = (n) => ['/opt/homebrew/bin/' + n, '/usr/local/bin/' + n].find((p) => fs.existsSync(p)) || n;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thumb-'));
@@ -42,6 +42,20 @@ if (fs.existsSync(jt)) {
     check(p, 'progressive 480x360');
 } else console.log('skip progressive (no jpegtran)');
 assert.throws(() => thumbRgba(Buffer.from('<html>not a jpeg</html>')));
+
+// BCS --big: 640x360, averaged; a 4:3 source (sddefault, black bars) cut to its 16:9 middle
+{
+    const bpx = (b, x, y) => { const i = (y * 640 + x) * 4; return [b[i], b[i + 1], b[i + 2], b[i + 3]]; };
+    const b1 = bigRgba(fs.readFileSync(jpeg(1280, 720, 'big.jpg')), 640, 360);
+    assert.strictEqual(b1.length, 921600, 'big length');
+    near(bpx(b1, 100, 180), [255, 0, 0, 255], 'big left'); near(bpx(b1, 540, 180), [0, 0, 255, 255], 'big right');
+    // 640x480 with black bars 60 rows top and bottom (as sddefault): the bars cut away
+    const f43 = path.join(tmp, 'sd.jpg');
+    execFileSync(bin('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=640x360', '-vf', 'pad=640:480:0:60:black', '-frames:v', '1', '-q:v', '3', '-y', f43]);
+    const b2 = bigRgba(fs.readFileSync(f43), 640, 360);
+    near(bpx(b2, 320, 2), [255, 0, 0, 255], 'sddefault: no bar at the top'); near(bpx(b2, 320, 357), [255, 0, 0, 255], 'sddefault: none at the bottom');
+    console.log('ok big: 640x360 averaged, a 4:3 cut to its 16:9 middle');
+}
 
 const cli = (args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'thumb.js')].concat(args), { env: {}, cwd: '/', maxBuffer: 1 << 22 });
 let r = cli(['bad']);

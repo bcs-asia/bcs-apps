@@ -115,3 +115,14 @@ BCS TUBE 1.0.10 (iDrive 7), 2026-12-13:
 - Next for music (next_pick.js, its own test): the most alike among YouTube's first 20 - a music video, the same scene
   (K-pop by Hangul or its labels: HYBE, SMTOWN, JYP, YG, 1theK, Stone Music, Mnet...), the same script, the same
   artist a little (others of the kind welcome). A K-pop MV is followed by K-pop, C-pop by C-pop.
+
+BCS TUBE 1.0.14 (iDrive 7), service bcs-youtube-d 0.5.18, 2026-12-14:
+- Resume much faster: the audio head of a resumed video now holds the resume point and a minute past it (ytfetch
+  audio_ranged: need = start + max(HEAD_MIN_MS, 1.5x the rest), all connections from the start). Before, the head was
+  the first minute only, and the player waited at the resume point for the whole audio.m4a.
+- Loading screen: the background picture back (the video over the whole screen, dimmed); the card's picture sharp - a
+  640x360 one (service cap bigthumb: thumb.js --big, hq720 / sddefault averaged down) drawn 1:1 at whole pixels; the
+  text sharp - at the font atlases' own pixel sizes (44, 48 for Chinese / Korean, 32, 24), not resampled. The player's
+  top bar title and channel too (32 / 24 px).
+- The app reads lines up to 2 MB (the 640x360 picture is 1.23 MB of base64; 1 MB lines were dropped).
+- test_ytd's "wrong clock" check no longer reads the fake job's file half-written (it failed now and then).

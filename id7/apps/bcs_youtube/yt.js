@@ -41,7 +41,7 @@
 const net = require('net');
 
 const SOCKET = '/run/bcs-youtube-d/ctl.sock';
-const MAX_LINE = 1 << 20;            // a 320x180 thumb is 307 kB of base64; anything far past that is not ours
+const MAX_LINE = 2 << 20;            // a 320x180 thumb is 307 kB of base64, BCS's 640x360 loading picture 1.23 MB; far past that is not ours
 const FEEDS = ['home', 'subs', 'wl', 'hist'];          // hist: History (cap hist)
 const FEED_MAX = 100;
 const RESULTS_MAX = 400, RELATED_MAX = 400;   // BCS: a search and the Up next list with their next pages                // a feed's flat list (its pictures: as many as drawn, main.js's pool)
@@ -202,6 +202,10 @@ class Model {
             this.searching = false; this.searchError = null;
             this.results = valid(m.items);
             this._prune();
+        } else if (m.ev === 'thumb' && m.big === true) {   // BCS: the loading screen's 640x360 picture (cap bigthumb)
+            const buf = typeof m.rgba === 'string' ? Buffer.from(m.rgba, 'base64') : null;
+            if (!buf || m.w !== 640 || m.h !== 360 || buf.length !== 640 * 360 * 4 || m.id !== this.id) return;
+            this.bigThumb = { id: m.id, w: 640, h: 360, buf };
         } else if (m.ev === 'thumb') {
             if (typeof m.rgba !== 'string' || !this._known(m.id)) return;
             const w = m.w === undefined ? 160 : m.w, h = m.h === undefined ? 90 : m.h, buf = Buffer.from(m.rgba, 'base64');
@@ -370,6 +374,12 @@ class Model {
     /** a stream lookup ahead of a likely play (the daemon skips cached and fresh ones) */
     prefetch(id) { return this.connected && this._known(id) ? this.send({ cmd: 'prefetch', id }) : false; }
     /** the screens draw item id: its thumb asked once (until it comes, or the item goes), if not held; true when asked now */
+    /** BCS: the playing video's sharp 640x360 picture for its loading screen (cap bigthumb); one at a time */
+    wantBigThumb(id) {
+        if (!this.can('bigthumb') || !this.connected || (this.bigThumb && this.bigThumb.id === id) || this.bigAsked === id) return false;
+        this.bigAsked = id;
+        return this.send({ cmd: 'thumb', id, big: true });
+    }
     wantThumb(id) {
         if (this.thumbs[id] || this.pending.has(id) || !this.connected || !this._known(id)) return false;
         if (!this.send({ cmd: 'thumb', id })) return false;

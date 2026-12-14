@@ -1,12 +1,14 @@
 'use strict';
 // node22 thumb.js <id> [--lease <path>]: i.ytimg.com's mqdefault.jpg as 320x180 RGBA (230400 bytes) on stdout.
 // node22 thumb.js --avatar <url> [--lease <path>]: a commenter's picture (YouTube's image hosts only) as 64x64 RGBA.
+// node22 thumb.js --big <id> [--lease <path>]: BCS - the loading screen's picture, 640x360 RGBA (921600 bytes): hq720.jpg
+//   (1280x720), else sddefault.jpg (640x480, its 16:9 middle), else mqdefault.jpg; averaged down (not nearest: sharp).
 // Runs as the fetch uid (env: only the Store's proxy, RT_PROXY; cwd /); the car has no image library, so the JPEG is decoded here.
 const https = require('https');
 const proxy = require('./proxy.js');
 const decode = require('./vendor/jpeg-js/decoder.js');
 
-const W = 320, H = 180, MAX = 2 * 1024 * 1024, TIMEOUT_MS = 8000, AV = 64;
+const W = 320, H = 180, MAX = 2 * 1024 * 1024, TIMEOUT_MS = 8000, AV = 64, BW = 640, BH = 360;
 // as ytd.js's AVATAR_RE: https, yt3/yt4.ggpht.com or .googleusercontent.com, a plain path
 const AVATAR_RE = /^https:\/\/(yt[34]\.(?:ggpht|googleusercontent)\.com)(\/[\w\-/.=~]{1,300})$/;
 
@@ -64,22 +66,54 @@ function thumbRgba(jpeg, w, h) {
     return out;
 }
 
+// BCS: the JPEG's 16:9 part (sddefault's 4:3 has black bars above and below) averaged into w x h: each output pixel the
+// mean of the source pixels it covers - a 1280 or 640 wide source stays sharp, where nearest sampling shimmers
+function bigRgba(jpeg, w, h) {
+    const img = decode(jpeg, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 4, maxMemoryUsageInMB: 64 });
+    const sw = img.width, ch = Math.min(img.height, Math.round(sw * 9 / 16)), y0 = Math.floor((img.height - ch) / 2);
+    const out = Buffer.alloc(w * h * 4);
+    for (let y = 0; y < h; y++) {
+        const ya = y0 + Math.floor(y * ch / h), yb = Math.max(ya + 1, y0 + Math.floor((y + 1) * ch / h));
+        for (let x = 0; x < w; x++) {
+            const xa = Math.floor(x * sw / w), xb = Math.max(xa + 1, Math.floor((x + 1) * sw / w));
+            let r = 0, g = 0, b = 0, n = 0;
+            for (let sy = ya; sy < yb; sy++) {
+                for (let sx = xa; sx < xb; sx++) { const s = (sy * sw + sx) * 4; r += img.data[s]; g += img.data[s + 1]; b += img.data[s + 2]; n++; }
+            }
+            const d = (y * w + x) * 4;
+            out[d] = Math.round(r / n); out[d + 1] = Math.round(g / n); out[d + 2] = Math.round(b / n); out[d + 3] = 255;
+        }
+    }
+    return out;
+}
+
 // an avatar URL -> [host, path at 64 px] (its size suffix, "=s88-c-k-...", replaced), or null when not YouTube's
 function avatarWhere(u) {
     const m = AVATAR_RE.exec(String(u || ''));
     return m ? [m[1], m[2].replace(/=[swh]\d+[^/]*$/, '') + '=s' + AV + '-c-k-c0x00ffffff-no-rj'] : null;
 }
 
-module.exports = { thumbRgba, uplinkLookup, avatarWhere };
+module.exports = { thumbRgba, bigRgba, uplinkLookup, avatarWhere };
 
 if (require.main === module) {
     const fail = (m) => { process.stderr.write('thumb: ' + m + '\n'); process.exit(1); };
     const a = process.argv.slice(2);
-    const av = a[0] === '--avatar', id = av ? null : a[0], where = av ? avatarWhere(a[1]) : ['i.ytimg.com', '/vi/' + id + '/mqdefault.jpg'];
+    const av = a[0] === '--avatar', big = a[0] === '--big', id = av ? null : big ? a[1] : a[0];
+    const where = av ? avatarWhere(a[1]) : ['i.ytimg.com', '/vi/' + id + '/mqdefault.jpg'];
     const li = a.indexOf('--lease');
     if (av ? !where : !/^[A-Za-z0-9_-]{11}$/.test(id || '')) fail(av ? 'bad avatar' : 'bad id');
     if (li > 0 && !a[li + 1]) fail('--lease needs a path');
-    fetchJpeg(where[0], where[1], uplinkLookup(li > 0 ? a[li + 1] : undefined), proxy.fromEnv())
-        .then((jpeg) => { const b = av ? thumbRgba(jpeg, AV, AV) : thumbRgba(jpeg); process.stdout.write(b, () => process.exit(0)); })
-        .catch((e) => fail(e.message));
+    const lookup = uplinkLookup(li > 0 ? a[li + 1] : undefined), via = proxy.fromEnv();
+    const done = (b) => process.stdout.write(b, () => process.exit(0));
+    if (big) {   // the first of the three that YouTube has (a 404 is "not made for this video")
+        const tries = ['hq720.jpg', 'sddefault.jpg', 'mqdefault.jpg'];
+        const next = (k) => fetchJpeg('i.ytimg.com', '/vi/' + id + '/' + tries[k], lookup, via)
+            .then((jpeg) => done(bigRgba(jpeg, BW, BH)))
+            .catch((e) => (k + 1 < tries.length && /http 404/.test(e.message) ? next(k + 1) : fail(e.message)));
+        next(0);
+    } else {
+        fetchJpeg(where[0], where[1], lookup, via)
+            .then((jpeg) => done(av ? thumbRgba(jpeg, AV, AV) : thumbRgba(jpeg)))
+            .catch((e) => fail(e.message));
+    }
 }

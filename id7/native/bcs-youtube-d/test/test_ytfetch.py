@@ -516,6 +516,28 @@ class Ranged(unittest.TestCase, Pipeline):
             self.srv.ranges = True
         self.assertIsNone(ytfetch.audio_ranged(a, Ya(), dict(info, filesize=None), {'duration_s': 60}))
 
+    def test_audio_ranged_resume_head_holds_the_resume_point(self):
+        # BCS: a resume (--start-ms) - the head holds the resume point and HEAD_MIN_MS past it, so the player does not
+        # wait at it for the whole audio; near the end it is a head as from 0 (the service plays such a video again)
+        info = {'protocol': 'http', 'filesize': len(self.srv.data), 'url': self.url, 'http_headers': {}}
+
+        class Ya:
+            def process_ie_result(self, i, download):
+                return dict(i)
+        for start, want in ((30000, 40000), (55000, 10000)):
+            out = tempfile.mkdtemp(dir=self.tmp)
+            buf, old = io.StringIO(), (ytfetch._out, ytfetch.HEAD_MIN_MS, ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK)
+            ytfetch._out, ytfetch.HEAD_MIN_MS = buf, 10000
+            ytfetch.AUDIO_FIRST = ytfetch.AUDIO_CHUNK = 60000
+            try:
+                a = type('A', (), {'dir': out, 'start_ms': start})()
+                ytfetch.audio_ranged(a, Ya(), info, {'duration_s': 60})
+            finally:
+                ytfetch._out, ytfetch.HEAD_MIN_MS, ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK = old
+            heads = [json.loads(x) for x in buf.getvalue().splitlines() if '"audio_head"' in x]
+            self.assertEqual(len(heads), 1, buf.getvalue())
+            self.assertGreaterEqual(heads[0]['ms'], want, (start, heads))
+
 
 class Dns(unittest.TestCase):
     def setUp(self):

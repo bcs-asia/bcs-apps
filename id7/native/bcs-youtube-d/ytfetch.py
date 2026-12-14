@@ -1847,6 +1847,14 @@ def audio_ranged(a, ya, info, meta, udta=lambda: b''):
     t0, tick, st = time.monotonic(), Throttle(), {'head': None}
     # one connection until the head: four take the link from the video's start (measured: head 8 s, not 18 s)
     gate = threading.Event()
+    # BCS: a resume (--start-ms P): the head must already hold P and HEAD_MIN_MS past it - a head from 0 alone made the
+    # player wait at P for the whole audio.m4a (minutes on a long video). All connections from the start: the head is
+    # most of the way to P anyway
+    resume_ms = max(0, int(getattr(a, 'start_ms', 0) or 0))
+    if resume_ms and dur_ms and resume_ms >= dur_ms - HEAD_MIN_MS:
+        resume_ms = 0   # (near the end: as a play from 0, the service starts it again from the start)
+    if resume_ms:
+        gate.set()
 
     def on_chunk(prefix, done):
         if prefix >= total:
@@ -1856,7 +1864,7 @@ def audio_ranged(a, ya, info, meta, udta=lambda: b''):
         if st['head'] is not None or not prefix or prefix >= total:
             return
         rate = done / max(time.monotonic() - t0, 0.1)
-        need = max(HEAD_MIN_MS, 1500 * (total - done) / rate)
+        need = resume_ms + max(HEAD_MIN_MS, 1500 * (total - done) / rate)
         try:
             r = flatten_m4a(src, head_part, limit=prefix, udta=udta())
         except (ValueError, struct.error, OSError) as e:
