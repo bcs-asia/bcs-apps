@@ -36,7 +36,7 @@ target:
 
 target-in-docker: build/gen/guidance_link.cpp
 	mkdir -p build/target
-	g++ $(FLAGS) -Werror -Wl,-z,now -Wl,-z,relro -o build/target/bcs-nav-guide $(SRC) -ldl
+	g++ $(FLAGS) -Werror -Wl,--dynamic-linker=/lib/ld-linux-x86-64.so.2 -Wl,--as-needed -Wl,-z,now -Wl,-z,relro -o build/target/bcs-nav-guide $(SRC) -ldl
 	strip build/target/bcs-nav-guide
 	@! readelf -dW build/target/bcs-nav-guide | grep -i 'NEEDED.*vsomeip' || { echo "FAIL: needs libvsomeip3 at link time" >&2; exit 1; }
 	python3 $(CR)/dcsm/tools/abi.py check build/target/bcs-nav-guide $(CR)/dcsm/abi/libvsomeip3.so.3.symbols
