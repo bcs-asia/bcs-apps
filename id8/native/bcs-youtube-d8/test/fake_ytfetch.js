@@ -18,6 +18,15 @@ if (process.argv[3] === 'serve') {
 
 function run(args, served) {
 const id = args[args.length - 2], dir = args[args.length - 1];
+if (args[0] === 'subs') {   // BCS: subtitles - ids starting N have none, E fail; else two cues in --lang
+    fs.writeFileSync(ctl + '.subs', JSON.stringify({ argv: args }));
+    if (id[0] === 'E') { process.stderr.write('subs: offline\n'); process.exit(1); }
+    const lang = args[args.indexOf('--lang') + 1];
+    fs.writeFileSync(dir, JSON.stringify(id[0] === 'N' ? { id: id, lang: null, kind: null, cues: [] }
+        : { id: id, lang: lang, kind: 'auto', cues: [[0, 1500, 'Hello'], [1500, 3000, 'World'], [-5, 1, 'bad']] }));
+    say({ ev: 'subs', id: id });
+    return;
+}
 if (args[0] === 'extract') {
     fs.writeFileSync(ctl + '.extract', JSON.stringify({ argv: args, served: served }));
     setTimeout(() => { fs.writeFileSync(dir, JSON.stringify({ id: id })); say({ ev: 'info', id: id }); }, 150);

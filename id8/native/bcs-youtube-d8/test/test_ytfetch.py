@@ -306,6 +306,77 @@ class Ranged(unittest.TestCase, Pipeline):
         self.assertIsNone(ytfetch.audio_ranged(a, Ya(), dict(info, filesize=None), {'duration_s': 60}))
 
 
+    def test_audio_ranged_resume_head_holds_the_resume_point(self):
+        # BCS: a resume (--start-ms) - the head holds the resume point and HEAD_MIN_MS past it; near the end it is a
+        # head as from 0
+        info = {'protocol': 'http', 'filesize': len(self.srv.data), 'url': self.url, 'http_headers': {}}
+
+        class Ya:
+            def process_ie_result(self, i, download):
+                return dict(i)
+        for start, want in ((30000, 40000), (55000, 10000)):
+            out = tempfile.mkdtemp(dir=self.tmp)
+            buf, old = io.StringIO(), (ytfetch._out, ytfetch.HEAD_MIN_MS, ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK)
+            ytfetch._out, ytfetch.HEAD_MIN_MS = buf, 10000
+            ytfetch.AUDIO_FIRST = ytfetch.AUDIO_CHUNK = 60000
+            try:
+                a = type('A', (), {'dir': out, 'start_ms': start})()
+                ytfetch.audio_ranged(a, Ya(), info, {'duration_s': 60})
+            finally:
+                ytfetch._out, ytfetch.HEAD_MIN_MS, ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK = old
+            heads = [json.loads(x) for x in buf.getvalue().splitlines() if '"audio_head"' in x]
+            self.assertEqual(len(heads), 1, buf.getvalue())
+            self.assertGreaterEqual(heads[0]['ms'], want, (start, heads))
+
+
+class Subs(unittest.TestCase):
+    """BCS: the subs job's pieces - which track, its cues, and the captions kept (without translations) for it"""
+    def test_pick_subs(self):
+        j3 = lambda u: [{'ext': 'vtt', 'url': 'x'}, {'ext': 'json3', 'url': u}]
+        info = {'subtitles': {'en': j3('own-en'), 'ko': j3('own-ko')}, 'automatic_captions': {'ko-orig': j3('auto-ko'), 'fr': j3('auto-fr')}}
+        self.assertEqual(ytfetch.pick_subs(info, 'ko'), ('ko', 'manual', 'own-ko'))
+        self.assertEqual(ytfetch.pick_subs(info, 'fr'), ('fr', 'auto', 'auto-fr'))
+        self.assertEqual(ytfetch.pick_subs(info, 'de'), ('ko', 'auto', 'auto-ko'), 'none in de: what the video says')
+        self.assertEqual(ytfetch.pick_subs({'subtitles': {'en-GB': j3('gb')}}, 'en'), ('en-GB', 'manual', 'gb'))
+        self.assertIsNone(ytfetch.pick_subs({}, 'en'))
+
+    def test_json3_cues(self):
+        d = {'events': [{'tStartMs': 0, 'dDurationMs': 1500, 'segs': [{'utf8': 'Hel'}, {'utf8': 'lo '}]},
+                        {'tStartMs': 1500, 'dDurationMs': 0, 'segs': [{'utf8': 'zero'}]},
+                        {'tStartMs': 2000, 'dDurationMs': 900, 'segs': [{'utf8': '\n'}]},
+                        {'tStartMs': 3000, 'dDurationMs': 1000}, {'tStartMs': 'x', 'segs': [{'utf8': 'bad'}]},
+                        {'tStartMs': 4000, 'dDurationMs': 500, 'segs': [{'utf8': 'World'}]}]}
+        self.assertEqual(ytfetch.json3_cues(d), [[0, 1500, 'Hello'], [4000, 4500, 'World']])
+        self.assertEqual(ytfetch.json3_cues(None), [])
+
+    def test_captions_kept_for_subs_without_translations(self):
+        import types
+        tl = {'captionTracks': [{'languageCode': 'ko'}], 'translationLanguages': [{'languageCode': 'fr'}] * 150}
+        prs = [{'streamingData': {}, 'captions': {'playerCaptionsTracklistRenderer': tl}}]
+
+        class IE:
+            def _initial_extract(self, *a):
+                return ('page', {}, {}, False, prs, 'player')
+        yd = types.SimpleNamespace(extractor=types.SimpleNamespace(youtube=types.SimpleNamespace(
+            _video=types.SimpleNamespace(YoutubeIE=IE))))
+        ytfetch.no_captions(yd)
+        ytfetch.SUBS['want'] = True
+        try:
+            r = IE()._initial_extract('u')
+        finally:
+            ytfetch.SUBS['want'] = False
+        self.assertEqual(r[4][0]['captions']['playerCaptionsTracklistRenderer'], {'captionTracks': [{'languageCode': 'ko'}], 'translationLanguages': []})
+
+    def test_subs_cmd_checks_its_input(self):
+        import subprocess
+        here = os.path.dirname(os.path.abspath(__file__))
+        for args, msg in ((['bad', '/tmp/x.json'], 'bad id'), (['aaaaaaaaaaa', '/tmp/x.json', '--lang', 'k<'], 'bad lang')):
+            r = subprocess.run([sys.executable, os.path.join(here, '..', 'ytfetch.py'), 'subs', '--cache-dir', '/tmp'] + args,
+                               capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 1, r)
+            self.assertIn(msg, r.stdout + r.stderr)
+
+
 class Dns(unittest.TestCase):
     def setUp(self):
         self.orig = socket.getaddrinfo

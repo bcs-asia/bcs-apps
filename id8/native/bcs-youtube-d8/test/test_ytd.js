@@ -78,6 +78,7 @@ const fakeYt = async (method, url, headers, body) => {
     if (url === 'https://www.youtube.com/o/oauth2/token') { const r = yt.token(body); return json(r, r.error ? 400 : 200); }
     if (url === 'https://www.youtube.com/youtubei/v1/browse') return yt.browse(headers, body);
     if (url === 'https://www.youtube.com/youtubei/v1/search') return yt.search(headers, body);
+    if (url === 'https://www.youtube.com/youtubei/v1/next') return yt.next ? yt.next(headers, body) : json(BROWSE);   // BCS: related
     if (url.indexOf('https://sponsor.ajay.app/api/skipSegments/') === 0 && yt.sb) return yt.sb(url);
     if (url === 'https://www.youtube.com/youtubei/v1/player') return json({ playbackTracking: { videostatsPlaybackUrl: { baseUrl: 'https://s.youtube.com/api/stats/playback?docid=x&ei=E' }, videostatsWatchtimeUrl: { baseUrl: 'https://s.youtube.com/api/stats/watchtime?docid=x&ei=E' } } });
     if (url.indexOf('https://s.youtube.com/api/stats/') === 0) return { status: 204, body: '' };
@@ -181,6 +182,76 @@ async function main() {
         assert.strictEqual(r.method, 'POST');
         assert.strictEqual(r.headers, null, 'anonymous');
         assert.deepStrictEqual(r.body, { context: { client: { clientName: 'TVHTML5', clientVersion: '7.20251101.10.00', hl: 'en' } }, query: 'bunny' });
+        // BCS: more of a search (cap searchmore): no page kept -> end; a page with a next-page token -> its continuation
+        c.clear();
+        c.send({ cmd: 'search', q: 'bunny', more: true });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'results' && x.more), { ev: 'results', q: 'bunny', items: [], more: true, end: true }, 'no next page kept: the end');
+        const page1 = JSON.parse(JSON.stringify(SEARCH));
+        page1.continuations = [{ nextContinuationData: { continuation: 'TOK-PAGE-2' } }];
+        const page2 = JSON.parse(JSON.stringify(SEARCH));
+        page2.onResponseReceivedCommands = [{ appendContinuationItemsAction: { continuationItems: [{ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: 'TOK-PAGE-3' } } } }] } }];
+        let pageN = 0;
+        yt.search = (h, body) => ({ status: 200, body: JSON.stringify(body.continuation ? (pageN++ ? SEARCH : page2) : page1) });
+        c.clear(); yt.calls.length = 0;
+        c.send({ cmd: 'search', q: 'bunny' });
+        await c.waitFor((x) => x.ev === 'results' && !x.more);
+        c.send({ cmd: 'search', q: 'bunny', more: true });
+        const m2 = await c.waitFor((x) => x.ev === 'results' && x.more);
+        assert.strictEqual(m2.items.length, 3, 'page 2: its tiles');
+        assert.strictEqual(m2.end, false, 'page 2 has a next page');
+        assert.strictEqual(ytCalls('/youtubei/v1/search')[1].body.continuation, 'TOK-PAGE-2', 'asked with page 1 token');
+        c.clear();
+        c.send({ cmd: 'search', q: 'bunny', more: true });
+        const m3 = await c.waitFor((x) => x.ev === 'results' && x.more);
+        assert.strictEqual(ytCalls('/youtubei/v1/search')[2].body.continuation, 'TOK-PAGE-3', 'page 3: the continuationCommand token');
+        assert.strictEqual(m3.end, true, 'page 3: no next page');
+        yt.search = () => ({ status: 200, body: JSON.stringify(SEARCH) });
+        // BCS: hello - the caps the ID7 interface looks for; its language and region go into search (and feeds, related)
+        c.clear(); yt.calls.length = 0;
+        c.send({ cmd: 'hello', app: '1.0.14', lang: 'ko', region: 'KR' });
+        const h = await c.waitFor((x) => x.ev === 'hello');
+        assert.strictEqual(h.service, require('../ytd.js').VERSION);
+        ['related', 'captions', 'searchmore', 'feedmore', 'bigthumb', 'stretch'].forEach((k) => assert.ok(h.caps.includes(k), k));
+        c.send({ cmd: 'search', q: 'kpop' });
+        await c.waitFor((x) => x.ev === 'results');
+        assert.deepStrictEqual(ytCalls('/youtubei/v1/search')[0].body.context.client, { clientName: 'TVHTML5', clientVersion: '7.20251101.10.00', hl: 'ko', gl: 'KR' });
+        c.send({ cmd: 'hello', app: '1.0.14', lang: 'K<>', region: 'x' });     // bad ones: dropped, English again
+        await c.waitFor((x) => x.ev === 'hello' && x !== h);
+        yt.calls.length = 0;
+        c.send({ cmd: 'search', q: 'kpop' });
+        await c.waitFor((x) => x.ev === 'results' && x.q === 'kpop' && ytCalls('/youtubei/v1/search').length > 0);
+        assert.deepStrictEqual(ytCalls('/youtubei/v1/search')[0].body.context.client.hl, 'en');
+        // BCS: related - YouTube's watch-next tiles, the video itself left out, kept
+        c.clear(); yt.calls.length = 0;
+        c.send({ cmd: 'related', id: 'VVVVVVVVVV1' });
+        const rel = await c.waitFor((x) => x.ev === 'related');
+        assert.deepStrictEqual(rel.items.map((x) => x.id), ['VVVVVVVVVV2', 'VVVVVVVVVV3'], JSON.stringify(rel));
+        assert.strictEqual(ytCalls('/youtubei/v1/next')[0].body.videoId, 'VVVVVVVVVV1');
+        c.clear();
+        c.send({ cmd: 'related', id: 'VVVVVVVVVV1' });
+        await c.waitFor((x) => x.ev === 'related');
+        assert.strictEqual(ytCalls('/youtubei/v1/next').length, 1, 'the second ask: kept');
+        yt.next = () => Promise.reject(new Error('ENETUNREACH'));
+        c.send({ cmd: 'related', id: 'VVVVVVVVVV2' });
+        assert.strictEqual((await c.waitFor((x) => x.ev === 'related' && x.id === 'VVVVVVVVVV2')).error, 'related offline');
+        c.send({ cmd: 'related', id: 'bad' });
+        assert.strictEqual((await c.waitFor((x) => x.ev === 'related' && x.id === 'bad')).error, 'bad id');
+        yt.next = null;
+        // BCS: captions - ytfetch's subs job, its cues checked; none / offline said
+        c.clear();
+        c.send({ cmd: 'captions', id: 'CCCCCCCCCC1', lang: 'ko' });
+        const cap = await c.waitFor((x) => x.ev === 'captions');
+        assert.deepStrictEqual(cap, { ev: 'captions', id: 'CCCCCCCCCC1', lang: 'ko', kind: 'auto', cues: [[0, 1500, 'Hello'], [1500, 3000, 'World']] });
+        const sa = JSON.parse(fs.readFileSync(ctl + '.subs', 'utf8')).argv;
+        assert.ok(sa[0] === 'subs' && sa.includes('--lang') && sa[sa.indexOf('--lang') + 1] === 'ko', sa.join(' '));
+        fs.unlinkSync(ctl + '.subs');
+        c.send({ cmd: 'captions', id: 'CCCCCCCCCC1', lang: 'ko' });
+        await c.waitFor((x) => x.ev === 'captions' && x !== cap);
+        assert.ok(!fs.existsSync(ctl + '.subs'), 'kept: no second job');
+        c.send({ cmd: 'captions', id: 'NNNNNNNNNN9', lang: 'en' });
+        assert.deepStrictEqual((await c.waitFor((x) => x.ev === 'captions' && x.id === 'NNNNNNNNNN9')).cues, []);
+        c.send({ cmd: 'captions', id: 'EEEEEEEEEE9', lang: 'en' });
+        assert.strictEqual((await c.waitFor((x) => x.ev === 'captions' && x.id === 'EEEEEEEEEE9')).error, 'subtitles offline');
         yt.search = () => Promise.reject(new Error('ENETUNREACH'));
         c.send({ cmd: 'search', q: 'x' });
         await c.waitFor((x) => x.ev === 'error' && x.msg === 'search offline');
@@ -201,6 +272,20 @@ async function main() {
         assert.strictEqual(fs.statSync(path.join(cache, 'DemoVideo01')).mode & 0o777, 0o711, 'an old 0700 folder opened up');
         await waitUntil(() => ytdecLines().length > 0);
         assert.ok(ytdecLines()[0].endsWith('argv --dir ' + path.join(cache, 'DemoVideo01') + ' --rect 1836x504 --fill --log ' + path.join(tmp, 'ytdec.log')), ytdecLines()[0]);
+        // BCS: Stretch - ytdec --stretch (never --fill with it) over the area's own rect; Fit takes the 16:9 one back
+        c.send({ cmd: 'fill', on: false, stretch: true, rect: '2048x544' });
+        await waitUntil(() => ytdecLines().filter((l) => / argv /.test(l)).length === 2);
+        const a2 = ytdecLines().filter((l) => / argv /.test(l))[1];
+        assert.ok(/--rect 2048x544 --stretch /.test(a2) && !/--fill/.test(a2), a2);
+        c.send({ cmd: 'fill', on: false, rect: '1836x504' });
+        await waitUntil(() => ytdecLines().filter((l) => / argv /.test(l)).length === 3);
+        const a3 = ytdecLines().filter((l) => / argv /.test(l))[2];
+        assert.ok(/--rect 1836x504 --log /.test(a3) && !/--stretch|--fill/.test(a3), a3);
+        c.send({ cmd: 'fill', on: true, rect: '1836x504' });
+        await waitUntil(() => ytdecLines().filter((l) => / argv /.test(l)).length === 4);
+        await waitUntil(() => ytdecLines().filter((l) => / in seek /.test(l)).length >= 3);   // each restart seeks: let them land
+        await sleep(150);
+        fs.writeFileSync(ytlog, '');                                                         // the next test reads its own lines
     });
 
     await t('clock ticks forwarded to ytdec (mono ms) and as time events', async () => {
@@ -867,6 +952,27 @@ async function main() {
         assert.strictEqual(fs.statSync(acct).mode & 0o777, 0o600);
     });
 
+    await t('BCS feedmore: Home refreshed with its next page (the section list continuation)', async () => {
+        c.clear(); yt.calls.length = 0;
+        const keep = yt.browse;
+        const p1 = JSON.parse(JSON.stringify(BROWSE)), p2 = JSON.parse(JSON.stringify(BROWSE));
+        p1.contents.tvBrowseRenderer.content.tvSurfaceContentRenderer.content.sectionListRenderer.continuations = [{ nextContinuationData: { continuation: 'HOME-PAGE-2' } }];
+        yt.browse = (h, b) => ({ status: 200, body: JSON.stringify(b.continuation ? p2 : p1) });
+        c.send({ cmd: 'feed', which: 'home' });
+        await c.waitFor((x) => x.ev === 'feed' && !x.more);
+        c.clear();
+        c.send({ cmd: 'feed', which: 'home', more: true });
+        const m = await c.waitFor((x) => x.ev === 'feed' && x.more);
+        assert.strictEqual(m.items.length, 3, JSON.stringify(m));
+        assert.strictEqual(m.end, true, 'page 2 has no next page');
+        assert.strictEqual(ytCalls('/browse').slice(-1)[0].body.continuation, 'HOME-PAGE-2', 'asked with page 1 token');
+        c.clear();
+        c.send({ cmd: 'feed', which: 'home', more: true });   // no token left: Home read again
+        const m3 = await c.waitFor((x) => x.ev === 'feed');
+        assert.ok(!m3.more && ytCalls('/browse').slice(-1)[0].body.browseId === 'FEwhat_to_watch', 'no next page: Home again');
+        yt.browse = keep;
+    });
+
     await t('youtube offline: feed error, still signed in', async () => {
         c.clear();
         yt.browse = () => Promise.reject(new Error('ENETUNREACH'));
@@ -1182,6 +1288,19 @@ async function main() {
         assert.deepStrictEqual(sizes(), [['NNNNNNNNNN1', 320, 180, 230400]]);
         assert.ok(!fs.existsSync(tlog), 'from thumbs/: no helper');
         assert.ok(listCache(cache).every((x) => x.id !== 'thumbs'), 'thumbs/ is not a video');
+        // BCS: the loading screen's big picture: thumb.js --big, 640x360, kept in thumbs/big (not counted with the thumbs)
+        evs.length = 0;
+        await d3.bigThumb('BBBBBBBBBB1');
+        assert.deepStrictEqual(evs.map((e) => [e.id, e.w, e.h, e.big, Buffer.from(e.rgba, 'base64').length]), [['BBBBBBBBBB1', 640, 360, true, 921600]]);
+        assert.strictEqual(fs.statSync(path.join(tdir, 'big', 'BBBBBBBBBB1.rgba')).size, 921600);
+        fs.unlinkSync(tlog); evs.length = 0;
+        await d3.bigThumb('BBBBBBBBBB1');
+        assert.ok(!fs.existsSync(tlog) && evs.length === 1 && evs[0].big, 'kept: no helper');
+        await d3.bigThumb('SSSSSSSSSS2');
+        assert.strictEqual(evs.length, 1, 'a short answer: nothing said');
+        d3.pruneThumbs(tdir);
+        assert.ok(fs.existsSync(path.join(tdir, 'big', 'BBBBBBBBBB1.rgba')), 'pruning thumbs leaves big/');
+        fs.rmSync(path.join(tdir, 'big'), { recursive: true, force: true });
         fs.readdirSync(tdir).forEach((n) => fs.unlinkSync(path.join(tdir, n))); fs.rmdirSync(tdir);
         ['TTTTTTTTTT1', 'TTTTTTTTTT2', 'TTTTTTTTTT3'].forEach((v) => { fs.unlinkSync(path.join(cache, v, 'thumb.rgba')); fs.rmdirSync(path.join(cache, v)); });
     });

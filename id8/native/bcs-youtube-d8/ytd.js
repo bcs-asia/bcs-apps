@@ -16,7 +16,7 @@ const cp = require('child_process');
 const readline = require('readline');
 
 // this service's version (component.json's: test_ytd.js checks they agree), told to the app with the diagnostics
-const VERSION = '0.5.7';
+const VERSION = '0.6.0';   // BCS: the ID7 app's protocol (hello, related, captions, more pages, big thumb, stretch)
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 // the audio route on iDrive 7 (measured on the car); state/audio.json overrides them (see Audio.init)
 const SOURCE_ID = 1046, SINK_ID = 1024, MEDIA_INSTANCE = 'OapGenericMedia';
@@ -341,6 +341,35 @@ function fetchRequest(o, uid, req) {
 const YT = 'https://www.youtube.com';
 const TV_UA = 'Mozilla/5.0 (Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1';
 const TV_CLIENT = { clientName: 'TVHTML5', clientVersion: '7.20251101.10.00', hl: 'en' };
+// BCS: what this service offers the app (hello). The ID7 interface asks for these; ID8 keeps its own sound/diag
+const CAPS = ['related', 'captions', 'searchmore', 'feedmore', 'bigthumb', 'stretch', 'diag', 'nosound'];
+const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
+// TV_CLIENT in hello's language and region (feeds, search, related); English and no region when the app sent none
+function tvClient(hl, gl) { return Object.assign({}, TV_CLIENT, hl ? { hl: hl } : {}, gl ? { gl: gl } : {}); }
+// BCS: a search answer's (or its continuation's) next-page token, or null
+function searchToken(root) {
+    let tok = null;
+    (function walk(o) {
+        if (tok || !o || typeof o !== 'object') return;
+        const n = o.nextContinuationData, c = o.continuationCommand;
+        if (n && typeof n.continuation === 'string') { tok = n.continuation; return; }
+        if (c && typeof c.token === 'string') { tok = c.token; return; }
+        Object.keys(o).forEach((k) => walk(o[k]));
+    })(root);
+    return tok;
+}
+// BCS: a browse page's next page of shelves (its section list's continuation), else any next-page token in it
+function sectionToken(root) {
+    let tok = null;
+    (function walk(o) {
+        if (tok || !o || typeof o !== 'object') return;
+        const l = o.sectionListRenderer || o.sectionListContinuation, c = l && l.continuations && l.continuations[0];
+        const n = c && (c.nextContinuationData || c.reloadContinuationData);
+        if (n && typeof n.continuation === 'string') { tok = n.continuation; return; }
+        Object.keys(o).forEach((k) => walk(o[k]));
+    })(root);
+    return tok || searchToken(root);
+}
 const CRED_RE = /clientId:"([-\w]+\.apps\.googleusercontent\.com)",\n?[$\w]+:"([-\w]+)"/;
 const SCOPE = 'http://gdata.youtube.com https://www.googleapis.com/auth/youtube-paid-content';
 const TOKEN_URL = YT + '/o/oauth2/token';
@@ -646,8 +675,34 @@ Account.prototype.refresh = async function (a, out) {
     if (j.error === 'invalid_grant') { this.drop('invalid_grant'); throw out; } // revoked or expired: sign in again
     throw new Error('refresh: ' + (j.error || r.status));
 };
+// BCS: the TV client in hello's language and region (set by the daemon's hello)
+Account.prototype.client = function () { const l = this.lang || {}; return tvClient(l.hl, l.gl); };
 Account.prototype.browse = function (browseId, token) {
-    return this.json('POST', YT + '/youtubei/v1/browse', { context: { client: TV_CLIENT }, browseId: browseId }, { Authorization: 'Bearer ' + token });
+    return this.json('POST', YT + '/youtubei/v1/browse', { context: { client: this.client() }, browseId: browseId }, { Authorization: 'Bearer ' + token });
+};
+// BCS: `feed` {which, more: true} -> the feed's next page: feed{which, items, shelves, more: true, end} (an empty or
+// missing next page: the feed again, from its start); Watch later is read whole, so it has none
+Account.prototype.feedMore = async function (which) {
+    which = String(which);
+    const k = this.feedNext && this.feedNext[which];
+    if (typeof FEEDS[which] !== 'string' || which === 'wl' || !k || !k.tok || k.g !== this.gen) return this.feed(which);
+    const g = this.gen;
+    try {
+        let tok = await this.token(false);
+        const ask = (t) => this.json('POST', YT + '/youtubei/v1/browse', { context: { client: this.client() }, continuation: k.tok }, { Authorization: 'Bearer ' + t });
+        let r = await ask(tok);
+        if (r.status === 401) r = await ask(tok = await this.token(true));
+        if (g !== this.gen) throw Object.assign(new Error('signed out'), { signedOut: true });
+        if (r.status !== 200 || !r.j) throw new Error('browse ' + r.status);
+        const next = sectionToken(r.j), items = feedItems(r.j).slice(0, FEED_MAX);
+        this.feedNext[which] = { g: g, tok: next };
+        if (!items.length) return this.feed(which);
+        this.emit({ ev: 'feed', which: which, items: items, shelves: feedShelves(r.j), more: true, end: !next });
+    } catch (e) {
+        if (!e.signedOut) this.log('feed more ' + which + ': ' + e.message);
+        this.emit({ ev: 'feed', which: which, error: e.signedOut ? 'signed out' : e.noUid ? e.message : 'feed offline', more: true });
+    }
+    return undefined;
 };
 // `feed` {which: home|subs|wl} -> feed{which, items, shelves} or feed{which, error}
 Account.prototype.feed = function (which) {
@@ -667,6 +722,7 @@ Account.prototype.loadFeed = async function (which) {
         if (r.status === 401) r = await this.browse(FEEDS[which], await this.token(true)); // the token died early
         if (g !== this.gen) throw Object.assign(new Error('signed out'), { signedOut: true });
         if (r.status !== 200 || !r.j) throw new Error('browse ' + r.status);
+        if (which !== 'wl') (this.feedNext || (this.feedNext = {}))[which] = { g: g, tok: sectionToken(r.j) };   // BCS: feedMore
         this.emit({ ev: 'feed', which: which, items: feedItems(r.j).slice(0, FEED_MAX), shelves: feedShelves(r.j) });
     } catch (e) {
         if (!e.signedOut) this.log('feed ' + which + ': ' + e.message);
@@ -2495,20 +2551,23 @@ Daemon.prototype.onLine = function (line) {
     case 'prefetch': return this.prefetch(m.id);
     case 'positions': return this.sendPositions();
     case 'status': this.sendState(); if (this.total) this.emit({ ev: 'time', elapsed: this.elapsed, total: this.total }); return undefined;
-    case 'search': return this.search(m.q);
-    case 'thumb': return this.thumb(m.id);
-    case 'play': return this.play(m.id, m.rect, !!m.fill, m.at, m.quality, m.skip);
+    case 'search': return this.search(m.q, m.more === true);
+    case 'thumb': return m.big === true ? this.bigThumb(m.id) : this.thumb(m.id);
+    case 'play': return this.play(m.id, m.rect, m.stretch === true ? 'stretch' : !!m.fill, m.at, m.quality, m.skip);
     case 'pause': return this.pause();
     case 'resume': return this.resume();
     case 'seek': return this.seek(m.ms);
     case 'stop': return this.stop('idle');
     case 'video': return this.setVideo(!!m.on);
-    case 'fill': return this.setFill(!!m.on);
+    case 'fill': return this.setFill(m.stretch === true ? 'stretch' : !!m.on, m.rect);
+    case 'hello': return this.hello(m);                   // BCS: the ID7 interface's protocol
+    case 'related': return this.related(m.id);
+    case 'captions': return this.captions(m.id, m.lang);
     case 'quality': return this.requality(m.quality);
     case 'auth': return this.account.start();
     case 'auth_status': return this.emit(this.account.status());
     case 'sign_out': return this.account.signOut();
-    case 'feed': return this.account.feed(m.which);
+    case 'feed': return m.more === true ? this.account.feedMore(m.which) : this.account.feed(m.which);
     case 'channels': return this.account.channels();
     case 'channel': return this.account.channel(m.id);
     case 'playlists': return this.account.playlists();
@@ -2545,12 +2604,86 @@ Daemon.prototype.prune = function () {
     if (this.preparing) protect.push(this.preparing);
     return pruneCache(this.opts.cacheDir, this.opts.keep, protect, this.log);
 };
+// ---- BCS: hello, related, captions (the ID7 interface's protocol)
+Daemon.prototype.hello = function (m) {
+    this.hl = typeof m.lang === 'string' && LANG_RE.test(m.lang) ? m.lang : null;
+    this.gl = typeof m.region === 'string' && REGION_RE.test(m.region) ? m.region : null;
+    this.account.lang = { hl: this.hl, gl: this.gl };
+    this.log('hello: app ' + (/^\d+(\.\d+){0,3}$/.test(String(m.app)) ? m.app : 'unknown') + ', lang ' + (this.hl || '-') + ', region ' + (this.gl || '-'));
+    return this.emit({ ev: 'hello', service: VERSION, caps: CAPS.slice() });
+};
+// `related` {id} -> related{id, items} (the TVHTML5 watch-next answer's video tiles, the video itself left out) or
+// related{id, error}. Signed in when we can, anonymous otherwise; kept 10 min per video and language
+const RELATED_KEEP = 600000;
+Daemon.prototype.related = async function (id) {
+    if (!ID_RE.test(String(id))) return this.emit({ ev: 'related', id: String(id), error: 'bad id' });
+    const key = id + '/' + (this.hl || '') + '/' + (this.gl || ''), g = this.account.gen;
+    const c = this.relatedKept || (this.relatedKept = {}), k = c[key];
+    if (k && k.g === g && Date.now() - k.t < RELATED_KEEP) return this.emit({ ev: 'related', id: id, items: k.items });
+    const body = { context: { client: tvClient(this.hl, this.gl) }, videoId: id };
+    const ask = (tok) => this.account.json('POST', YT + '/youtubei/v1/next', body, tok ? { Authorization: 'Bearer ' + tok } : null);
+    let r;
+    try {
+        const tok = await this.account.token(false).catch(() => null);
+        r = await ask(tok);
+        if (r.status === 401 && tok) r = await ask(null);
+        if (r.status !== 200 || !r.j) throw new Error('next ' + r.status);
+    } catch (e) {
+        this.log('related: ' + e.message);
+        return this.emit({ ev: 'related', id: id, error: e.noUid ? e.message : 'related offline' });
+    }
+    const items = feedItems(r.j).filter((x) => x.id !== id).slice(0, FEED_MAX);
+    Object.keys(c).forEach((x) => { if (Date.now() - c[x].t >= RELATED_KEEP) delete c[x]; });
+    c[key] = { t: Date.now(), g: g, items: items };
+    return this.emit({ ev: 'related', id: id, items: items });
+};
+// `captions` {id, lang} -> captions{id, lang, kind, cues: [[start ms, end ms, text], ...]} or captions{id, error}:
+// ytfetch's subs job as the fetch uid, its answer kept in cache/ytdlp/info for infoMaxMs
+const SUBS_MAX = 4 << 20, CUES_MAX = 6000, SUBS_LANG_RE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+Daemon.prototype.subsFile = function (id, lang) { return path.join(this.opts.cacheDir, 'ytdlp', 'info', id + '.subs.' + lang + '.json'); };
+Daemon.prototype.captions = function (id, lang) {
+    if (!ID_RE.test(String(id))) return this.emit({ ev: 'captions', id: String(id), error: 'bad id' });
+    lang = SUBS_LANG_RE.test(String(lang)) ? String(lang) : 'en';
+    const file = this.subsFile(id, lang);
+    const send = () => {
+        let j = null;
+        try { const st = fs.statSync(file); j = st.size <= SUBS_MAX ? JSON.parse(fs.readFileSync(file, 'utf8')) : null; } catch (e) { j = null; }
+        if (!j || !Array.isArray(j.cues)) return false;
+        const cues = j.cues.filter((c) => Array.isArray(c) && c.length === 3 && c[0] >= 0 && c[1] > c[0] && typeof c[2] === 'string').slice(0, CUES_MAX)
+            .map((c) => [Math.round(c[0]), Math.round(c[1]), c[2].slice(0, 300)]);
+        this.emit({ ev: 'captions', id: id, lang: typeof j.lang === 'string' ? j.lang : null, kind: j.kind === 'auto' ? 'auto' : j.kind === 'manual' ? 'manual' : null, cues: cues });
+        return true;
+    };
+    let fresh = false;
+    try { fresh = Date.now() - fs.statSync(file).mtime.getTime() < this.opts.infoMaxMs; } catch (e) { fresh = false; }
+    if (fresh && send()) return undefined;
+    const jobs = this.subsJobs || (this.subsJobs = {}), k = id + '/' + lang;
+    if (jobs[k]) return undefined;   // asked already: its answer comes
+    const ytc = this.ytc(), info = path.join(ytc, 'info');
+    try { if (!fs.existsSync(info)) fs.mkdirSync(info, 0o700); this.chownFetch(info); } catch (e) { this.log('subs dir: ' + e.message); }
+    let child;
+    try { child = this.spawnFetchUid(this.opts.fetcher, ['subs', '--cache-dir', ytc, '--lang', lang, '--', id, file]); } catch (e) { return this.emit({ ev: 'captions', id: id, error: e.message }); }
+    jobs[k] = child;
+    child.stdout.resume();
+    readline.createInterface({ input: child.stderr }).on('line', (l) => this.log('ytfetch (subs): ' + l.slice(0, 300)));
+    child.on('error', (e) => this.log('subs: ' + e.message));
+    child.on('close', (code) => {
+        delete jobs[k];
+        if (!send()) this.emit({ ev: 'captions', id: id, error: code ? 'subtitles offline' : 'no subtitles' });
+    });
+    return undefined;
+};
+
 // ---- search / thumbs
 // TVHTML5 search: signed in when we can (as feed), anonymous otherwise (it answers lockupViewModels)
-Daemon.prototype.search = async function (q) {
+Daemon.prototype.search = async function (q, more) {
     q = typeof q === 'string' ? q.trim() : '';
     if (!q) return this.emit({ ev: 'error', msg: 'empty search' });
-    const ask = (tok) => this.account.json('POST', YT + '/youtubei/v1/search', { context: { client: TV_CLIENT }, query: q },
+    // BCS: more: the next page of the last search (its continuation token)
+    const kept = this.searchKept && this.searchKept.q === q && this.searchKept.g === this.account.gen ? this.searchKept : null;
+    if (more && !(kept && kept.next)) return this.emit({ ev: 'results', q: q, items: [], more: true, end: true });
+    const cl = tvClient(this.hl, this.gl), body = more ? { context: { client: cl }, continuation: kept.next } : { context: { client: cl }, query: q };
+    const ask = (tok) => this.account.json('POST', YT + '/youtubei/v1/search', body,
         tok ? { Authorization: 'Bearer ' + tok } : null);
     let r;
     try {
@@ -2560,9 +2693,13 @@ Daemon.prototype.search = async function (q) {
         if (r.status !== 200 || !r.j) throw new Error('search ' + r.status);
     } catch (e) {
         this.log('search: ' + e.message);
+        if (more) return this.emit({ ev: 'results', q: q, items: [], more: true, end: false, error: 'search offline' });
         return this.emit({ ev: 'error', msg: e.noUid ? e.message : 'search offline' });
     }
-    return this.emit({ ev: 'results', q: q, items: feedItems(r.j).slice(0, FEED_MAX) });
+    const next = searchToken(r.j), items = feedItems(r.j).slice(0, FEED_MAX);
+    this.searchKept = { q: q, g: this.account.gen, next: next };
+    if (more) return this.emit({ ev: 'results', q: q, items: items, more: true, end: !next || !items.length });
+    return this.emit({ ev: 'results', q: q, items: items });
 };
 Daemon.prototype.thumb = async function (id) {
     if (!ID_RE.test(String(id))) return this.emit({ ev: 'error', msg: 'bad id' });
@@ -2572,7 +2709,7 @@ Daemon.prototype.thumb = async function (id) {
     if (!data) {
         // at most 3 helpers at once: each is a Node 22 process, and a page asks for 20 thumbs
         const i = this.thumbN++ % this.thumbQ.length;
-        const p = this.thumbQ[i].then(() => this.thumbFetch(id));
+        const p = this.thumbQ[i].then(() => this.thumbFetch([id], 230400));
         this.thumbQ[i] = p.catch(() => {});
         try { data = await p; } catch (e) {
             this.log('thumb ' + id + ': ' + e.message);
@@ -2584,26 +2721,49 @@ Daemon.prototype.thumb = async function (id) {
     if (!wh) { this.log('thumb ' + id + ': ' + data.length + ' bytes, not 160x90 or 320x180 RGBA'); return undefined; }
     return this.emit({ ev: 'thumb', id: id, w: wh[0], h: wh[1], rgba: data.toString('base64') });
 };
-// thumb.js <id> as the fetch uid: exactly 320x180 RGBA on stdout, exit 0; killed after 10 s
-Daemon.prototype.thumbFetch = function (id) {
+// BCS: `thumb` {id, big: true} -> thumb{id, w: 640, h: 360, rgba, big: true}: the loading screen's sharp picture
+// (thumb.js --big), kept in thumbs/big/ (the last BIG_KEEP); none: nothing said
+const BIG_BYTES = 640 * 360 * 4, BIG_KEEP = 12;
+Daemon.prototype.bigThumb = async function (id) {
+    if (!ID_RE.test(String(id))) return this.emit({ ev: 'error', msg: 'bad id' });
+    const bdir = path.join(this.opts.cacheDir, 'thumbs', 'big'), bf = path.join(bdir, id + '.rgba');
+    let data = null;
+    try { data = fs.readFileSync(bf); if (data.length !== BIG_BYTES) data = null; } catch (e) { data = null; }
+    if (!data) {
+        try {
+            const i = this.thumbN++ % this.thumbQ.length;
+            const p = this.thumbQ[i].then(() => this.thumbFetch(['--big', id], BIG_BYTES));
+            this.thumbQ[i] = p.catch(() => {});
+            data = await p;
+        } catch (e) { this.log('big thumb ' + id + ': ' + e.message); return undefined; }
+        try {
+            mkdirp(bdir); fs.chmodSync(bdir, 0o700); fs.writeFileSync(bf, data, { mode: 0o600 });
+            fs.readdirSync(bdir).map((f) => ({ f, t: fs.statSync(path.join(bdir, f)).mtimeMs })).sort((x, y) => y.t - x.t).slice(BIG_KEEP)
+                .forEach((o) => { try { fs.unlinkSync(path.join(bdir, o.f)); } catch (e) { /* gone */ } });
+        } catch (e) { this.log('big thumb cache: ' + e.message); }
+    }
+    return this.emit({ ev: 'thumb', id: id, w: 640, h: 360, rgba: data.toString('base64'), big: true });
+};
+// thumb.js <args> as the fetch uid: exactly `bytes` of RGBA on stdout (a thumb: 320x180), exit 0; killed after 10 s
+Daemon.prototype.thumbFetch = function (args, bytes) {
     return new Promise((resolve, reject) => {
-        const child = this.spawnFetchUid(this.opts.thumbCmd, [id]);
+        const child = this.spawnFetchUid(this.opts.thumbCmd, args);
         const out = [], err = [];
         let size = 0;
         const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch (e) { /* gone */ } }, 10000);
-        child.stdout.on('data', (c) => { size += c.length; if (size <= 230400) out.push(c); });
+        child.stdout.on('data', (c) => { size += c.length; if (size <= bytes) out.push(c); });
         child.stderr.on('data', (c) => err.push(c));
         child.on('error', (e) => { clearTimeout(timer); reject(e); });
         child.on('close', (code, sig) => {
             clearTimeout(timer);
-            if (code === 0 && size === 230400) return resolve(Buffer.concat(out));
+            if (code === 0 && size === bytes) return resolve(Buffer.concat(out));
             return reject(new Error('thumb helper ' + (sig || 'exit ' + code) + ', ' + size + ' bytes: ' + Buffer.concat(err).toString('utf8', 0, 200).trim()));
         });
     });
 };
 // thumbs/ keeps the newest thumbMax (mtime)
 Daemon.prototype.pruneThumbs = function (tdir) {
-    const names = list(tdir);
+    const names = list(tdir).filter((n) => n !== 'big');   // BCS: the loading screen's pictures keep their own count
     if (names.length <= this.opts.thumbMax) return;
     names.map((n) => { try { return { n: n, t: fs.statSync(path.join(tdir, n)).mtime.getTime() }; } catch (e) { return { n: n, t: 0 }; } })
         .sort((x, y) => y.t - x.t).slice(this.opts.thumbMax)
@@ -2959,10 +3119,14 @@ Daemon.prototype.setVideo = function (on) {
 };
 
 // zoom while playing: ytdec again at the clock with the other mode (the sound plays on)
-Daemon.prototype.setFill = function (on) {
+// BCS: on is true (fill), false (fit) or 'stretch' (ytdec --stretch: the picture pulled to the rect); a stretch
+// comes with the area's own rect (the app's play area, not a 16:9 one), fit and fill take back the 16:9 one
+Daemon.prototype.setFill = function (on, rect) {
     const c = this.cur;
-    if (!c || c.fill === on) return;
+    const okRect = /^\d{2,4}x\d{2,4}$/.test(String(rect)) ? String(rect) : null;
+    if (!c || (c.fill === on && (!okRect || okRect === c.rect))) return;
     c.fill = on;
+    if (okRect) c.rect = okRect;
     if (!this.child) return; // the next ytdec takes it
     this.killYtdec();
     this.spawnYtdec(this.paused || this.headWait ? this.elapsed : this.elapsed + (Date.now() - this.lastTickAt));
@@ -3067,7 +3231,8 @@ Daemon.prototype.onPlaybackError = function (v) {
 Daemon.prototype.spawnYtdec = function (seekMs) {
     const c = this.cur;
     const args = ['--dir', c.dir, '--rect', c.rect];
-    if (c.fill) args.push('--fill');
+    if (c.fill === 'stretch') args.push('--stretch');   // BCS
+    else if (c.fill) args.push('--fill');
     args.push('--log', path.join(this.opts.logDir, 'ytdec.log'));
     let child;
     try {
