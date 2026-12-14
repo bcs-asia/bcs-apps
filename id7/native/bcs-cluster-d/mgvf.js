@@ -3,7 +3,7 @@
 'use strict';
 /*
  * Reads BCS TUBE's picture from the file its decoder (ytdec) writes for the head unit's renderer, and turns each new
- * frame into the 4:2:0 atlas cluster-render takes for a video layer.
+ * frame into the 4:2:0 atlas bcs-cluster-render takes for a video layer.
  *
  * The file (mgu-render PROTOCOL.md "Video", MGVF): a 64-byte header of u32 words, then nslot frames of w*h*3/2 bytes:
  *   0 magic 0x4656474d "MGVF", 1 version 1, 2 w, 3 h, 4 seq (frames written), 5 slot (the newest), 6 nslot,
@@ -11,7 +11,7 @@
  * The writer fills slot (slot+1)%nslot, then stores slot, then seq+1, so a reader that reads the header, then the
  * slot, then the header again and sees the same seq has a whole frame.
  *
- * cluster-render's atlas (PROTOCOL.md "Frames"): Y (w x h), then h/2 rows each U (w/2) then V (w/2) side by side.
+ * bcs-cluster-render's atlas (PROTOCOL.md "Frames"): Y (w x h), then h/2 rows each U (w/2) then V (w/2) side by side.
  * Its video layers take a width that is a multiple of 4 and at most 1920x720: a wider or taller picture is halved
  * (every other pixel and row) until it fits, and the width is cut to a multiple of 4.
  */

@@ -4,14 +4,14 @@
 /*
  * Where BCS CLUSTER draws, as pure functions (no sockets, no files), so the tests can check every case.
  *
- * iDrive 7's instrument cluster (cluster-render README, "Targets"):
- *   map    1088x480   the central map slot, under the gauges (Maps on cluster draws the phone's map here)
+ * iDrive 7's instrument cluster (bcs-cluster-render README, "Targets"):
+ *   map    1088x480   the central map slot, under the gauges (BCS Cluster Map draws the phone's map here)
  *   panel  1920x720   the whole cluster, over the gauges
  *   hud    800x480    the head-up display (480x240 on the F Series HUD: the hello says which)
  *
- * Normal size: the map stays in its own slot (Maps on cluster draws it there, with its own turn card).
+ * Normal size: the map stays in its own slot (BCS Cluster Map draws it there, with its own turn card).
  * Full size: BCS CLUSTER draws a black backdrop on the panel between the two dials (FULL) and hosts the map there
- * (cluster-render PROTOCOL.md "Hosting from layers"), with our own turn card on top. The dials stay: only the
+ * (bcs-cluster-render PROTOCOL.md "Hosting from layers"), with our own turn card on top. The dials stay: only the
  * middle of the panel is drawn. Note: the cluster itself takes its media widget off screen whenever the panel is
  * shown (seen on cars by the renderer's author); that is the cluster's own rule, not ours.
  */
@@ -21,7 +21,7 @@ const MAP = { w: 1088, h: 480 };
 // the middle of the panel, between the speedometer (left) and the rev counter / media dial (right); the map's own
 // slot is 1088 wide at x 416, so full size keeps the same width and takes the height
 const FULL = { x: 416, y: 40, w: 1088, h: 640 };
-const CARD = { w: 360, h: 56, compactH: 34 };   // the guide helper's card (waze-on-cluster turn_card.h)
+const CARD = { w: 360, h: 56, compactH: 34 };   // the guide helper's card (bcs-cluster-map turn_card.h)
 
 const SOURCES = ['map', 'video', 'off'];
 const SHOWS = ['cluster', 'hud', 'both'];

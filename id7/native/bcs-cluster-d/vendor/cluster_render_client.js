@@ -53,7 +53,7 @@
 const net = require('net');
 const EventEmitter = require('events');
 
-const DEFAULT_PATH = '/dev/shm/cluster-render/render.sock';
+const DEFAULT_PATH = '/dev/shm/bcs-cluster-render/render.sock';
 const PROTO = 1;
 const JSON_T = 0x4a;    /* 'J' */
 const FRAME_T = 0x46;   /* 'F' */

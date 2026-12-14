@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Lays out the BCS Store catalog of BCS CLUSTER (iDrive 7) in dist/release-cluster/: catalog.json, the app's OAP
-package (without node_modules/oap-sdk: the head unit makes it from an app already on the car), the bcs-cluster-d tool
-and the icon. Upload every file as an asset of the GitHub release tagged `cluster` of bcs-asia/bcs-apps; the Store
+package (without node_modules/oap-sdk: the head unit makes it from an app already on the car), the tools bcs-cluster-d,
+bcs-cluster-map and bcs-cluster-render (BCS's own forks of Robert Nisipeanu's waze-on-cluster and cluster-render, in
+this repository) and the icon. Upload every file as an asset of the GitHub release tagged `cluster` of bcs-asia/bcs-apps; the Store
 reads https://github.com/bcs-asia/bcs-apps/releases/download/cluster/catalog.json.
 
-The tool requires Maps on cluster's tools (waze-on-cluster, cluster-render) and mgu-deploy: they come from
-robertnisipeanu/idrive-apps and robertnisipeanu/mgu-store, sources the BCS Store lists; they are never repacked here.
+Only mgu-deploy, mgu-render and mgu-inputgate (the Store's own base, as for BCS TUBE) come from another source.
 
 Build first:  python3 kit/tools/build.py bcs_cluster
+              (cd native/bcs-cluster-render && node $MGU_STORE/deploy/hu artifact . --out dist)
+              (cd native/bcs-cluster-map && node $MGU_STORE/deploy/hu artifact . --out dist)
               (cd native/bcs-cluster-d && MGU_STORE=... ./build.sh)
 Then:         python3 tools/release_cluster.py [--base URL]
 """
@@ -17,6 +19,7 @@ from release import strip_sdk, mark_uninstallable, artifact, sha256  # noqa: E40
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO, TAG, APP, TOOL = 'bcs-asia/bcs-apps', 'cluster', 'bcs_cluster', 'bcs-cluster-d'
+FORKS = ('bcs-cluster-map', 'bcs-cluster-render')
 
 
 def main():
@@ -43,6 +46,18 @@ def main():
     mark_uninstallable(os.path.join(out, os.path.basename(kit)), mtime)
     icon = APP + '.png'
     shutil.copy(os.path.join(ROOT, 'apps', APP, 'icon.png'), os.path.join(out, icon))
+    forks = {}
+    for t in FORKS:
+        c = json.load(open(os.path.join(ROOT, 'native', t, 'component.json')))
+        k = os.path.join(ROOT, 'native', t, 'dist', '%s@%s.tgz' % (t, c['version']))
+        if not os.path.isfile(k):
+            sys.exit('release_cluster.py: %s missing (cd native/%s && node $MGU_STORE/deploy/hu artifact . --out dist)' % (k, t))
+        shutil.copy(k, out)
+        mark_uninstallable(os.path.join(out, os.path.basename(k)), mtime)
+        forks[t] = (c, os.path.join(out, os.path.basename(k)))
+    for t, need in tool.get('requires', {}).items():
+        if t in forks and forks[t][0]['version'] != need:
+            sys.exit('release_cluster.py: %s requires %s %s, the tree has %s' % (TOOL, t, need, forks[t][0]['version']))
     comps = [{
         'id': APP, 'kind': 'app', 'title': app['title'], 'description': app['description'], 'version': app['version'],
         'artifact': artifact(os.path.join(out, os.path.basename(pkg)), a.base),
@@ -53,6 +68,10 @@ def main():
         'artifact': artifact(os.path.join(out, os.path.basename(kit)), a.base),
         'requires': tool.get('requires', {}), 'uninstallable': True, 'mguHmi': ['ID7'],
     }]
+    for t, (c, k) in forks.items():
+        comps.append({'id': t, 'kind': 'tool', 'title': c['title'], 'description': c['description'], 'version': c['version'],
+                      'artifact': artifact(k, a.base), 'requires': c.get('requires', {}), 'uninstallable': True,
+                      'mguHmi': c.get('mguHmi', ['ID7'])})
     with open(os.path.join(out, 'catalog.json'), 'w') as f:
         json.dump({'schema': 2, 'components': comps}, f, indent=2)
         f.write('\n')
