@@ -92,7 +92,7 @@ public:
     /* dev: the render node, "/dev/dri/renderD128". out_w/out_h: output size,
      * even, or both 0 for the stream's own size. fill: crop the picture to
      * fill out_w x out_h; otherwise fit it inside, black bars around. */
-    bool init(const char *dev, uint32_t out_w, uint32_t out_h, bool fill, std::string *err);
+    bool init(const char *dev, uint32_t out_w, uint32_t out_h, bool fill, std::string *err, bool stretch = false);   /* BCS: stretch */
 
     /* Feeds Annex-B bytes, split anywhere; cb gets each decoded frame.
      * end_of_au: the bytes end exactly at the end of an access unit (one

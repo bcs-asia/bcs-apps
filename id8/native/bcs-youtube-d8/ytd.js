@@ -2762,7 +2762,10 @@ Daemon.prototype.fetchVideo = function (id, dir) {
         fs.chmodSync(dir, VIDEO_DIR_MODE);
         this.chownFetch(dir);
         const info = this.freshInfo(id) ? ['--info', this.infoFile(id)] : [];
-        const child = this.spawnJob(['fetch', '--cache-dir', this.ytc(), '--height', String(this.cur.height || 720)].concat(info, ['--', id, dir]));
+        // BCS: a resume asks for an audio head that holds the resume point (else the seek waits for the whole file)
+        const startMs = this.startAt > 0 ? Math.floor(this.startAt) : 0;
+        const child = this.spawnJob(['fetch', '--cache-dir', this.ytc(), '--height', String(this.cur.height || 720)].concat(info,
+            startMs > 0 ? ['--start-ms', String(startMs)] : [], ['--', id, dir]));
         this.fetcher = child;
         this.preparing = id;
         this.fetchedMs = 0;

@@ -105,6 +105,7 @@ struct Decoder::State {
     mfxSession session = nullptr;
     uint32_t out_w = 0, out_h = 0;   /* requested; 0 = the stream's size */
     bool fill = false;               /* crop to fill out_w x out_h instead of fitting inside */
+    bool stretch = false;            /* BCS: the whole picture over the whole frame (its aspect not kept) */
     int64_t pts_ms = -1;             /* timestamp of the access units of this feed() */
 
     NalReader nal;
@@ -269,7 +270,7 @@ bool Decoder::State::start(const AccessUnit &au)
     out.CropH = (mfxU16)h;
     /* Fit or fill by display aspect (sample aspect ratio included, 0 = square). */
     crop_x = in.CropX, crop_y = in.CropY, crop_w = in.CropW, crop_h = in.CropH;
-    if (out_w && in.CropW && in.CropH) {
+    if (out_w && in.CropW && in.CropH && !stretch) {   /* BCS: stretch - the whole source into the whole frame */
         const double sar = in.AspectRatioW && in.AspectRatioH ? (double)in.AspectRatioW / in.AspectRatioH : 1.0;
         const double src = (double)in.CropW * sar / in.CropH, dst = (double)w / h;
         /* BCS: Fit never crops the source picture. */
@@ -482,7 +483,7 @@ Decoder::Decoder() {}
 
 Decoder::~Decoder() { shutdown(); }
 
-bool Decoder::init(const char *dev, uint32_t out_w, uint32_t out_h, bool fill, std::string *err)
+bool Decoder::init(const char *dev, uint32_t out_w, uint32_t out_h, bool fill, std::string *err, bool stretch)
 {
     shutdown();
     if ((out_w == 0) != (out_h == 0)) {
@@ -497,6 +498,7 @@ bool Decoder::init(const char *dev, uint32_t out_w, uint32_t out_h, bool fill, s
     s->out_w = out_w;
     s->out_h = out_h;
     s->fill = fill;
+    s->stretch = stretch;
 
     s->fd = open(dev, O_RDWR | O_CLOEXEC);
     if (s->fd < 0) {

@@ -640,9 +640,13 @@ def load_ytdlp(pyz, cache_dir):
     return yt_dlp
 
 
+SUBS = {'want': False}   # BCS: the subs job keeps the tracks (not their ~150 translations)
+
+
 def no_captions(yt_dlp):
     """Drop the player responses' captions before yt-dlp lists them: it builds a URL per auto-caption language x
-    format (~22k urlencode calls, ~30 s of the car's CPU on a long video) and we never use subtitles."""
+    format (~22k urlencode calls, ~30 s of the car's CPU on a long video). BCS: the subs job (SUBS['want']) keeps the
+    video's own tracks and drops only the translation languages, the part that cost the time."""
     ie = getattr(getattr(getattr(yt_dlp.extractor, 'youtube', None), '_video', None), 'YoutubeIE', None)
     orig = getattr(ie, '_initial_extract', None)
     if orig is None or getattr(orig, '_no_captions', False):
@@ -652,7 +656,11 @@ def no_captions(yt_dlp):
         r = orig(self, *args, **kw)
         for pr in (r[4] if isinstance(r, tuple) and len(r) > 4 and isinstance(r[4], list) else []):
             if isinstance(pr, dict):
-                pr.pop('captions', None)
+                tl = (pr.get('captions') or {}).get('playerCaptionsTracklistRenderer') if SUBS['want'] else None
+                if isinstance(tl, dict):
+                    tl['translationLanguages'] = []
+                else:
+                    pr.pop('captions', None)
         return r
     initial_extract._no_captions = True
     ie._initial_extract = initial_extract
@@ -706,6 +714,99 @@ def load_info(path, vid):
     return None
 
 
+SUBS_MAX = 2 << 20      # BCS: bytes of one json3 track read at most
+CUES_MAX, CUE_CHARS = 6000, 300
+LANG_RE = re.compile(r'^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$')
+
+
+def pick_subs(info, lang):
+    """BCS: the track to show for lang: the video's own subtitles in that language (or its base language), else
+    YouTube's automatic captions in it, else of the video's own language, else English, else any of its own.
+    (code, kind, url) with kind 'manual' or 'auto' and a json3 url; None when there is none."""
+    own, auto = info.get('subtitles') or {}, info.get('automatic_captions') or {}
+
+    def j3(fmts):
+        for f in fmts or []:
+            if isinstance(f, dict) and f.get('ext') == 'json3' and isinstance(f.get('url'), str):
+                return f['url']
+        return None
+
+    def find(tracks, want):
+        keys = sorted(tracks, key=lambda k: (k.lower() != want.lower(), k))
+        for k in keys:
+            if k.lower() == want.lower() or k.split('-')[0].lower() == want.split('-')[0].lower():
+                u = j3(tracks[k])
+                if u:
+                    return k, u
+        return None
+    tries = [(own, 'manual', lang), (auto, 'auto', lang)]
+    tries += [(auto, 'auto', k) for k in auto if k.endswith('-orig')]     # what the video says, captioned by YouTube
+    tries += [(own, 'manual', 'en')] + [(own, 'manual', k) for k in own] + [(auto, 'auto', k) for k in auto]
+    for tracks, kind, want in tries:
+        hit = find(tracks, want)
+        if hit:
+            return hit[0].replace('-orig', ''), kind, hit[1]
+    return None
+
+
+def json3_cues(d):
+    """BCS: [[start ms, end ms, text], ...] of a json3 caption track (its events with text), at most CUES_MAX"""
+    out = []
+    for e in (d.get('events') if isinstance(d, dict) else None) or []:
+        segs = e.get('segs') if isinstance(e, dict) else None
+        if not segs:
+            continue
+        t = ''.join(str(x.get('utf8', '')) for x in segs if isinstance(x, dict)).strip()
+        if not t:
+            continue
+        try:
+            st, du = int(e.get('tStartMs', 0)), int(e.get('dDurationMs', 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if st < 0 or du <= 0:
+            continue
+        out.append([st, st + du, t[:CUE_CHARS]])
+        if len(out) >= CUES_MAX:
+            break
+    return out
+
+
+def subs_cmd(a):
+    """BCS: subs <id> <out.json> --lang xx: the video's subtitles for lang as cues, written to out.json. One
+    extraction keeping the tracks (SUBS), one download of the track picked."""
+    if not ID_RE.match(a.id):
+        fail('bad id')
+    lang = a.lang or 'en'
+    if not LANG_RE.match(lang):
+        fail('bad lang')
+    os.makedirs(os.path.dirname(a.dir) or '.', exist_ok=True)
+    install_dns(a.lease)
+    SUBS['want'] = True
+    yt_dlp = load_ytdlp(a.pyz, a.cache_dir)
+    try:
+        info = extract(yt_dlp, a, 'https://www.youtube.com/watch?v=' + a.id)
+    except Exception as e:  # noqa: BLE001
+        fail(f'subs: {e}')
+    pick = pick_subs(info, lang)
+    out = {'id': a.id, 'lang': None, 'kind': None, 'cues': []}
+    if pick:
+        code, kind, url = pick
+        try:
+            with yt_dlp.YoutubeDL(ydl_params(a, None)).urlopen(url) as r:
+                raw = r.read(SUBS_MAX + 1)
+            if len(raw) > SUBS_MAX:
+                fail('subs: the track is too large')
+            out = {'id': a.id, 'lang': code, 'kind': kind, 'cues': json3_cues(json.loads(raw.decode('utf-8', 'replace')))}
+        except Exception as e:  # noqa: BLE001
+            fail(f'subs: {e}')
+    tmp = a.dir + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(out, f, ensure_ascii=False)
+    os.replace(tmp, a.dir)
+    emit(ev='subs', id=a.id, lang=out['lang'], n=len(out['cues']))
+    return 0
+
+
 def extract_cmd(a):
     if not ID_RE.match(a.id):
         fail('bad id')
@@ -737,6 +838,13 @@ def audio_ranged(a, ya, info, meta):
     t0, tick, st = time.monotonic(), Throttle(), {'head': None}
     # one connection until the head: four take the link from the video's start (measured: head 8 s, not 18 s)
     gate = threading.Event()
+    # BCS: a resume (--start-ms) needs the head to hold the resume point: the player seeks there at once, and a
+    # head that ends before it stalls the seek until the whole file is in. All connections from the start then
+    resume_ms = max(0, int(getattr(a, 'start_ms', 0) or 0))
+    if resume_ms and dur_ms and resume_ms >= dur_ms - HEAD_MIN_MS:
+        resume_ms = 0
+    if resume_ms:
+        gate.set()
 
     def on_chunk(prefix, done):
         if prefix >= total:
@@ -746,7 +854,7 @@ def audio_ranged(a, ya, info, meta):
         if st['head'] is not None or not prefix or prefix >= total:
             return
         rate = done / max(time.monotonic() - t0, 0.1)
-        need = max(HEAD_MIN_MS, 1500 * (total - done) / rate)
+        need = resume_ms + max(HEAD_MIN_MS, 1500 * (total - done) / rate)
         try:
             r = flatten_m4a(src, head_part, limit=prefix)
         except (ValueError, struct.error, OSError) as e:
@@ -986,7 +1094,7 @@ def validate(index_path, h264_path):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('cmd', choices=('fetch', 'extract', 'serve', 'check'))
+    ap.add_argument('cmd', choices=('fetch', 'extract', 'serve', 'check', 'subs'))
     ap.add_argument('id', nargs='?')
     ap.add_argument('dir', nargs='?')
     ap.add_argument('--cache-dir', required=True)
@@ -996,6 +1104,8 @@ def main(argv=None):
     ap.add_argument('--pyz')
     ap.add_argument('--uid', type=int)
     ap.add_argument('--info')
+    ap.add_argument('--lang', help='subs: the language wanted (BCS)')
+    ap.add_argument('--start-ms', type=int, default=0, help='fetch: a resume - the audio head holds this point (BCS)')
     a = ap.parse_args(argv)
     if a.cmd == 'check':
         return check(a)
@@ -1012,6 +1122,8 @@ def main(argv=None):
         return main([str(x) for x in job])
     if not a.id or not a.dir:
         fail('usage: fetch|extract <id> <dir|info.json> --cache-dir <d>')
+    if a.cmd == 'subs':
+        return subs_cmd(a)
     return extract_cmd(a) if a.cmd == 'extract' else fetch(a)
 
 

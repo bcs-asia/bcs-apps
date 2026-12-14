@@ -155,7 +155,7 @@ int run(int argc, char **argv)
 {
     std::string dir, logpath;
     unsigned w = 1280, h = 720;
-    bool fill = false;
+    bool fill = false, stretch = false;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--dir" && i + 1 < argc)
@@ -165,13 +165,15 @@ int run(int argc, char **argv)
                 return fail("--rect wants WxH", 2);
         } else if (a == "--fill")
             fill = true;
+        else if (a == "--stretch")     /* BCS: the whole picture over the whole frame, its aspect not kept */
+            stretch = true;
         else if (a == "--log" && i + 1 < argc)
             logpath = argv[++i];
         else
-            return fail("usage: ytdec --dir <folder> --rect <W>x<H> [--fill] [--log <file>]", 2);
+            return fail("usage: ytdec --dir <folder> --rect <W>x<H> [--fill] [--stretch] [--log <file>]", 2);
     }
     if (dir.empty())
-        return fail("usage: ytdec --dir <folder> --rect <W>x<H> [--fill] [--log <file>]", 2);
+        return fail("usage: ytdec --dir <folder> --rect <W>x<H> [--fill] [--stretch] [--log <file>]", 2);
     if (!logpath.empty()) {
         int fd = open(logpath.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
         if (fd >= 0)
@@ -188,7 +190,7 @@ int run(int argc, char **argv)
         log_line(warn);
 
     MsdkDecoder dec;
-    if (!dec.d.init("/dev/dri/renderD128", w, h, fill, &err))
+    if (!dec.d.init("/dev/dri/renderD128", w, h, fill, &err, stretch))
         return fail("decoder: " + err, 1);
 
     ytdec::Player player(dir, &dec, &out, emit, log_line, cpu_pct);
