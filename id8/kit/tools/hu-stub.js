@@ -129,7 +129,7 @@ function headUnit(stage, o) {
 function wireSettings(src, kitDir, spec) {
     const m = src.match(/function wireSettings[\s\S]*?\n}\n/);
     if (!m) return () => {};
-    return new Function('listSheet', 'SPEC', m[0] + '\nreturn wireSettings;')(require(path.join(kitDir, 'sheet')).listSheet, spec);
+    return new Function('listSheet', 'SPEC', 'ID8', m[0] + '\nreturn wireSettings;')(require(path.join(kitDir, 'sheet')).listSheet, spec, spec.hmi === 'ID8');
 }
 
 /**
@@ -394,8 +394,9 @@ function runLive(stage, dataDir) {
     process.on('disconnect', () => process.exit(0));
     hu.start();
     send({ t: 'loaded' });              // the app's modules are read: dist/ may be rebuilt now
+    return hu;                          // (BCS: tools/mgu-sim's app host keeps the head unit)
 }
 
 if (require.main === module) runLive(path.resolve(process.argv[2]), path.resolve(process.argv[3]));
 
-module.exports = { headUnit };
+module.exports = { headUnit, runLive };
