@@ -56,6 +56,16 @@
       "mode": "0644"
     },
     {
+      "path": "fonts/card-zh-hant.font",
+      "from": "../bcs-cluster-map/fonts/card-zh-hant.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-zh-hans.font",
+      "from": "../bcs-cluster-map/fonts/card-zh-hans.font",
+      "mode": "0644"
+    },
+    {
       "path": "fonts/card-ko.font",
       "from": "../bcs-cluster-map/fonts/card-ko.font",
       "mode": "0644"
