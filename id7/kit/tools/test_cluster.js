@@ -1,7 +1,7 @@
 'use strict';
 
-// BCS CLUSTER (apps/bcs_cluster) against fakes of everything it talks to: Maps on cluster's two sockets
-// (waze-on-cluster's render control and patch daemon), bcs-cluster-d's socket and the updater's (the Store's remote
+// BCS CLUSTER (apps/bcs_cluster) against fakes of everything it talks to: BCS Cluster Map's two sockets
+// (bcs-cluster-map's render control and patch daemon), bcs-cluster-d's socket and the updater's (the Store's remote
 // lock). The built app (python3 kit/tools/build.py bcs_cluster) runs in the stubbed head unit; each page is drawn
 // to a PNG when SHOTS=<folder> is set. No car needed:
 //   node kit/tools/test_cluster.js
@@ -52,7 +52,7 @@ function fake(sock, hello) {
         assert.strictEqual(M.next('source', 'off'), 'map', 'round again');
         assert.strictEqual(M.wocShow({ source: 'map', show: 'both' }, false), 'both');
         assert.strictEqual(M.wocShow({ source: 'video', show: 'hud' }, false), 'hud', 'video: the map stays under it (the fallback while moving)');
-        assert.strictEqual(M.wocShow({ source: 'map', show: 'both' }, true), 'off', 'locked: Maps on cluster off too');
+        assert.strictEqual(M.wocShow({ source: 'map', show: 'both' }, true), 'off', 'locked: BCS Cluster Map off too');
         assert.strictEqual(M.wocShow({ source: 'off', show: 'both' }, false), 'off');
         assert.strictEqual(M.headline({ locked: true })[0], 'Locked by BCS');
         assert.strictEqual(M.headline({ agreed: true, service: { video: 'parked' }, s: { source: 'video', show: 'cluster' } })[0], 'Video: parked only');
@@ -60,7 +60,7 @@ function fake(sock, hello) {
         assert.ok(/parked/.test(M.videoLine({ settings: { source: 'video' }, video: 'parked' })));
         assert.strictEqual(M.guideLine({ guide_running: true, guide: { distance: '200 m', road: 'Jalan Ampang', arrival: '18:42', remaining: '12 min' } }),
             'Next: 200 m · Jalan Ampang   Arrival 18:42 (12 min)');
-        console.log('ok   model: choices, Maps on cluster\'s show-on, the page\'s lines');
+        console.log('ok   model: choices, BCS Cluster Map\'s show-on, the page\'s lines');
     }
     /* ---------- the Store's lock, read from the updater's state ---------- */
     {
@@ -75,7 +75,7 @@ function fake(sock, hello) {
     if (!fs.existsSync(path.join(stage, 'source'))) { console.log('skip app: build it first (python3 kit/tools/build.py bcs_cluster)'); return; }
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bcs-cluster-'));
     const S = (n) => path.join(dir, n);
-    // Maps on cluster: the render says where the map shows and the turn card; patchd that CarPlay is patched
+    // BCS Cluster Map: the render says where the map shows and the turn card; patchd that CarPlay is patched
     const rs = { ev: 'status', state: 'showing', page: 'map', cluster: 1, hud: 0, hud_state: 'off', hud_width_pct: 0, hud_x: 0, hud_y: 0, hud_keep_shown: 0, turn_card: 'top', hide_bmw_guidance: 1 };
     const render = await fake(S('woc.sock'), () => rs);
     render.onMsg = (m) => {
@@ -137,12 +137,12 @@ function fake(sock, hello) {
     await until(() => svc.cmds('lock').some((m) => m.on === false), 2000, 'agreed: drawing allowed');
     assert.ok(/CLUSTER/.test(f) && /Phone map/.test(f) && /BCS TUBE/.test(f), 'the main page: ' + f.slice(0, 300));
     await sleep(300); f = await frame();
-    assert.ok(/CarPlay map: Patched/.test(f), 'CarPlay\'s status from Maps on cluster: ' + f);
+    assert.ok(/CarPlay map: Patched/.test(f), 'CarPlay\'s status from BCS Cluster Map: ' + f);
     assert.ok(/Map on cluster/.test(f), 'the chip: the map shows on the cluster');
     shot('2-main-map');
-    // Where: Both -> Maps on cluster asked to show on the HUD too; bcs-cluster-d told
+    // Where: Both -> BCS Cluster Map asked to show on the HUD too; bcs-cluster-d told
     await tap('set:show:both');
-    await until(() => render.cmds('hud').some((m) => m.on === '1'), 2000, 'Maps on cluster: the HUD on');
+    await until(() => render.cmds('hud').some((m) => m.on === '1'), 2000, 'BCS Cluster Map: the HUD on');
     await until(() => svcState.settings.show === 'both', 2000, 'bcs-cluster-d told: both');
     // full size
     await tap('set:size:full');
@@ -150,9 +150,9 @@ function fake(sock, hello) {
     f = await frame();
     assert.ok(/Full size: the map fills the middle/.test(f), 'the full-size note');
     shot('3-main-full-both');
-    // the turn card below the arrow: Maps on cluster's own card moves (normal size)
+    // the turn card below the arrow: BCS Cluster Map's own card moves (normal size)
     await tap('set:card:bottom');
-    await until(() => render.cmds('turn_card').some((m) => m.mode === 'bottom'), 2000, 'Maps on cluster: card below');
+    await until(() => render.cmds('turn_card').some((m) => m.mode === 'bottom'), 2000, 'BCS Cluster Map: card below');
     // BCS TUBE: the video note; moving -> the drive heartbeat says so
     await tap('set:source:video');
     await until(() => svcState.settings.source === 'video', 2000, 'source video');
@@ -162,16 +162,16 @@ function fake(sock, hello) {
     speedH({ speedVehicleCentreOfGravity: 40 * 64 });   // 40 km/h
     await until(() => svc.cmds('drive').slice(-1)[0] && svc.cmds('drive').slice(-1)[0].parked === false, 2500, 'moving said to bcs-cluster-d');
     speedH({ speedVehicleCentreOfGravity: 0 });
-    // Off: Maps on cluster off too
+    // Off: BCS Cluster Map off too
     await tap('set:source:off');
-    await until(() => rs.cluster === 0 && rs.hud === 0, 2000, 'Off: Maps on cluster shows BMW\'s own content');
+    await until(() => rs.cluster === 0 && rs.hud === 0, 2000, 'Off: BCS Cluster Map shows BMW\'s own content');
     await tap('set:source:map');
     await until(() => rs.cluster === 1 && rs.hud === 1, 2000, 'back on: both');
     // the Store's remote lock: the feed lists bcs-remote-lock -> the lock page, everything off
     const lockedState = { type: 'state', sources: [{ id: 'feed1', type: 'https', label: FEED_BASE + '?id=x', status: 'ok' }], components: [{ id: 'bcs-remote-lock', source: 'feed1', kind: 'tool' }] };
     updater.send(lockedState);
     await until(() => svc.cmds('lock').slice(-1)[0].on === true, 3000, 'locked: bcs-cluster-d told');
-    await until(() => rs.cluster === 0 && rs.hud === 0, 3000, 'locked: Maps on cluster off');
+    await until(() => rs.cluster === 0 && rs.hud === 0, 3000, 'locked: BCS Cluster Map off');
     f = await frame();
     assert.ok(/Locked by BCS/.test(f), 'the lock page');
     shot('5-locked');
@@ -194,6 +194,6 @@ function fake(sock, hello) {
     await sleep(300); f = await frame();
     assert.ok(!/Locked by BCS/.test(f), 'and it stays unlocked: the backdoor is for good on this install');
     assert.ok(fs.existsSync(path.join(dir, 'lock-override')), 'its marker kept in the app\'s data');
-    console.log('ok   app: disclaimer, the page\'s choices to Maps on cluster and bcs-cluster-d, the speed heartbeat, the Store\'s remote lock and its backdoor');
+    console.log('ok   app: disclaimer, the page\'s choices to BCS Cluster Map and bcs-cluster-d, the speed heartbeat, the Store\'s remote lock and its backdoor');
     process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

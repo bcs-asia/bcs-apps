@@ -1,0 +1,73 @@
+{
+  "id": "bcs-cluster-render",
+  "kind": "tool",
+  "version": "0.9.7",
+  "title": "BCS Cluster Renderer",
+  "description": "BCS's own cluster renderer (from Robert Nisipeanu's cluster-render, GPL/MPL): draws BCS CLUSTER's and its map's layers on the instrument cluster and the HUD",
+  "mguHmi": [
+    "ID7",
+    "ID8"
+  ],
+  "requires": {
+    "mgu-deploy": "0.4.0"
+  },
+  "uninstallable": true,
+  "build": [
+    "make",
+    "target"
+  ],
+  "files": [
+    {
+      "path": "bcs-cluster-render",
+      "from": "build/target/bcs-cluster-render",
+      "mode": "0755"
+    },
+    {
+      "path": "bcs-cluster-render-idrive7",
+      "from": "build/target/bcs-cluster-render-idrive7",
+      "mode": "0755"
+    },
+    {
+      "path": "bcs-cluster-render-idrive8",
+      "from": "build/target/bcs-cluster-render-idrive8",
+      "mode": "0755"
+    },
+    {
+      "path": "bcs-cluster-render.conf",
+      "from": "bcs-cluster-render.conf",
+      "mode": "0644"
+    },
+    {
+      "path": "cluster_render_client.js",
+      "from": "js/cluster_render_client.js",
+      "mode": "0644"
+    },
+    {
+      "path": "cluster_render_text.js",
+      "from": "js/cluster_render_text.js",
+      "mode": "0644"
+    }
+  ],
+  "units": [
+    {
+      "name": "bcs-cluster-render.socket",
+      "from": "systemd/bcs-cluster-render.socket"
+    },
+    {
+      "name": "bcs-cluster-render.service",
+      "from": "systemd/bcs-cluster-render.service"
+    }
+  ],
+  "enable": [
+    {
+      "unit": "bcs-cluster-render.socket",
+      "target": "sockets.target"
+    }
+  ],
+  "recmgr": [
+    "bcs-cluster-render"
+  ],
+  "restart": [
+    "bcs-cluster-render.service"
+  ]
+}

@@ -1,0 +1,394 @@
+{
+  "id": "bcs-cluster-map",
+  "kind": "tool",
+  "version": "0.16.6",
+  "license": "GPL-3.0-or-later",
+  "title": "BCS Cluster Map",
+  "description": "BCS's own phone-map-on-cluster tool (from Robert Nisipeanu's waze-on-cluster, GPL): the CarPlay / Android Auto map and turn card on the cluster and HUD. Installed with BCS CLUSTER, controlled from it",
+  "requires": {
+    "mgu-deploy": "0.8.35",
+    "bcs-cluster-render": "0.9.2"
+  },
+  "uninstallable": true,
+  "mguHmi": [
+    "ID7"
+  ],
+  "activate": [
+    "node",
+    "patchd.js",
+    "activate"
+  ],
+  "deactivate": [
+    "node",
+    "patchd.js",
+    "deactivate"
+  ],
+  "build": [
+    "make",
+    "target"
+  ],
+  "files": [
+    {
+      "path": "bcs-cluster-map",
+      "from": "build/target/bcs-cluster-map",
+      "mode": "0755"
+    },
+    {
+      "path": "woc-aa-relays",
+      "from": "build/target/woc-aa-relays",
+      "mode": "0755"
+    },
+    {
+      "path": "woc-recovery",
+      "from": "build/target/woc-recovery",
+      "mode": "0755"
+    },
+    {
+      "path": "woc-journal",
+      "from": "build/target/woc-journal",
+      "mode": "0755"
+    },
+    {
+      "path": "THIRD_PARTY_NOTICES",
+      "from": "daemon/THIRD_PARTY_NOTICES",
+      "mode": "0644"
+    },
+    {
+      "path": "bcs-cluster-map.conf",
+      "from": "bcs-cluster-map.conf",
+      "mode": "0644"
+    },
+    {
+      "path": "carplay_patch.js",
+      "from": "patch/carplay_patch.js",
+      "mode": "0644"
+    },
+    {
+      "path": "carplay_locate.js",
+      "from": "patch/carplay_locate.js",
+      "mode": "0644"
+    },
+    {
+      "path": "safe_area.js",
+      "from": "patch/safe_area.js",
+      "mode": "0644"
+    },
+    {
+      "path": "aapd_patch.js",
+      "from": "patch/aapd_patch.js",
+      "mode": "0644"
+    },
+    {
+      "path": "aapd_locate.js",
+      "from": "patch/aapd_locate.js",
+      "mode": "0644"
+    },
+    {
+      "path": "x86_flow.js",
+      "from": "patch/x86_flow.js",
+      "mode": "0644"
+    },
+    {
+      "path": "aapd_conf.js",
+      "from": "patch/aapd_conf.js",
+      "mode": "0644"
+    },
+    {
+      "path": "coding.js",
+      "from": "patch/coding.js",
+      "mode": "0644"
+    },
+    {
+      "path": "patchd.js",
+      "from": "patch/patchd.js",
+      "mode": "0644"
+    },
+    {
+      "path": "recovery.js",
+      "from": "patch/recovery.js",
+      "mode": "0644"
+    },
+    {
+      "path": "inmem.js",
+      "from": "patch/inmem.js",
+      "mode": "0644"
+    },
+    {
+      "path": "libwocpatch.so",
+      "from": "build/target/libwocpatch.so",
+      "mode": "0644"
+    },
+    {
+      "path": "patch_record.js",
+      "from": "patch/patch_record.js",
+      "mode": "0644"
+    },
+    {
+      "path": "patch_report.js",
+      "from": "patch/patch_report.js",
+      "mode": "0644"
+    },
+    {
+      "path": "file_mode.js",
+      "from": "patch/file_mode.js",
+      "mode": "0644"
+    },
+    {
+      "path": "remount_lock.js",
+      "from": "patch/remount_lock.js",
+      "mode": "0644"
+    },
+    {
+      "path": "recmgr_list.js",
+      "from": "patch/recmgr_list.js",
+      "mode": "0644"
+    },
+    {
+      "path": "head_unit.js",
+      "from": "patch/head_unit.js",
+      "mode": "0644"
+    },
+    {
+      "path": "boot_id.js",
+      "from": "patch/boot_id.js",
+      "mode": "0644"
+    },
+    {
+      "path": "shutdown_mark.sh",
+      "from": "patch/shutdown_mark.sh",
+      "mode": "0755"
+    },
+    {
+      "path": "woc-patch.sh",
+      "from": "patch/woc-patch.sh",
+      "mode": "0755"
+    },
+    {
+      "path": "dlt_capture.js",
+      "from": "patch/dlt_capture.js",
+      "mode": "0644"
+    },
+    {
+      "path": "journal_keep.js",
+      "from": "patch/journal_keep.js",
+      "mode": "0644"
+    },
+    {
+      "path": "logs.js",
+      "from": "patch/logs.js",
+      "mode": "0644"
+    },
+    {
+      "path": "logs_fw.js",
+      "from": "patch/logs_fw.js",
+      "mode": "0644"
+    },
+    {
+      "path": "logs_extra.js",
+      "from": "patch/logs_extra.js",
+      "mode": "0644"
+    },
+    {
+      "path": "wifi_band.js",
+      "from": "patch/wifi_band.js",
+      "mode": "0644"
+    },
+    {
+      "path": "projection.js",
+      "from": "patch/projection.js",
+      "mode": "0644"
+    },
+    {
+      "path": "group_dir.js",
+      "from": "patch/group_dir.js",
+      "mode": "0644"
+    },
+    {
+      "path": "collect-logs.sh",
+      "from": "tools/collect-logs.sh",
+      "mode": "0755"
+    },
+    {
+      "path": "LICENSE",
+      "from": "LICENSE",
+      "mode": "0644"
+    },
+    {
+      "path": "LICENSE-Apache-2.0.txt",
+      "from": "LICENSES/Apache-2.0.txt",
+      "mode": "0644"
+    },
+    {
+      "path": "LICENSE-OFL-1.1.txt",
+      "from": "LICENSES/OFL-1.1.txt",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-ko.font",
+      "from": "fonts/card-ko.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-ja.font",
+      "from": "fonts/card-ja.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-zh-hans.font",
+      "from": "fonts/card-zh-hans.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-zh-hant.font",
+      "from": "fonts/card-zh-hant.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-he.font",
+      "from": "fonts/card-he.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-ar.font",
+      "from": "fonts/card-ar.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-th.font",
+      "from": "fonts/card-th.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-ka.font",
+      "from": "fonts/card-ka.font",
+      "mode": "0644"
+    },
+    {
+      "path": "fonts/card-hy.font",
+      "from": "fonts/card-hy.font",
+      "mode": "0644"
+    }
+  ],
+  "units": [
+    {
+      "name": "bcs-cluster-map.socket",
+      "from": "systemd/bcs-cluster-map.socket"
+    },
+    {
+      "name": "bcs-cluster-map.service",
+      "from": "systemd/bcs-cluster-map.service"
+    },
+    {
+      "name": "bcs-cluster-map-patchd.service",
+      "from": "systemd/bcs-cluster-map-patchd.service"
+    },
+    {
+      "name": "bcs-cluster-map-boot.service",
+      "from": "systemd/bcs-cluster-map-boot.service",
+      "runsInSafeMode": true
+    },
+    {
+      "name": "bcs-cluster-map-aa-boot.service",
+      "from": "systemd/bcs-cluster-map-aa-boot.service",
+      "runsInSafeMode": true
+    },
+    {
+      "name": "bcs-cluster-map-recovery.service",
+      "from": "systemd/bcs-cluster-map-recovery.service",
+      "runsInSafeMode": true
+    },
+    {
+      "name": "bcs-cluster-map-journal.service",
+      "from": "systemd/bcs-cluster-map-journal.service"
+    },
+    {
+      "name": "bcs-cluster-map-journal.timer",
+      "from": "systemd/bcs-cluster-map-journal.timer"
+    },
+    {
+      "name": "bcs-cluster-map-logs.socket",
+      "from": "systemd/bcs-cluster-map-logs.socket"
+    },
+    {
+      "name": "bcs-cluster-map-logs.service",
+      "from": "systemd/bcs-cluster-map-logs.service"
+    },
+    {
+      "name": "bcs-cluster-map-logs-fw.service",
+      "from": "systemd/bcs-cluster-map-logs-fw.service"
+    }
+  ],
+  "enable": [
+    {
+      "unit": "bcs-cluster-map.socket",
+      "target": "sockets.target"
+    },
+    {
+      "unit": "bcs-cluster-map.service",
+      "target": "multi-user.target"
+    },
+    {
+      "unit": "bcs-cluster-map-patchd.service",
+      "target": "multi-user.target"
+    },
+    {
+      "unit": "bcs-cluster-map-boot.service",
+      "target": "multi-user.target"
+    },
+    {
+      "unit": "bcs-cluster-map-aa-boot.service",
+      "target": "multi-user.target"
+    },
+    {
+      "unit": "bcs-cluster-map-recovery.service",
+      "target": "multi-user.target"
+    },
+    {
+      "unit": "bcs-cluster-map-journal.timer",
+      "target": "timers.target"
+    },
+    {
+      "unit": "bcs-cluster-map-logs.socket",
+      "target": "sockets.target"
+    }
+  ],
+  "dropins": [
+    {
+      "unit": "var-opt-ro.service",
+      "name": "50-bcs-cluster-map.conf",
+      "from": "systemd/var-opt-ro.service.d/50-bcs-cluster-map.conf"
+    },
+    {
+      "unit": "carplay.service",
+      "name": "50-bcs-cluster-map.conf",
+      "from": "systemd/carplay.service.d/50-bcs-cluster-map.conf"
+    },
+    {
+      "unit": "aapd.service",
+      "name": "50-bcs-cluster-map.conf",
+      "from": "systemd/aapd.service.d/50-bcs-cluster-map.conf"
+    }
+  ],
+  "recmgr": [
+    "carplay",
+    "aapd",
+    "bcs-cluster-map",
+    "bcs-cluster-map-patchd",
+    "bcs-cluster-map-boot",
+    "bcs-cluster-map-aa-boot",
+    "bcs-cluster-map-recovery",
+    "bcs-cluster-map-capture",
+    "bcs-cluster-map-journal",
+    "bcs-cluster-map-logs",
+    "bcs-cluster-map-logs-fw"
+  ],
+  "crashNames": [
+    "aapd"
+  ],
+  "restart": [
+    "bcs-cluster-map.service",
+    "bcs-cluster-map-patchd.service",
+    "bcs-cluster-map-recovery.service",
+    "bcs-cluster-map-journal.service"
+  ]
+}

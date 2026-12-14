@@ -9,7 +9,7 @@
  * the arrival time (on the cluster map: Top / Below / Off; on the HUD: on / off), and what each part is doing.
  *
  * Three programs do the work, this app only tells them:
- *   - Maps on cluster (waze-on-cluster, Robert Nisipeanu, through waze_cluster_control.js): the phone's map on the
+ *   - BCS Cluster Map (bcs-cluster-map, our fork of Robert Nisipeanu's waze-on-cluster, through waze_cluster_control.js): the phone's map on the
  *     cluster's map slot and the HUD, its turn card in normal size, its patches of CarPlay / Android Auto;
  *   - bcs-cluster-d (clusterd_client.js): full size, the HUD turn card, BCS TUBE's picture (parked only: this app
  *     sends the car's speed every second; no app, no picture);
@@ -57,7 +57,7 @@ mgu.run({
         svc.connect();
         lock.start();
 
-        /* the settings: kept in the app, told to bcs-cluster-d, and to Maps on cluster where it is its part */
+        /* the settings: kept in the app, told to bcs-cluster-d, and to BCS Cluster Map where it is its part */
         function set(key, value) {
             if (s[key] === value) return;
             settings.set(key, value);
@@ -69,7 +69,7 @@ mgu.run({
             sync(true);
             kick();
         }
-        // Maps on cluster as these settings want it: where the map shows, the turn card's place. Each asked at most
+        // BCS Cluster Map as these settings want it: where the map shows, the turn card's place. Each asked at most
         // every 1.5 s, and only once its own status has said (canChooseShownOn: both of its sockets up)
         let wocAskedAt = 0, cardAskedAt = 0;
         function sync(now) {
@@ -192,7 +192,7 @@ mgu.run({
             label(rx, ry, 'Turn card & arrival time on the cluster'); segment(cv, 'card', rx, ry + 12, rw, s.card, on && !video);
             ry += 98;
             toggle(cv, 'hud_card', rx, ry, 'Turn card & arrival time on the HUD', s.hud_card, on && !video, () => set('hud_card', !s.hud_card));
-            // an example card for 10 s, to see where it lands (Maps on cluster's on the map; ours on the HUD / full size)
+            // an example card for 10 s, to see where it lands (BCS Cluster Map's on the map; ours on the HUD / full size)
             if (on && !video) button(cv, W - 40 - 200, ry - 4, 200, 52, 'Example', 'act:example', () => { svc.send({ cmd: 'example' }); woc.showTurnCardExample(); });
             ry += 76;
             const lines = [];

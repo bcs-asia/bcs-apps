@@ -4,12 +4,12 @@
 /*
  * bcs-cluster-d: the car side of BCS CLUSTER (iDrive 7). Node 8, no dependencies.
  *
- * It draws, through the shared cluster renderer (cluster-render, robertnisipeanu/idrive-apps):
- *   - full size: the phone's map (Maps on cluster's waze-on-cluster) hosted on the cluster panel between the dials,
+ * It draws, through BCS's cluster renderer (bcs-cluster-render, in this repository):
+ *   - full size: the phone's map (bcs-cluster-map) hosted on the cluster panel between the dials,
  *     on a black backdrop, with our own turn card and arrival time over it;
  *   - the turn card and arrival time on the head-up display;
  *   - BCS TUBE's picture on the cluster (normal or full size) and/or the HUD, only while the car is parked.
- * Normal size with the phone's map is Maps on cluster's own drawing: this service then draws nothing on the cluster.
+ * Normal size with the phone's map is bcs-cluster-map's own drawing: this service then draws nothing on the cluster.
  *
  * Inputs
  *   the app       /run/bcs-cluster-d/ctl.sock (0660, group tm_oap_app), newline-delimited JSON:
@@ -42,7 +42,7 @@ const OPTS = {
     sockGroup: env.BCS_CLUSTER_GROUP || 'tm_oap_app',
     stateDir: env.BCS_CLUSTER_STATE || '/var/opt/bcs-cluster-d/state',
     layoutFile: env.BCS_CLUSTER_LAYOUT || '/var/opt/bcs-cluster-d/layout.json',
-    crSock: env.BCS_CLUSTER_CR || '/dev/shm/cluster-render/render.sock',
+    crSock: env.BCS_CLUSTER_CR || '/dev/shm/bcs-cluster-render/render.sock',
     videoFile: env.BCS_CLUSTER_VIDEO || '/dev/shm/mgu-video-ridetube',
     cardFile: env.BCS_CLUSTER_CARD || '/run/bcs-cluster-guide/card.json',
     wantFile: env.BCS_CLUSTER_WANT || '/run/bcs-cluster-d/video-wanted',
@@ -87,10 +87,10 @@ class Service {
         this.frameNo = 0;
         this.cr = new ClusterRender('bcs_cluster', o.crSock);
         // (the client makes our layers, their pixels and the host again by itself after a reconnect: kept here as they are)
-        this.cr.on('ready', () => { this.crUp = true; this.targets = this.cr.targets || ''; log('cluster-render: ' + this.targets); this.apply(); });
+        this.cr.on('ready', () => { this.crUp = true; this.targets = this.cr.targets || ''; log('bcs-cluster-render: ' + this.targets); this.apply(); });
         this.cr.on('disconnected', () => { this.crUp = false; this.push(); });
         this.cr.on('hosting', (target, ev) => { if (target === 'map') { this.hosting = { state: ev.state || '', reason: ev.reason || '' }; this.push(); } });
-        this.cr.on('refused', (op, ref, reason) => log('cluster-render refused ' + op + ' ' + (ref || '') + ': ' + reason));
+        this.cr.on('refused', (op, ref, reason) => log('bcs-cluster-render refused ' + op + ' ' + (ref || '') + ': ' + reason));
     }
 
     start() {

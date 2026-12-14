@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Robert Nisipeanu
 /**
- * waze_cluster_control - the app's client of the two native waze-on-cluster
+ * waze_cluster_control - the app's client of the two native bcs-cluster-map
  * sockets. No OAP runtime: the app opens both while one of its pages is
  * visible, closes them when it is hidden, and renders the status texts and
  * the can*() flags.
@@ -93,10 +93,10 @@ const fs = require('fs');
 const net = require('net');
 const { t } = require('./i18n.js');
 
-const RENDER_PATH = '/dev/shm/waze-on-cluster/ctl.sock';
-const PATCH_PATH = '/dev/shm/waze-on-cluster/patch.sock';
-const PENDING_PATH = '/dev/shm/waze-on-cluster/activation-pending';
-const AA_PENDING_PATH = '/dev/shm/waze-on-cluster/aa-pending';
+const RENDER_PATH = '/dev/shm/bcs-cluster-map/ctl.sock';
+const PATCH_PATH = '/dev/shm/bcs-cluster-map/patch.sock';
+const PENDING_PATH = '/dev/shm/bcs-cluster-map/activation-pending';
+const AA_PENDING_PATH = '/dev/shm/bcs-cluster-map/aa-pending';
 const BOOT_ID_PATH = '/proc/sys/kernel/random/boot_id';
 const RETRY_MS = 1000;
 /* One Zoom in or Zoom out press, in dpi: the densities' own step. */
@@ -632,7 +632,7 @@ class WazeClusterControl extends EventEmitter {
         this.emit('change');
     }
 
-    /* True while cluster-render's mapping guard keeps the HUD off. */
+    /* True while bcs-cluster-render's mapping guard keeps the HUD off. */
     hudDisabled() {
         const rs = this.renderStatus;
         return !!(rs && rs.hud_state === 'disabled');

@@ -31,7 +31,7 @@ function next(key, cur) {
     return l[(i + 1) % l.length][0];
 }
 
-/* where Maps on cluster shows the phone's map: nowhere while locked, not agreed or Off; else where asked (the
+/* where BCS Cluster Map shows the phone's map: nowhere while locked, not agreed or Off; else where asked (the
  * picture of BCS TUBE goes over it, so the map stays the fallback while the car moves) */
 function wocShow(s, blocked) { return blocked || s.source === 'off' ? 'off' : s.show; }
 
