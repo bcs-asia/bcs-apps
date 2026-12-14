@@ -26,13 +26,13 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.17';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.18';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
-const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore'];   // BCS: captions, searchmore, feedmore
+const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore', 'bigthumb'];   // BCS: captions, searchmore, feedmore, bigthumb
 const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
 // the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go. MGU_YT_REPORT_URL or opts.reportUrl override it
 // BCS: BCS's own relay (worker/bcs-logs in bcs-asia/bcs-apps): it files each report in the private repo bcs-asia/bcs-logs.
@@ -2101,7 +2101,7 @@ Daemon.prototype.onLine = function (line) {
     case 'status': this.sendState(); if (this.total) this.emit({ ev: 'time', elapsed: this.elapsed, total: this.total }); this.sendExtras(); return undefined;   // (a restarted app: the playing video's chapters too)
     case 'ytdlp': return typeof m.auto === 'boolean' ? this.setYtdlpAuto(m.auto) : this.sendYtdlp();
     case 'search': return this.search(m.q, m.more === true);
-    case 'thumb': return this.thumb(m.id);
+    case 'thumb': return m.big === true ? this.bigThumb(m.id) : this.thumb(m.id);
     // BCS: fill is the picture size: true (Fill, crops), 'stretch' (the whole picture over the whole box) or false (Fit)
     case 'play': return this.play(m.id, m.rect, m.stretch === true ? 'stretch' : !!m.fill, m.at, m.quality, m.skip, undefined, m.noUpscale === true, m.next);
     case 'pause': return this.pause();
@@ -3087,6 +3087,28 @@ Daemon.prototype.thumb = async function (id) {
     if (!wh) { this.log('thumb ' + id + ': ' + data.length + ' bytes, not 160x90 or 320x180 RGBA'); return undefined; }
     return this.emit({ ev: 'thumb', id: id, w: wh[0], h: wh[1], rgba: data.toString('base64') });
 };
+// BCS: `thumb` {id, big: true} -> thumb{id, w: 640, h: 360, rgba, big: true}: the loading screen's sharp picture
+// (thumb.js --big: hq720 / sddefault averaged down), kept in thumbs/big/ (the last BIG_KEEP); none: nothing said
+const BIG_BYTES = 640 * 360 * 4, BIG_KEEP = 12;
+Daemon.prototype.bigThumb = async function (id) {
+    if (!isVid(id)) return this.emit({ ev: 'error', msg: 'bad id' });
+    const bdir = path.join(this.opts.cacheDir, 'thumbs', 'big'), bf = path.join(bdir, id + '.rgba');
+    let data = readFetchFile(bf, (n) => n === BIG_BYTES);
+    if (!data) {
+        try {
+            const i = this.thumbN++ % this.thumbQ.length;
+            const p = this.thumbQ[i].then(() => this.thumbFetch(['--big', id], BIG_BYTES));
+            this.thumbQ[i] = p.catch(() => {});
+            data = await p;
+        } catch (e) { this.log('big thumb ' + id + ': ' + e.message); return undefined; }
+        try {
+            mkdirp(bdir); fs.chmodSync(bdir, 0o700); fs.writeFileSync(bf, data, { mode: 0o600 });
+            const old = fs.readdirSync(bdir).map((f) => ({ f, t: fs.statSync(path.join(bdir, f)).mtimeMs })).sort((x, y) => y.t - x.t).slice(BIG_KEEP);
+            old.forEach((o) => { try { fs.unlinkSync(path.join(bdir, o.f)); } catch (e) { /* gone */ } });
+        } catch (e) { this.log('big thumb cache: ' + e.message); }
+    }
+    return this.emit({ ev: 'thumb', id: id, w: 640, h: 360, rgba: data.toString('base64'), big: true });
+};
 // id's thumb: the cached one, else fetched (thumb.js) and kept in thumbs/ (a download's stays there, offline too)
 Daemon.prototype.thumbData = async function (id) {
     const tdir = path.join(this.opts.cacheDir, 'thumbs'), tf = path.join(tdir, id + '.rgba');
@@ -3120,7 +3142,7 @@ Daemon.prototype.thumbFetch = function (args, bytes) {
 };
 // thumbs/ keeps the newest thumbMax (mtime), the downloads' besides
 Daemon.prototype.pruneThumbs = function (tdir) {
-    const saved = savedIds(this.opts.cacheDir), names = saved ? list(tdir).filter((n) => saved.indexOf(n.replace(/\.rgba$/, '')) < 0) : [];
+    const saved = savedIds(this.opts.cacheDir), names = saved ? list(tdir).filter((n) => n !== 'big' && saved.indexOf(n.replace(/\.rgba$/, '')) < 0) : [];
     if (names.length <= this.opts.thumbMax) return;
     names.map((n) => { try { return { n: n, t: fs.statSync(path.join(tdir, n)).mtime.getTime() }; } catch (e) { return { n: n, t: 0 }; } })
         .sort((x, y) => y.t - x.t).slice(this.opts.thumbMax)

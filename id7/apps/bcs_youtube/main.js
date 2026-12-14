@@ -2094,7 +2094,14 @@ mgu.run({
             // BCS: loading - the video's thumbnail over the whole screen, dimmed, under everything else
             const loadTh = model.state === 'preparing' && model.id ? (model.thumbs[model.id] || (model.wantThumb(model.id), null)) : null;
             const loadPic = loadTh && cv.place ? slot(model.id, loadTh) : null;
-            // Keep loading background solid black: one thumbnail draw, no full-screen texture or dim overlay.
+            // BCS: and its sharp 640x360 picture (cap bigthumb) for the card, and for the background when it has come
+            if (model.state === 'preparing' && model.id) model.wantBigThumb(model.id);
+            const bigTh = model.state === 'preparing' && model.bigThumb && model.bigThumb.id === model.id ? model.bigThumb : null;
+            const bigPic = bigTh && cv.place ? slot('big:' + model.id, bigTh) : null;
+            if (model.state === 'preparing' && (bigPic || loadPic)) {   // the whole screen, dimmed: what is coming
+                cv.picture(bigPic || loadPic, 0, 0, SW, SH, 0);
+                cv.fillRect(0, 0, SW, SH, '#000000b8');
+            }
             // top: back to the list, the title and channel over a scrim
             cv.gradientRect(0, 0, SW, 160, [[0, '#000000d8'], [1, '#00000000']]);
             const bx = LX + 44, by = 52, topAt = cv.targets.length;
@@ -2135,8 +2142,10 @@ mgu.run({
                 cv.text(nt, nx - 42, by + 9, 24, on ? C.red : '#ffffff', Object.assign({}, LIT, { align: 'right' }));
                 tright = nx - 42 - cv.textWidth(nt, 24, LIT) - 24;
             });
-            if (model.title) cv.text(fit(cv, model.title, 30, Math.min(SW - LX - 160, tright - LX - 96), LITB), LX + 96, by - 4, 30, '#ffffff', LITB);
-            if (ch) cv.text(fit(cv, ch, 22, Math.min(SW - LX - 300, tright - LX - 96), LIT), LX + 96, by + 30, 22, '#cccccc', LIT);
+            // BCS: at the font atlases' own pixel sizes (32 / 24 on the screen) and whole pixels: sharp, not resampled
+            const tz = (32 - 0.01) / s, cz = (24 - 0.01) / s, sp = (n) => Math.round(n * s) / s;
+            if (model.title) cv.text(fit(cv, model.title, tz, Math.min(SW - LX - 160, tright - LX - 96), LITB), sp(LX + 96), sp(by - 4), tz, '#ffffff', LITB);
+            if (ch) cv.text(fit(cv, ch, cz, Math.min(SW - LX - 300, tright - LX - 96), LIT), sp(LX + 96), sp(by + 28), cz, '#cccccc', LIT);
             // BCS: top right, Close (the video ends, the list again)
             if (act) ctl('ov:close', SW - 56, by, 30, closeVideo, (c) => xGlyph(cv, SW - 56, by, 12, c));
             // left of it, On phone: a QR code of the video's public link at this second
@@ -2178,24 +2187,30 @@ mgu.run({
                 // BCS: what is loading - its thumbnail (the ring over it), the title, the channel and the length beside it
                 const p = Math.max(0, Math.min(100, model.pct || 0)), it = model.item(model.id) || {};
                 const ty = 112, by2 = SH - 62;
-                const tw = Math.min(560, Math.round(SW * 0.38), Math.floor(Math.max(96, by2 - 54 - ty) * 16 / 9)), th = Math.round(tw * 9 / 16), tx = Math.max(LX + 120, cx - tw - 40);
-                if (loadPic) cv.picture(loadPic, tx, ty, tw, th, 20); else cv.roundRect(tx, ty, tw, th, 20, C.ph);
+                // BCS: sharp - the card is 640x360 screen pixels when it fits (its picture 1:1, at whole pixels); the text at
+                // the font atlases' own pixel sizes (44 / 48 for Chinese and Korean, 32, 24), so no glyph is resampled
+                const snap = (n) => Math.round(n * s) / s, px = (n) => (n - 0.01) / s;
+                const fitW = Math.min(Math.round(SW * 0.38), Math.floor(Math.max(96, by2 - 54 - ty) * 16 / 9));
+                const tw = 640 / s <= fitW ? 640 / s : fitW, th = tw * 9 / 16, tx = snap(Math.max(LX + 120, cx - tw - 40));
+                if (bigPic) cv.picture(bigPic, tx, snap(ty), tw, th, 20);
+                else if (loadPic) cv.picture(loadPic, tx, snap(ty), tw, th, 20); else cv.roundRect(tx, ty, tw, th, 20, C.ph);
                 if (it.duration_s > 0) {
                     const dt = clock(it.duration_s * 1000), dw = cv.textWidth(dt, 20, LITB) + 20;
                     cv.roundRect(tx + tw - dw - 12, ty + th - 44, dw, 32, 8, '#000000cc');
                     cv.text(dt, tx + tw - dw / 2 - 12, ty + th - 21, 20, '#ffffff', { literal: true, font: 'bold', align: 'center' });
                 }
-                const snap = (n) => Math.round(n * s) / s;
-                const crisp = (str, x, y, size, color, opts) => cv.text(str, snap(x), snap(y), snap(size), color, opts);
+                const crisp = (str, x, y, size, color, opts) => cv.text(str, snap(x), snap(y), size, color, opts);
                 const lx = tx + tw + 48, lw = Math.max(200, SW - lx - 60);
-                const tl = paragraph(cv, String(model.title || it.title || ''), 34, lw).slice(0, Math.max(1, Math.min(3, Math.floor((by2 - 54 - ty - 146) / 44))));
-                tl.forEach((l, i) => crisp(fit(cv, l, 34, lw, LIT), lx, ty + 40 + i * 44, 34, '#ffffff', LIT));
-                const ly = ty + 40 + Math.max(1, tl.length) * 44;
+                const title = String(model.title || it.title || ''), cjk = /[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7ff\uff00-\uffef]/.test(title);
+                const tsz = px(cjk ? 48 : 44), tlh = px(cjk ? 58 : 54);
+                const tl = paragraph(cv, title, tsz, lw).slice(0, Math.max(1, Math.min(3, Math.floor((by2 - 54 - ty - 146) / tlh))));
+                tl.forEach((l, i) => crisp(fit(cv, l, tsz, lw, LIT), lx, ty + tsz + i * tlh, tsz, '#ffffff', LIT));
+                const ly = ty + tsz + (Math.max(1, tl.length) - 1) * tlh;
                 const chn = model.channel || it.channel;
-                if (chn) crisp(fit(cv, chn, 24, lw, LIT), lx, ly + 6, 24, '#cfcfcf', LIT);
-                const py = ly + 42, pw = Math.min(lw, 560);
-                crisp(fit(cv, translate('Loading video'), 26, pw - 100, LITB), lx, py, 26, '#ffffff', LITB);
-                crisp(Math.round(p) + '%', lx + pw, py, 32, '#ffffff', { literal: true, font: 'bold', align: 'right' });
+                if (chn) crisp(fit(cv, chn, px(24), lw, LIT), lx, ly + px(40), px(24), '#cfcfcf', LIT);
+                const py = ly + px(96), pw = Math.min(lw, 560);
+                crisp(fit(cv, translate('Loading video'), px(32), pw - 100, LITB), lx, py, px(32), '#ffffff', LITB);
+                crisp(Math.round(p) + '%', lx + pw, py + px(4), px(44), '#ffffff', { literal: true, font: 'bold', align: 'right' });
                 cv.roundRect(lx, py + 16, pw, 14, 7, '#ffffff40');
                 if (p > 0) cv.roundRect(lx, py + 16, Math.max(1, pw * p / 100), 14, 7, C.red);
                 // BCS: Previous and Next while it loads (as the player's, on its bottom row), and the Up next list by
