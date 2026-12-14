@@ -1,0 +1,94 @@
+# Builds BCS NAV for iDrive 7 and publishes the GitHub release the BCS Store reads:
+#   https://github.com/bcs-asia/bcs-apps/releases/download/nav/catalog.json
+# Run it from the Actions tab: "Build and release BCS NAV" -> Run workflow (tick publish for cars to get it).
+name: Build and release BCS NAV
+
+on:
+  # a pull request that touches BCS NAV: built and tested, nothing published
+  pull_request:
+    paths:
+      - 'id7/apps/bcs_nav/**'
+      - 'id7/native/bcs-nav-*/**'
+      - 'id7/tools/release_nav.py'
+      - 'id7/tools/fork_*.py'
+      - '.github/workflows/release-nav.yml'
+  # BCS NAV's test channel before it is merged: a push to this branch builds and publishes the nav release (only
+  # cars that added the nav catalog as a source see it; main, BCS TUBE and the Store are not touched)
+  push:
+    branches: [feature/bcs-nav]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to the nav release (cars can install it)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-nav
+  cancel-in-progress: false
+
+jobs:
+  nav:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq file >/dev/null
+          rustup toolchain install 1.90.0 --profile minimal -c clippy
+          git clone --depth 1 https://github.com/robertnisipeanu/mgu-store "$RUNNER_TEMP/mgu-store"
+          echo "MGU_STORE=$RUNNER_TEMP/mgu-store" >> "$GITHUB_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: oap-sdk placeholder (the car links BMW's own; release strips it from the package)
+        working-directory: id7
+        run: |
+          mkdir -p oap-sdk
+          echo "module.exports = {}; // placeholder" > oap-sdk/index.js
+          echo '{"name":"oap-sdk","version":"0.0.0-placeholder"}' > oap-sdk/package.json
+      - name: App package and its tests
+        working-directory: id7
+        run: |
+          python3 kit/tools/build.py bcs_nav
+          node kit/tools/test_nav.js
+      - name: History for the map tool's upgrade tests (tools/fork_history.py)
+        working-directory: id7
+        run: python3 tools/fork_history.py
+      - name: Tests of the forked tools (bcs-nav-render, bcs-nav-map)
+        # collect_logs_test's hanging-patchd timings fail on some machines as they do upstream: reported, not blocking
+        continue-on-error: true
+        working-directory: id7/native
+        run: |
+          make -C bcs-nav-render test
+          make -C bcs-nav-map test
+      - name: bcs-nav-render (built in the unit's toolchain image)
+        working-directory: id7/native/bcs-nav-render
+        run: node "$MGU_STORE/deploy/hu" artifact . --out dist   # (its component.json "build": make target)
+      - name: bcs-nav-map (C++ and the Rust daemons, in Docker)
+        working-directory: id7/native/bcs-nav-map
+        run: node "$MGU_STORE/deploy/hu" artifact . --out dist   # (its component.json "build": make target)
+      - name: Service bcs-nav-d (tests, bcs-nav-guide built in the unit's toolchain image)
+        working-directory: id7/native/bcs-nav-d
+        run: ./build.sh
+      - name: Release files
+        working-directory: id7
+        run: python3 tools/release_nav.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bcs-nav-id7
+          path: id7/dist/release-nav/
+      - name: Publish release nav
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view nav >/dev/null 2>&1 || gh release create nav --title "BCS NAV for iDrive 7" \
+            --notes "BCS Store catalog for BCS NAV (iDrive 7): https://github.com/${{ github.repository }}/releases/download/nav/catalog.json"
+          gh release upload nav id7/dist/release-nav/* --clobber

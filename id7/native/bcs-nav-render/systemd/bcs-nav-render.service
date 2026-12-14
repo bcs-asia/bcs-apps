@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Robert Nisipeanu
+[Unit]
+Description=bcs-nav-render: every app's layers on the instrument cluster and the HUD
+RequiresMountsFor=/var/opt
+Requires=bcs-nav-render.socket
+After=local-fs.target bcs-nav-render.socket
+# cluster-demo's standalone renderer holds the same RAMSES participant and
+# vsomeip identity (README.md "Identity and packaging"); only one of them
+# can run.
+Conflicts=cluster-demo.service
+
+[Service]
+# BCS takeover: never beside another cluster renderer (one owns the cluster's slots); bcs-nav-map's install step
+# stops and disables Robert Nisipeanu's renderer
+ExecStartPre=/bin/sh -c "! systemctl is-active --quiet cluster-render.service"
+# uid 5000 is the only uid the unit's vsomeip security allows to request
+# Dcsm2 and offer the RAMSES distributedrendering services
+# (README.md "Identity and packaging"). On iDrive 8 it may offer RAMSES 27's
+# RamsesService and RemoteContentManager, as Hmi8 does (README.md
+# "iDrive 8"). bcs-nav-render starts the service of the unit's generation.
+User=hmi_5000
+Group=hmi_5000
+RuntimeDirectory=bcs-nav-render
+RuntimeDirectoryMode=0755
+# The log file's directory (log_file) and the remembered upload ceiling's
+# (README.md "Upload budget"), on /var/opt so they outlive reboots, made as root
+# ("+"); a failure ("-") only leaves the service without them.
+ExecStartPre=-+/bin/sh -c 'mkdir -p /var/opt/bcs-nav-render/log /var/opt/bcs-nav-render/state && chown hmi_5000:hmi_5000 /var/opt/bcs-nav-render/log /var/opt/bcs-nav-render/state'
+ExecStart=/var/opt/bcs-nav-render/current/bcs-nav-render -c /var/opt/bcs-nav-render/current/bcs-nav-render.conf
+# The head unit's slice for its standard services, where carplay and the
+# AVB stream handler run: level with the HMI, not ahead of it.
+Slice=standard.slice
+Restart=on-failure
+# At boot RAMSES or DCSM may not be up yet; 5 s keeps the retries clear of
+# systemd's start limit (5 starts in 10 s), which would also stop the socket.
+RestartSec=5

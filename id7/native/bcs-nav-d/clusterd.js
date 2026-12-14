@@ -1,0 +1,370 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 BCS Automotive Solutions
+'use strict';
+/*
+ * bcs-nav-d: the car side of BCS NAV (iDrive 7). Node 8, no dependencies.
+ *
+ * It draws, through BCS's cluster renderer (bcs-nav-render, in this repository):
+ *   - full size: the phone's map (bcs-nav-map) hosted on the cluster panel between the dials,
+ *     on a black backdrop, with our own turn card and arrival time over it;
+ *   - the turn card and arrival time on the head-up display;
+ *   - BCS TUBE's picture on the cluster (normal or full size) and/or the HUD, only while the car is parked.
+ * Normal size with the phone's map is bcs-nav-map's own drawing: this service then draws nothing on the cluster.
+ *
+ * Inputs
+ *   the app       /run/bcs-nav-d/ctl.sock (0660, group tm_oap_app), newline-delimited JSON:
+ *                   {"cmd":"hello","app":"1.0.0"}
+ *                   {"cmd":"set","source":"map|video|off","show":"cluster|hud|both","size":"normal|full",
+ *                    "card":"top|bottom|off","hud_card":true|false}        (saved; any subset)
+ *                   {"cmd":"drive","parked":true|false}   the app's heartbeat, at least once every 2 s; video only
+ *                                                          while a fresh one says parked (no app: no video)
+ *                   {"cmd":"lock","on":true|false}        the BCS remote lock (the Store's): nothing drawn
+ *                   {"cmd":"status"}
+ *                 answers {"ev":"status", ...} (statusOf below) on every change and every 2 s
+ *   the guide     /run/bcs-nav-guide/card.json, written by bcs-nav-guide (the navigation's next manoeuvre and
+ *                 arrival time, drawn as the card's pixels)
+ *   BCS TUBE      /dev/shm/mgu-video-ridetube (mgvf.js), while bcs-youtube-d decodes
+ * Output to BCS TUBE's service: /run/bcs-nav-d/video-wanted, touched every second while the cluster wants the
+ * picture and the car is parked; bcs-youtube-d 0.5.18+ then keeps decoding with its app in the background (an older
+ * one only while BCS TUBE's player is on the centre screen). Gone (or 3 s old): it stops.
+ */
+const fs = require('fs');
+const net = require('net');
+const path = require('path');
+const L = require('./layout.js');
+const { FrameFile } = require('./mgvf.js');
+const { Heartbeat } = require('./heartbeat.js');
+const { ClusterRender } = require('./vendor/cluster_render_client.js');
+
+const VERSION = (() => { try { return require('./component.json').version; } catch (e) { return '0.0.0'; } })();
+const env = process.env;
+const OPTS = {
+    sock: env.BCS_CLUSTER_SOCK || '/run/bcs-nav-d/ctl.sock',
+    sockGroup: env.BCS_CLUSTER_GROUP || 'tm_oap_app',
+    stateDir: env.BCS_CLUSTER_STATE || '/var/opt/bcs-nav-d/state',
+    layoutFile: env.BCS_CLUSTER_LAYOUT || '/var/opt/bcs-nav-d/layout.json',
+    crSock: env.BCS_CLUSTER_CR || '/dev/shm/bcs-nav-render/render.sock',
+    videoFile: env.BCS_CLUSTER_VIDEO || '/dev/shm/mgu-video-ridetube',
+    cardFile: env.BCS_CLUSTER_CARD || '/run/bcs-nav-guide/card.json',
+    wantFile: env.BCS_CLUSTER_WANT || '/run/bcs-nav-d/video-wanted',
+    guideBin: env.BCS_CLUSTER_GUIDE_BIN || path.join(__dirname, 'bcs-nav-guide'),
+    exampleDir: env.BCS_CLUSTER_EXAMPLE || '/run/bcs-nav-d/example',
+    videoFps: Number(env.BCS_CLUSTER_FPS) || 15,
+    driveMs: 2500,
+};
+const log = (m) => { try { process.stderr.write(new Date().toISOString() + ' ' + m + '\n'); } catch (e) { /* closed */ } };
+
+function readJson(f, d) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } }
+function writeJson(f, o) {
+    try {
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+    } catch (e) { /* Node 8 before 10.12: no recursive; the unit makes it */ }
+    try { fs.writeFileSync(f + '.tmp', JSON.stringify(o, null, 1)); fs.renameSync(f + '.tmp', f); return true; } catch (e) { log('save ' + f + ': ' + e.message); return false; }
+}
+const BLACK = Buffer.alloc(8 * 8 * 4);
+for (let i = 3; i < BLACK.length; i += 4) BLACK[i] = 255;
+
+class Service {
+    constructor(o) {
+        this.o = o;
+        this.settingsFile = path.join(o.stateDir, 'settings.json');
+        this.s = L.clean(readJson(this.settingsFile, {}));
+        this.conf = readJson(o.layoutFile, {});
+        this.locked = false;
+        this.driveAt = 0;
+        this.parked = false;
+        this.clients = new Set();
+        this.card = null;          // {kind, distance, road, arrival, remaining, rgba: Buffer, compact: Buffer}
+        this.cardMtime = 0;
+        this.frames = new FrameFile(o.videoFile);
+        this.video = null;         // {w, h} while BCS TUBE's picture moves
+        this.layers = {};          // name -> {ref, key}
+        this.hosted = false;
+        this.hosting = { state: '', reason: '' };
+        this.targets = '';
+        this.crUp = false;
+        this.last = '';
+        this.wantTouched = 0;
+        this.frameNo = 0;
+        this.heart = new Heartbeat();   // the turn card beats as the turn comes closer (heartbeat.js)
+        this.beatScale = 1;
+        this.cr = new ClusterRender('bcs_nav', o.crSock);
+        // (the client makes our layers, their pixels and the host again by itself after a reconnect: kept here as they are)
+        this.cr.on('ready', () => { this.crUp = true; this.targets = this.cr.targets || ''; log('bcs-nav-render: ' + this.targets); this.apply(); });
+        this.cr.on('disconnected', () => { this.crUp = false; this.push(); });
+        this.cr.on('hosting', (target, ev) => { if (target === 'map') { this.hosting = { state: ev.state || '', reason: ev.reason || '' }; this.push(); } });
+        this.cr.on('refused', (op, ref, reason) => log('bcs-nav-render refused ' + op + ' ' + (ref || '') + ': ' + reason));
+    }
+
+    start() {
+        this.cr.connect();
+        this.listen();
+        this.timer = setInterval(() => this.tick(), Math.max(40, Math.round(1000 / this.o.videoFps)));
+        this.beatTimer = setInterval(() => this.beat(), 33);
+        this.slow = setInterval(() => { this.readCard(); this.touchWant(); this.push(true); }, 1000);
+        this.readCard();
+        log('bcs-nav-d ' + VERSION + ' started: ' + JSON.stringify(this.s));
+    }
+
+    stop() {
+        clearInterval(this.timer); clearInterval(this.slow); clearInterval(this.beatTimer);
+        try { fs.unlinkSync(this.o.wantFile); } catch (e) { /* none */ }
+        if (this.server) this.server.close();
+        this.cr.close();
+        this.frames.close();
+    }
+
+    /* ---- the app ---- */
+    listen() {
+        try { fs.unlinkSync(this.o.sock); } catch (e) { /* none */ }
+        this.server = net.createServer((c) => this.onClient(c));
+        this.server.on('error', (e) => log('ctl.sock: ' + e.message));
+        this.server.listen(this.o.sock, () => {
+            try { fs.chmodSync(this.o.sock, 0o660); } catch (e) { log('ctl.sock chmod: ' + e.message); }
+            const gid = groupId(this.o.sockGroup);
+            if (gid !== null) { try { fs.chownSync(this.o.sock, process.getuid ? process.getuid() : 0, gid); } catch (e) { log('ctl.sock chgrp ' + this.o.sockGroup + ': ' + e.message); } }
+        });
+    }
+
+    onClient(c) {
+        this.clients.add(c);
+        c.setEncoding('utf8');
+        let buf = '';
+        c.on('data', (d) => {
+            buf += d;
+            if (buf.length > 16384) { c.destroy(); return; }
+            let i;
+            while ((i = buf.indexOf('\n')) >= 0) {
+                const line = buf.slice(0, i).trim();
+                buf = buf.slice(i + 1);
+                if (!line) continue;
+                let m;
+                try { m = JSON.parse(line); } catch (e) { this.send(c, { ev: 'error', msg: 'bad json' }); continue; }
+                try { this.onCmd(c, m); } catch (e) { log('cmd: ' + (e && e.stack || e)); }
+            }
+        });
+        c.on('error', () => {});
+        c.on('close', () => { this.clients.delete(c); });
+        this.send(c, this.statusOf());
+    }
+
+    onCmd(c, m) {
+        switch (m && m.cmd) {
+        case 'hello': log('app ' + String(m.app || '?')); this.send(c, this.statusOf()); return;
+        case 'set': {
+            const next = L.clean(Object.assign({}, this.s, pick(m, ['source', 'show', 'size', 'card', 'hud_card'])));
+            if (JSON.stringify(next) !== JSON.stringify(this.s)) {
+                this.s = next;
+                writeJson(this.settingsFile, this.s);
+                log('settings ' + JSON.stringify(this.s));
+                this.apply();
+            }
+            this.push();
+            return;
+        }
+        case 'drive':
+            this.driveAt = Date.now();
+            if (this.parked !== (m.parked === true)) { this.parked = m.parked === true; log(this.parked ? 'parked' : 'moving'); this.apply(); }
+            return;
+        case 'lock':
+            if (this.locked !== (m.on === true)) { this.locked = m.on === true; log('BCS remote lock ' + (this.locked ? 'on' : 'off')); this.apply(); }
+            this.push();
+            return;
+        case 'status': this.send(c, this.statusOf()); return;
+        case 'example': this.example(); return;
+        default: this.send(c, { ev: 'error', msg: 'unknown cmd ' + (m && m.cmd) });
+        }
+    }
+
+    send(c, o) { try { c.write(JSON.stringify(o) + '\n'); } catch (e) { /* gone */ } }
+
+    push(force) {
+        const st = this.statusOf(), j = JSON.stringify(st);
+        if (!force && j === this.last) return;
+        this.last = j;
+        this.clients.forEach((c) => this.send(c, st));
+    }
+
+    parkedNow(now) { return this.parked && (now || Date.now()) - this.driveAt < this.o.driveMs; }
+
+    statusOf() {
+        const p = this.planNow();
+        const c = this.card;
+        return {
+            ev: 'status', version: VERSION, settings: this.s, locked: this.locked, render: this.crUp ? 'up' : 'down',
+            targets: this.targets, parked: this.parkedNow(),
+            video: this.s.source !== 'video' ? 'off' : p.video.length ? 'showing' : p.why || 'waiting',
+            full: p.host ? (this.hosting.state || 'asked') : p.full ? 'video' : 'off', full_reason: p.host ? this.hosting.reason : '',
+            guide: c ? { kind: c.kind, distance: c.distance, road: c.road, arrival: c.arrival, remaining: c.remaining } : null,
+            guide_running: this.cardMtime > 0,
+        };
+    }
+
+    /* an example card for 10 s (the app's Show example): drawn by the guide's --example, no navigation needed */
+    example() {
+        const cp = require('child_process');
+        cp.execFile(this.o.guideBin, ['--example', this.o.exampleDir, 'right', '300 m', 'Jalan Example', '18:42', '12 min'], { timeout: 5000 }, (err) => {
+            if (err) { log('example: ' + err.message); return; }
+            const j = readJson(path.join(this.o.exampleDir, 'card.json'), null);
+            if (!j) return;
+            this.exampleUntil = Date.now() + 10000;
+            this.exampleCard = j;
+            this.cardMtime = -1;
+            this.readCard();
+            setTimeout(() => { this.cardMtime = -1; this.readCard(); }, 10100);
+        });
+    }
+
+    /* ---- the guide's card ---- */
+    readCard() {
+        if (this.exampleCard && Date.now() < this.exampleUntil) {
+            if (this.cardMtime === -2) return;
+            this.cardMtime = -2;
+            return this.takeCard(this.exampleCard);
+        }
+        let st;
+        try { st = fs.statSync(this.o.cardFile); } catch (e) { if (this.card || this.cardMtime) { this.card = null; this.cardMtime = 0; this.apply(); } return; }
+        const mt = st.mtime.getTime();
+        if (mt === this.cardMtime) return;
+        this.cardMtime = mt;
+        this.takeCard(readJson(this.o.cardFile, null));
+    }
+
+    takeCard(j) {
+        let card = null;
+        if (j && j.kind && j.kind !== 'none' && typeof j.rgba === 'string') {
+            const rgba = Buffer.from(j.rgba, 'base64'), compact = Buffer.from(j.compact || '', 'base64');
+            if (rgba.length === L.CARD.w * L.CARD.h * 4) {
+                card = { kind: j.kind, distance: j.distance || '', road: j.road || '', arrival: j.arrival || '', remaining: j.remaining || '',
+                    rgba: rgba, compact: compact.length === L.CARD.w * L.CARD.compactH * 4 ? compact : null };
+            }
+        }
+        const was = this.card ? this.card.rgba : null;
+        this.card = card;
+        this.heart.on(card ? card.kind : 'none', card ? card.road : '', card ? card.distance : '', Date.now());
+        if (!card !== !was || (card && was && !card.rgba.equals(was))) this.apply();
+    }
+
+    /* ---- what is drawn ---- */
+    planNow() {
+        return L.plan({ s: this.s, locked: this.locked, parked: this.parkedNow(), video: this.video, card: this.card,
+            targets: this.targets, conf: this.conf });
+    }
+
+    /* a layer by name, made again when its key (target, kind, size) changes; null: dropped */
+    layer(name, key, make) {
+        const have = this.layers[name];
+        if (have && have.key === key) return have.ref;
+        if (have) this.cr.drop(have.ref);
+        delete this.layers[name];
+        if (!key) return 0;
+        const ref = make();
+        if (ref) this.layers[name] = { ref: ref, key: key };
+        return ref;
+    }
+
+    hide(name) { const l = this.layers[name]; if (l) this.cr.set(l.ref, { visible: 0 }); }
+
+    apply() {
+        if (!this.crUp) { this.push(); return; }
+        const p = this.planNow();
+        // the backdrop between the dials (full size)
+        if (p.full) {
+            const r = p.full;
+            const ref = this.layer('bg', 'bg', () => this.cr.image({ target: 'panel', klass: 'content', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: 8, ih: 8, sampling: 'nearest', visible: 1 }));
+            if (ref) { this.cr.set(ref, { x: r.x, y: r.y, w: r.w, h: r.h, visible: 1 }); if (!this.layers.bg.sent) { this.cr.pixels(ref, null, BLACK); this.layers.bg.sent = true; } }
+        } else this.hide('bg');
+        // the map hosted there
+        if (p.host) {
+            const r = p.host.rect, q = p.host.part;
+            this.cr.host('panel', { target: 'map', x: r.x, y: r.y, w: r.w, h: r.h, src_x: q.src_x, src_y: q.src_y, src_w: q.src_w, src_h: q.src_h });
+            this.hosted = true;
+        } else if (this.hosted) { this.cr.unhost('map'); this.hosted = false; this.hosting = { state: '', reason: '' }; }
+        // the cards
+        this.cardLayer('fullTop', p.fullCard && !p.fullCard.compact ? p.fullCard : null, 'panel', false);
+        this.cardLayer('fullBottom', p.fullCard && p.fullCard.compact ? p.fullCard : null, 'panel', true);
+        this.cardLayer('hudCard', p.hudCard, 'hud', false);
+        // BCS TUBE's picture
+        ['map', 'panel', 'hud'].forEach((t) => {
+            const v = p.video.find((x) => x.target === t), name = 'video_' + t;
+            if (!v || !this.video) { this.hide(name); return; }
+            const vw = this.video.w, vh = this.video.h;
+            const ref = this.layer(name, t + ':' + vw + 'x' + vh, () => this.cr.video({ target: t, klass: 'overlay', z: 10, x: v.rect.x, y: v.rect.y, w: v.rect.w, h: v.rect.h,
+                vw: vw, vh: vh, fps: this.o.videoFps, exclusive: t === 'panel' ? 0 : 1, contend: t === 'map' ? 1 : 0, visible: 1 }));
+            if (ref) this.cr.set(ref, { x: v.rect.x, y: v.rect.y, w: v.rect.w, h: v.rect.h, visible: 1 });
+        });
+        this.touchWant();
+        this.push();
+    }
+
+    cardLayer(name, rect, target, compact) {
+        if (!rect || !this.card || (compact && !this.card.compact)) { this.hide(name); return; }
+        const ih = compact ? L.CARD.compactH : L.CARD.h;
+        const ref = this.layer(name, target + ':' + ih, () => this.cr.image({ target: target, klass: 'overlay', z: 20, x: rect.x, y: rect.y, w: rect.w, h: rect.h,
+            iw: L.CARD.w, ih: ih, sampling: 'bilinear', visible: 1 }));
+        if (!ref) return;
+        this.cr.set(ref, { x: rect.x, y: rect.y, w: rect.w, h: rect.h, visible: 1 });
+        const px = compact ? this.card.compact : this.card.rgba;
+        if (this.layers[name].px !== px) { this.cr.pixels(ref, null, px); this.layers[name].px = px; }
+    }
+
+    /* the heartbeat: the card layers' size about their centre, 30 times a second while it beats */
+    beat() {
+        const s = Math.round(this.heart.scale(Date.now()) * 1000) / 1000;
+        if (s === this.beatScale) return;
+        this.beatScale = s;
+        ['fullTop', 'fullBottom', 'hudCard'].forEach((n) => { const l = this.layers[n]; if (l) this.cr.set(l.ref, { sx: s, sy: s }); });
+    }
+
+    /* every video tick: a new frame goes to each video layer shown; the picture stopping hides them */
+    tick() {
+        const now = Date.now();
+        const want = this.s.source === 'video' && !this.locked;
+        if (!want) { if (this.video) { this.video = null; this.apply(); } return; }
+        const f = this.frames.next(now);
+        const moving = this.frames.moving(now);
+        const size = moving && this.frames.size ? { w: this.frames.size.w, h: this.frames.size.h } : null;
+        if (!size !== !this.video || (size && this.video && (size.w !== this.video.w || size.h !== this.video.h))) { this.video = size; this.apply(); }
+        else if (!!this.parkedNow(now) !== !!this.lastParked) this.apply();
+        this.lastParked = this.parkedNow(now);
+        if (!f || !this.crUp) return;
+        this.frameNo++;
+        ['map', 'panel', 'hud'].forEach((t) => {
+            const l = this.layers['video_' + t];
+            if (l && this.cr.frameBytes(l.ref) === f.atlas.length && this.planNow().video.some((x) => x.target === t)) this.cr.frame(l.ref, f.atlas, this.frameNo);
+        });
+    }
+
+    /* tells bcs-youtube-d that the cluster wants the picture (fresh: once a second; stale after 3 s) */
+    touchWant() {
+        const p = this.planNow(), now = Date.now();
+        if (p.wantVideo) {
+            if (now - this.wantTouched < 900) return;
+            this.wantTouched = now;
+            try { fs.writeFileSync(this.o.wantFile, String(now)); } catch (e) { log('video-wanted: ' + e.message); }
+        } else if (this.wantTouched) {
+            this.wantTouched = 0;
+            try { fs.unlinkSync(this.o.wantFile); } catch (e) { /* none */ }
+        }
+    }
+}
+
+function pick(o, keys) { const r = {}; keys.forEach((k) => { if (o[k] !== undefined) r[k] = o[k]; }); return r; }
+
+function groupId(name) {
+    try {
+        const line = fs.readFileSync('/etc/group', 'utf8').split('\n').find((l) => l.split(':')[0] === name);
+        return line ? Number(line.split(':')[2]) : null;
+    } catch (e) { return null; }
+}
+
+if (require.main === module) {
+    const svc = new Service(OPTS);
+    svc.start();
+    const end = () => { svc.stop(); setTimeout(() => process.exit(0), 100); };
+    process.on('SIGTERM', end);
+    process.on('SIGINT', end);
+    process.on('uncaughtException', (e) => log('uncaught: ' + (e && e.stack || e)));
+}
+
+module.exports = { Service, OPTS };
