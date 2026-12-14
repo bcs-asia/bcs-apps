@@ -2094,7 +2094,7 @@ mgu.run({
             // BCS: loading - the video's thumbnail over the whole screen, dimmed, under everything else
             const loadTh = model.state === 'preparing' && model.id ? (model.thumbs[model.id] || (model.wantThumb(model.id), null)) : null;
             const loadPic = loadTh && cv.place ? slot(model.id, loadTh) : null;
-            // Keep loading background solid black: one thumbnail draw, no full-screen texture or dim overlay.
+            if (loadPic !== null && loadPic !== undefined) { cv.picture(loadPic, 0, 0, SW, SH, 0); cv.fillRect(0, 0, SW, SH, '#000000c8'); }
             // top: back to the list, the title and channel over a scrim
             cv.gradientRect(0, 0, SW, 160, [[0, '#000000d8'], [1, '#00000000']]);
             const bx = LX + 44, by = 52, topAt = cv.targets.length;
