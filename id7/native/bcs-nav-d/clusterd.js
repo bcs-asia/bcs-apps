@@ -299,6 +299,14 @@ class Service {
             const ref = this.layer('bg', 'bg2', () => this.cr.image({ target: 'panel', klass: 'content', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: 8, ih: 8, sampling: 'nearest', visible: 1 }));
             if (ref) { this.cr.set(ref, { x: r.x, y: r.y, w: r.w, h: r.h, visible: 1 }); if (!this.layers.bg.sent) { this.cr.pixels(ref, null, CLEAR); this.layers.bg.sent = true; } }
         } else this.hide('bg');
+        // 1.0.3: the vignette over it: the map's edges fade into the meter's black, its corners rounded
+        if (p.full) {
+            const r = p.full, key = r.w + 'x' + r.h;
+            if (!this.vig || this.vig.key !== key) this.vig = Object.assign({ key: key }, L.vignette(r.w, r.h));
+            const v = this.vig;
+            const ref = this.layer('vig', 'vig:' + key, () => this.cr.image({ target: 'panel', klass: 'content', z: 5, x: r.x, y: r.y, w: r.w, h: r.h, iw: v.w, ih: v.h, sampling: 'bilinear', visible: 1 }));
+            if (ref) { this.cr.set(ref, { x: r.x, y: r.y, w: r.w, h: r.h, visible: 1 }); if (this.layers.vig.px !== v.px) { this.cr.pixels(ref, null, v.px); this.layers.vig.px = v.px; } }
+        } else this.hide('vig');
         // the map hosted there
         if (p.host) {
             const r = p.host.rect, q = p.host.part;

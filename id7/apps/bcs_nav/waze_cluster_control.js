@@ -996,7 +996,7 @@ class WazeClusterControl extends EventEmitter {
         if (!this.canShowTurnCardExample()) {
             return;
         }
-        this.render.send({ cmd: 'maneuver', kind: 'left', distance: '200 m', road: t('Example street') });
+        this.render.send({ cmd: 'maneuver', kind: 'left', distance: '200 m', road: t('Example street'), arrival: '18:42', remaining: '12 min', dist_left: '18 km' });
         clearTimeout(this._turnCardExample);
         this._turnCardExample = setTimeout(() => {
             this._turnCardExample = null;

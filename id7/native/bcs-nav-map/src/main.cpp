@@ -75,7 +75,8 @@ const char kUnreadLocalConf[] = "/var/opt/bcs-nav-map/bcs-nav-map.local.conf";
 
 /* turn_card_blocked: why the turn card gets no manoeuvres
  * (cluster_nav_view.h), "" when nothing keeps them away. */
-std::string status_line(const FeedStatus &s, const char *turn_card, const char *turn_card_blocked)
+std::string status_line(const FeedStatus &s, const char *turn_card, const char *turn_card_blocked,
+                        const std::string &guidance_info = "")
 {
     return "{\"ev\":\"status\",\"state\":" + json_escape(s.state) + ",\"target\":" + json_escape(s.target) +
            ",\"page\":" + json_escape(s.page) + ",\"reason\":" + json_escape(s.reason) +
@@ -92,7 +93,9 @@ std::string status_line(const FeedStatus &s, const char *turn_card, const char *
            /* only while a cluster setting keeps the card's manoeuvres away */
            (*turn_card_blocked ? ",\"turn_card_blocked\":" + json_escape(turn_card_blocked) : std::string()) +
            /* only while hosted: otherwise the line is as it always was */
-           (s.hosted ? ",\"hosted\":1" : "") + "}";
+           (s.hosted ? ",\"hosted\":1" : "") +
+           /* BCS NAV: where the card's manoeuvres come from, for the app's page */
+           (guidance_info.empty() ? std::string() : ",\"guidance\":" + guidance_info) + "}";
 }
 
 class Server : public Control::Handler {
@@ -131,6 +134,13 @@ public:
                     m.road = msg.at("road");
                 if (msg.count("exit"))
                     m.exit_deg = (int)std::strtol(msg.at("exit").c_str(), nullptr, 10) % 360;
+                /* BCS NAV: the example's ETA strip */
+                if (msg.count("arrival"))
+                    m.arrival = msg.at("arrival");
+                if (msg.count("remaining"))
+                    m.remaining = msg.at("remaining");
+                if (msg.count("dist_left"))
+                    m.dist_left = msg.at("dist_left");
                 choice_.set_example(m, now_ms());
                 show_maneuver();
             }
@@ -396,6 +406,7 @@ int serve(Config cfg)
     int64_t alt_read_ms = 0;
     bool map_aa = false;   /* the map is Android Auto's, as far as can be told */
     Maneuver card_file_m;   /* BCS NAV: card.json as last written */
+    std::string guidance_err = cfg.num("guidance") != 1 ? "guidance = 0 in the conf" : "";
     int64_t card_file_ms = -1000000;
     unsigned long long card_file_seq = 0;
     std::vector<pollfd> p;
@@ -404,8 +415,10 @@ int serve(Config cfg)
         if (!guidance_tried && card.mode() != TurnCardSetting::Off) {
             guidance_tried = true;
             guided = guidance.start(&err);
-            if (!guided)
+            if (!guided) {
                 log_warn("guidance: %s; the turn card shows the app's example only", err.c_str());
+                guidance_err = err;
+            }
         }
         p.clear();
         p.push_back(pollfd{sig_fd, POLLIN, 0});
@@ -527,10 +540,20 @@ int serve(Config cfg)
             const FeedStatus fs = feed.status(producer.decode_status(), producer.stream_reason());
             active = live || control.owner_fd() >= 0 || fs.state != "idle" ||
                      (fs.hud_state != "off" && fs.hud_state != "idle");
+            /* BCS NAV: {"started":0|1,"error":"..","hook":0|1,"hook_msgs":N,"on_hook":0|1,"box":0|1,"box_msgs":N,
+             * "guiding":-1|0|1,"provider":-1..,"nav_view":-1..,"card":"<kind or none>"} */
+            const std::string ginfo = std::string("{\"started\":") + (guided ? "1" : "0") +
+                ",\"error\":" + json_escape(guided ? std::string() : guidance_err) +
+                ",\"hook\":" + (guidance.hook_open() ? "1" : "0") + ",\"hook_msgs\":" + std::to_string(guidance.hook_msgs()) +
+                ",\"on_hook\":" + (guidance.on_hook() ? "1" : "0") + ",\"box\":" + (guidance.box_offered() ? "1" : "0") +
+                ",\"box_msgs\":" + std::to_string(guidance.box_msgs()) + ",\"guiding\":" + std::to_string(guidance.guiding()) +
+                ",\"provider\":" + std::to_string(guidance.provider()) + ",\"nav_view\":" + std::to_string(guidance.nav_view()) +
+                ",\"card\":\"" + bcs_kind_name(feed.maneuver().kind) + "\"}";
             status = status_line(fs, card.name(),
                                  turn_card_blocked(guided && !guidance.on_hook() && card.mode() != TurnCardSetting::Off &&
                                                        feed.card_has_map(),
-                                                   guidance.guiding(), guidance.nav_view()));
+                                                   guidance.guiding(), guidance.nav_view()),
+                                 ginfo);
             /* The frame rate changes the status every second; the log keeps
              * to its state, reason and target, so the app's last lines are not
              * all status. */
