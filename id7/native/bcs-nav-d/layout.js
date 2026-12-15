@@ -20,7 +20,32 @@ const PANEL = { w: 1920, h: 720 };
 const MAP = { w: 1088, h: 480 };
 // the middle of the panel, between the speedometer (left) and the rev counter / media dial (right); the map's own
 // slot is 1088 wide at x 416, so full size keeps the same width and takes the height
-const FULL = { x: 416, y: 40, w: 1088, h: 640 };
+// 1.0.3: inside the meter (M5, 1.0.2 on the car): clear of both dials' arcs at the top, and above the bottom bar
+// (time, road, drive mode), which 1.0.2's 416,40 1088x640 covered; its edges fade into the meter (vignette)
+const FULL = { x: 440, y: 70, w: 1040, h: 560 };
+// the vignette over the full-size map: its edges fade to the meter's black over FADE px, corners rounded RADIUS
+const VIGNETTE = { scale: 4, fade: 44, radius: 56, rgb: [6, 6, 8] };
+
+/* The vignette's picture for a rect: (w/scale) x (h/scale) RGBA, drawn scaled up (bilinear). Clear in the middle,
+ * the meter's black at the edges, smooth (smoothstep) between. */
+function vignette(w, h) {
+    const k = VIGNETTE.scale, iw = Math.max(8, Math.round(w / k)), ih = Math.max(8, Math.round(h / k));
+    const px = Buffer.alloc(iw * ih * 4), f = VIGNETTE.fade / k, r = VIGNETTE.radius / k;
+    for (let y = 0; y < ih; y++) {
+        for (let x = 0; x < iw; x++) {
+            const fx = x + 0.5, fy = y + 0.5;
+            // distance inside the rounded rect, inset by nothing
+            const cx = Math.min(Math.max(fx, r), iw - r), cy = Math.min(Math.max(fy, r), ih - r);
+            const inCorner = (fx < r || fx > iw - r) && (fy < r || fy > ih - r);
+            const d = inCorner ? r - Math.hypot(fx - cx, fy - cy) : Math.min(fx, iw - fx, fy, ih - fy);
+            const t = Math.max(0, Math.min(1, d / f)), a = 1 - t * t * (3 - 2 * t);
+            const i = (y * iw + x) * 4;
+            px[i] = VIGNETTE.rgb[0]; px[i + 1] = VIGNETTE.rgb[1]; px[i + 2] = VIGNETTE.rgb[2];
+            px[i + 3] = Math.round(255 * Math.max(0, Math.min(1, a)));
+        }
+    }
+    return { w: iw, h: ih, px: px };
+}
 const CARD = { w: 360, h: 56, compactH: 34, etaH: 30 };   // the card and the ETA strip (bcs-nav-map turn_card.h)
 
 const SOURCES = ['map', 'video', 'off'];
@@ -31,6 +56,7 @@ const DEFAULTS = { source: 'map', show: 'cluster', size: 'normal', card: 'top', 
 // the HUD's size and place, as BCS NAV Map keeps its HUD map (waze_cluster_control.js): 0 = standard (the whole HUD
 // for video), else 30..85 % of the HUD's width; moved from the centre by up to 400 px
 const HUD_PCT = { min: 30, max: 85 }, HUD_MOVE_MAX = 400;
+const HUD_TOP = 0.21;   // the HUD card's top, as a share of the HUD's height (800x480: y 100)
 
 const even = (n) => Math.round(n / 2) * 2;
 const clampInt = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Math.round(Number(v)))) : d);
@@ -110,7 +136,9 @@ function hudCard(hud, s) {
     const k = hud.w >= 800 ? 1.5 : 1;
     const w = even(CARD.w * k), h = even(CARD.h * k);
     const c = clean(s);
-    return keepIn({ x: even((hud.w - w) / 2), y: 6, w: w, h: h }, hud, c.hud_x, c.hud_y);
+    // 1.0.3: lower than the HUD's top edge: on the car (M5, 800x480) the strip at y 96 showed and the card at y 6
+    // did not, the top of the HUD's picture being outside what it projects
+    return keepIn({ x: even((hud.w - w) / 2), y: even(hud.h * HUD_TOP), w: w, h: h }, hud, c.hud_x, c.hud_y);
 }
 
 /* The ETA strip (BCS NAV 1.0.2): at the bottom of the full rect, as big as the card is there. */
@@ -181,4 +209,4 @@ function plan(input) {
     return out;
 }
 
-module.exports = { PANEL, MAP, FULL, CARD, SOURCES, SHOWS, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };
+module.exports = { PANEL, MAP, FULL, VIGNETTE, vignette, CARD, SOURCES, SHOWS, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };

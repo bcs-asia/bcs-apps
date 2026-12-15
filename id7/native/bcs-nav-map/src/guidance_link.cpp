@@ -310,6 +310,8 @@ void GuidanceLink::read_hook(int64_t now)
         m.msg_control = c.b;
         m.msg_controllen = sizeof c.b;
         const ssize_t n = recvmsg(hook_fd_, &m, MSG_DONTWAIT);
+        if (n > 0)
+            hook_msgs_++;
         if (n < 0)
             break;
         const cmsghdr *h = CMSG_FIRSTHDR(&m);
@@ -342,6 +344,7 @@ void GuidanceLink::on_availability(bool up)
         if (up == up_)
             return;
         up_ = up;
+        box_up_.store(up);
         if (up)
             up_since_ = std::chrono::steady_clock::now();
         else
@@ -540,6 +543,7 @@ void GuidanceLink::on_message(const std::shared_ptr<vsomeip::message> &msg)
     const std::shared_ptr<vsomeip::payload> pl = msg ? msg->get_payload() : nullptr;
     if (!pl)
         return;
+    box_msgs_++;
     std::vector<RouteBoxEvent> events;
     if (!parse_route_box(pl->get_data(), pl->get_length(), kClusterRouteBox, &events))
         return;   /* about other screens only */

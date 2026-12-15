@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.1 (BCS NAV)
+
+- The status has "guidance": where the turn card's directions come from (the phone's hook: open, datagrams; the
+  car's route box: offered, notifications; guiding, provider, the cluster's navigation view, the card shown), for
+  BCS NAV's page: on the car (1.0.2) a route in Waze gave no card.
+- The app's example card has an arrival time, time left and distance, so the ETA strip shows with it.
 ## 0.18.0 (BCS NAV)
 
 - The turn card is see-through glass now (the map shows through it), its thin edge in the turn's colour, the arrow

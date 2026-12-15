@@ -123,6 +123,12 @@ public:
     /* The cluster's navigation view (cluster_nav_view.h), -1 not known.
      * Any thread. */
     int nav_view() const { return nav_view_.load(); }
+    /* BCS NAV: for the app's page, what the card's manoeuvres come from: the hook's socket open, datagrams from
+     * the phone's hooks, the route box offered, its notifications. Any thread. */
+    bool hook_open() const { return hook_fd_ >= 0; }
+    unsigned hook_msgs() const { return hook_msgs_.load(); }
+    bool box_offered() const { return box_up_.load(); }
+    unsigned box_msgs() const { return box_msgs_.load(); }
 
 private:
     void wake();
@@ -171,6 +177,8 @@ private:
     std::atomic<int> provider_{-1};
     std::atomic<int> guiding_{-1};
     std::atomic<int> nav_view_{-1};
+    std::atomic<unsigned> hook_msgs_{0}, box_msgs_{0};   /* BCS NAV */
+    std::atomic<bool> box_up_{false};
     bool nav_view_logged_ = false;   /* on_nav_view's own */
 
     /* the hooks: on the main loop only */

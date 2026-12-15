@@ -266,6 +266,8 @@ mgu.run({
             if (aa) lines.push(['Android Auto map: ' + aa, C.text]);
             const reason = woc.mapReason ? woc.mapReason() : '';
             lines.push([woc.mapText(), reason ? C.amber : C.dim]);
+            const dl = M.directionsLine(woc.renderStatus && woc.renderStatus.guidance);
+            if (dl && on && !video) lines.push([dl[0], dl[1] ? C.amber : C.dim]);
             const advice = on && !video ? M.mapAdvice(reason, svc.status ? svc.status.render === 'up' : null) : '';
             if (advice) lines.push([advice, C.amber]);
             if (svc.status && svc.status.render !== 'up') lines.push(['Cluster renderer (bcs-nav-render): not running', C.amber]);

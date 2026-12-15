@@ -90,6 +90,17 @@ function mapAdvice(reason, renderUp) {
     return '';
 }
 
+/* where the turn card's directions come from (BCS NAV Map's status "guidance"): [text, warn] or null */
+function directionsLine(g) {
+    if (!g || typeof g !== 'object') return null;
+    if (!g.started) return ['Directions: not reading the car\'s navigation' + (g.error ? ' (' + g.error + ')' : ''), true];
+    const phone = g.hook ? 'phone ' + (g.hook_msgs || 0) : 'phone hook off';
+    const car = g.box ? 'car ' + (g.box_msgs || 0) : 'car route box not offered';
+    const guiding = g.guiding === 1 ? 'guiding' : g.guiding === 0 ? 'not guiding' : 'guiding ?';
+    const src = g.on_hook ? 'from the phone' : g.card && g.card !== 'none' ? 'from the car' : 'none yet';
+    return ['Directions: ' + src + ' · ' + [phone, car, guiding].join(' · '), g.guiding === 1 && (!g.card || g.card === 'none')];
+}
+
 function where(show) { return show === 'both' ? 'cluster + HUD' : show === 'hud' ? 'HUD' : 'cluster'; }
 
 /* the line about BCS TUBE's picture */
@@ -113,4 +124,4 @@ function guideLine(svc) {
     return 'Next: ' + [g.distance, g.road].filter(Boolean).join(' · ') + (eta ? '   ' + eta : '');
 }
 
-module.exports = { CHOICES, DEFAULTS, AGREED, DISCLAIMER, HUD, clean, next, wocShow, headline, videoLine, guideLine, where, hudPctStep, hudMove, hudSizeText, hudPosText, mapAdvice };
+module.exports = { CHOICES, DEFAULTS, AGREED, DISCLAIMER, HUD, clean, next, wocShow, headline, videoLine, guideLine, where, hudPctStep, hudMove, hudSizeText, hudPosText, mapAdvice, directionsLine };

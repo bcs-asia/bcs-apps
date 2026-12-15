@@ -53,7 +53,7 @@ function mgvf(file, w, h, seq, format) {
     assert.ok(!p.full && !p.host && !p.video.length, 'normal map: Maps on cluster draws it, nothing of ours');
     p = L.plan({ s: L.clean({ size: 'full' }), card: { kind: 'left' } });
     assert.deepStrictEqual(p.full, L.FULL, 'full: the middle of the panel');
-    assert.deepStrictEqual(p.host.part, { src_x: 136, src_y: 0, src_w: 816, src_h: 480 }, 'the map\'s middle, cut to the rect\'s shape');
+    assert.deepStrictEqual(p.host.part, { src_x: 100, src_y: 0, src_w: 888, src_h: 480 }, 'the map\'s middle, cut to the rect\'s shape');
     assert.ok(p.fullCard && p.hudCard, 'cards on the full map and the HUD');
     p = L.plan({ s: L.clean({ size: 'full', show: 'hud' }) });
     assert.ok(!p.full, 'HUD only: no full size on the cluster');
@@ -77,8 +77,13 @@ function mgvf(file, w, h, seq, format) {
     const c0 = L.hudCard(hud, {}), c1 = L.hudCard(hud, { hud_x: -30, hud_y: 20 });
     assert.ok(c1.x === c0.x - 30 && c1.y === c0.y + 20, 'the HUD card moves with the HUD');
     assert.strictEqual(L.hudCard(hud, { hud_y: -400 }).y, 0, 'the card kept inside');
+    assert.ok(L.hudCard(hud, {}).y >= 96, 'the card in the part of the HUD that shows (y 96 and below seen on the car)');
     const pv = L.plan({ s: { source: 'video', show: 'hud', hud_pct: 50 }, parked: true, video: { w: 1280, h: 720 }, targets: 'hud:800x480' });
     assert.deepStrictEqual(pv.video[0].rect, { x: 200, y: 128, w: 400, h: 226 }, 'BCS TUBE on the HUD at its size');
+    // 1.0.3: full size inside the meter, above the bottom bar, its edges fading
+    assert.ok(L.FULL.y >= 60 && L.FULL.y + L.FULL.h <= 640 && L.FULL.x >= 430 && L.FULL.x + L.FULL.w <= 1490, 'inside the meter');
+    const vg = L.vignette(L.FULL.w, L.FULL.h), va = (x, y) => vg.px[(y * vg.w + x) * 4 + 3];
+    assert.ok(va(0, 0) === 255 && va(vg.w >> 1, vg.h >> 1) === 0 && va(2, vg.h >> 1) > va(8, vg.h >> 1), 'the vignette: black edges, clear middle, a smooth fade');
     console.log('ok   layout');
     /* mgvf */
     {
@@ -127,7 +132,7 @@ function mgvf(file, w, h, seq, format) {
     // full size: the backdrop, the host, the card on the panel
     say({ cmd: 'set', size: 'full' });
     await until(() => r.ops('host').length, 2000, 'the map hosted');
-    assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: 416, y: 40, w: 1088, h: 640, src_x: 136, src_y: 0, src_w: 816, src_h: 480, shown: 1 });
+    assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: 440, y: 70, w: 1040, h: 560, src_x: 100, src_y: 0, src_w: 888, src_h: 480, shown: 1 });
     const bg = r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.iw === 8);
     assert.ok(bg, 'the black backdrop');
     const bgPx = r.msgs.find((m) => m.op === 'pixels' && m.ref === bg.ref);
