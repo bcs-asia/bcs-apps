@@ -26,7 +26,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.18';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.20';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-14';
@@ -923,22 +923,31 @@ Account.prototype.feed = function (which) {
 };
 // BCS: `feed` {which, more: true} -> feed{which, items, shelves, more: true, end}: the feed's next page (Home's next
 // shelves: new videos for a refresh), from the page before's token; no token kept (or a playlist feed): the feed again
+const MORE_PAGES = 3, MORE_NEW = 24;   // BCS: a Home refresh reads up to 3 next pages, until 24 new videos
 Account.prototype.feedMore = async function (which) {
     which = String(which);
     const k = this.feedNext && this.feedNext[which];
     if (typeof FEEDS[which] !== 'string' || which === 'wl' || which === 'liked' || !k || !k.tok || k.g !== this.gen) return this.feed(which);
     const g = this.gen;
     try {
-        let tok = await this.token(false);
-        const ask = (t) => this.json('POST', YT + '/youtubei/v1/browse', { context: { client: this.client() }, continuation: k.tok }, { Authorization: 'Bearer ' + t });
-        let r = await ask(tok);
-        if (r.status === 401) r = await ask(tok = await this.token(true));
-        if (g !== this.gen) throw Object.assign(new Error('signed out'), { signedOut: true });
-        if (r.status !== 200 || !r.j) throw new Error('browse ' + r.status);
-        const next = sectionToken(r.j), items = feedItems(r.j).slice(0, FEED_MAX);
-        this.feedNext[which] = { g: g, tok: next };
-        if (!items.length) return this.feed(which);                    // an empty next page: the feed again
-        this.emit({ ev: 'feed', which: which, items: items, shelves: feedShelves(r.j), more: true, end: !next });
+        let tok = await this.token(false), next = k.tok;
+        const ask = (t, c) => this.json('POST', YT + '/youtubei/v1/browse', { context: { client: this.client() }, continuation: c }, { Authorization: 'Bearer ' + t });
+        // BCS: up to MORE_PAGES next pages in one refresh, until MORE_NEW videos not shown on the pages before (YouTube's
+        // next pages repeat many of them): a refresh shows new videos, not the same ones again
+        const items = [], shelves = [], have = new Set((k.shown || []));
+        for (let n = 0; n < MORE_PAGES && next; n++) {
+            let r = await ask(tok, next);
+            if (r.status === 401) r = await ask(tok = await this.token(true), next);
+            if (g !== this.gen) throw Object.assign(new Error('signed out'), { signedOut: true });
+            if (r.status !== 200 || !r.j) { if (n) break; throw new Error('browse ' + r.status); }
+            next = sectionToken(r.j);
+            feedItems(r.j).forEach((x) => { if (!have.has(x.id)) { have.add(x.id); items.push(x); } });
+            feedShelves(r.j).forEach((sh) => shelves.push(sh));
+            if (items.length >= MORE_NEW) break;
+        }
+        this.feedNext[which] = { g: g, tok: next, shown: Array.from(have).slice(-600) };
+        if (!items.length) { this.feedNext[which] = null; return this.feed(which); }   // nothing new: the feed again, from its start
+        this.emit({ ev: 'feed', which: which, items: items.slice(0, FEED_MAX), shelves: shelves, more: true, end: !next });
     } catch (e) {
         if (!e.signedOut) this.log('feed more ' + which + ': ' + e.message);
         this.emit({ ev: 'feed', which: which, error: e.signedOut ? 'signed out' : e.noUid ? e.message : 'feed offline', more: true });
@@ -961,7 +970,7 @@ Account.prototype.loadFeed = async function (which) {
         const pl = which === 'wl' || which === 'liked', max = pl ? PLAYLIST_MAX : FEED_MAX;   // playlists: read page by page
         const pages = !pl ? [r.j] : await this.morePages(r.j, tok, max, (p) => this.emit({ ev: 'feed', which: which, items: feedItems(p).slice(0, max), shelves: [], partial: true }));
         if (g !== this.gen) throw Object.assign(new Error('signed out'), { signedOut: true });
-        if (!pl) (this.feedNext || (this.feedNext = {}))[which] = { g: g, tok: sectionToken(r.j) };   // BCS: for feedMore
+        if (!pl) (this.feedNext || (this.feedNext = {}))[which] = { g: g, tok: sectionToken(r.j), shown: feedItems(r.j).map((x) => x.id) };   // BCS: for feedMore
         this.emit({ ev: 'feed', which: which, items: feedItems(pages).slice(0, max), shelves: feedShelves(r.j) });
     } catch (e) {
         if (!e.signedOut) this.log('feed ' + which + ': ' + e.message);

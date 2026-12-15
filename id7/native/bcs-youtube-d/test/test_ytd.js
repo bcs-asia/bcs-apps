@@ -1948,23 +1948,34 @@ async function main() {
         assert.strictEqual(fs.statSync(acct).mode & 0o777, 0o600);
     });
 
-    await t('BCS feedmore: Home refreshed with its next page (the section list continuation)', async () => {
+    await t('BCS feedmore: a Home refresh reads next pages until new videos (repeats left out); none new: Home again', async () => {
         c.clear(); yt.calls.length = 0;
-        const p1 = JSON.parse(JSON.stringify(BROWSE)), p2 = JSON.parse(JSON.stringify(BROWSE));
-        p1.contents.tvBrowseRenderer.content.tvSurfaceContentRenderer.content.sectionListRenderer.continuations = [{ nextContinuationData: { continuation: 'HOME-PAGE-2' } }];
-        yt.browse = (h, b) => ok(b.continuation ? p2 : p1);
+        const page = (ids, tok) => {
+            const p = { contents: { tvBrowseRenderer: { content: { tvSurfaceContentRenderer: { content: { sectionListRenderer: {
+                contents: [{ shelfRenderer: { content: { horizontalListRenderer: { items: ids.map((x) => tile(x, 'TILE_CONTENT_TYPE_VIDEO', 'T ' + x, 'Chan', '1:00')) } } } }] } } } } } } };
+            if (tok) p.contents.tvBrowseRenderer.content.tvSurfaceContentRenderer.content.sectionListRenderer.continuations = [{ nextContinuationData: { continuation: tok } }];
+            return p;
+        };
+        const v = (n) => 'NEWVIDEO' + String(n).padStart(3, '0');
+        const first = page(['VVVVVVVVVV1', 'VVVVVVVVVV2'], 'HOME-PAGE-2');
+        // page 2 repeats page 1 and has 2 new; page 3 has 30 new: one refresh reads both (24 new wanted)
+        const pages = { 'HOME-PAGE-2': page(['VVVVVVVVVV1', 'VVVVVVVVVV2', v(1), v(2)], 'HOME-PAGE-3'),
+            'HOME-PAGE-3': page(Array.from({ length: 30 }, (_, k) => v(k + 3)).concat([v(1)]), 'HOME-PAGE-4'),
+            'HOME-PAGE-4': page(['VVVVVVVVVV1', v(1)], null) };
+        yt.browse = (h, b) => ok(b.continuation ? pages[b.continuation] : first);
         c.send({ cmd: 'feed', which: 'home' });
         await c.waitFor((x) => x.ev === 'feed' && !x.more && !x.partial);
         c.clear();
         c.send({ cmd: 'feed', which: 'home', more: true });
         const m = await c.waitFor((x) => x.ev === 'feed' && x.more);
-        assert.strictEqual(m.items.length, 4, JSON.stringify(m));
-        assert.strictEqual(m.end, true, 'page 2 has no next page');
-        assert.strictEqual(ytCalls('/browse').slice(-1)[0].body.continuation, 'HOME-PAGE-2', 'asked with page 1 token');
+        assert.deepStrictEqual(m.items.map((x) => x.id).slice(0, 4), [v(1), v(2), v(3), v(4)], 'only new videos, in order');
+        assert.ok(m.items.every((x) => !/^V{10}/.test(x.id)), 'nothing from page 1');
+        assert.deepStrictEqual(ytCalls('/browse').slice(-2).map((x) => x.body.continuation), ['HOME-PAGE-2', 'HOME-PAGE-3'], 'two pages in one refresh');
+        assert.strictEqual(m.end, false);
         c.clear();
-        c.send({ cmd: 'feed', which: 'home', more: true });   // no token left: Home read again
+        c.send({ cmd: 'feed', which: 'home', more: true });   // page 4: nothing new -> Home again, from its start
         const m3 = await c.waitFor((x) => x.ev === 'feed');
-        assert.ok(!m3.more && ytCalls('/browse').slice(-1)[0].body.browseId === 'FEwhat_to_watch', 'no next page: Home again');
+        assert.ok(!m3.more && ytCalls('/browse').slice(-1)[0].body.browseId === 'FEwhat_to_watch', 'no new videos: Home again');
     });
 
     await t('youtube offline: feed error, still signed in', async () => {

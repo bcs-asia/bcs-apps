@@ -38,6 +38,7 @@
  *          The daemon stops playback within 1 s of this socket closing, so the app keeps it open hidden too.
  *   Model  what the screens show, from the daemon's events; the commands the buttons send. Pure: no HMI, no timers.
  */
+const HOME_SEEN = 600, HOME_NEW_MIN = 8, SHELF_NEW = 3;   // BCS: Home's refresh (new videos first)
 const net = require('net');
 
 const SOCKET = '/run/bcs-youtube-d/ctl.sock';
@@ -281,6 +282,8 @@ class Model {
                 f.shelves = (Array.isArray(m.shelves) ? m.shelves : []).filter((s) => s && typeof s === 'object')
                     .map((s) => ({ title: String(s.title || ''), items: valid(s.items, SHELF_MAX) })).filter((s) => s.items.length).slice(0, SHELVES);
                 if (!f.shelves.length) f.shelves = null;
+                if (m.which === 'home') this._freshHome(f, f.fresh === true);   // BCS: a refresh shows new videos first
+                f.fresh = false;
                 this._prune();
             }
             if (f.again && !f.loading) { f.again = false; this.feed(m.which); }
@@ -464,9 +467,31 @@ class Model {
         // BCS: fresh (a pull to refresh): the feed's next page where the service has it (cap feedmore) - new videos, not
         // YouTube's same first page again
         const more = !!fresh && which === 'home' && this.can('feedmore');
+        f.fresh = !!fresh;
         if (this.send(more ? { cmd: 'feed', which, more: true } : { cmd: 'feed', which })) return true;
         f.loading = false; f.error = 'The BCS TUBE service (bcs-youtube-d) is not running';
         return false;
+    }
+    /** BCS: Home after a pull to refresh: the videos it has shown already (the last HOME_SEEN) go to the back - shelves
+     *  keep only their new ones (a shelf with fewer than SHELF_NEW new ones goes), new shelves first; with too few new
+     *  videos to fill Home the seen ones stay, after the new. Every load adds what it shows to the seen list */
+    _freshHome(f, fresh) {
+        const seen = this.homeSeen = this.homeSeen || [], had = new Set(seen);
+        if (fresh) {
+            const isNew = (x) => !had.has(x.id), fresh1 = f.items.filter(isNew);
+            if (fresh1.length >= HOME_NEW_MIN) {
+                f.items = fresh1.concat(f.items.filter((x) => !isNew(x)));
+                if (f.shelves) {
+                    const sh = f.shelves.map((s) => ({ title: s.title, items: s.items.filter(isNew) })).filter((s) => s.items.length >= SHELF_NEW);
+                    if (sh.length) f.shelves = sh;
+                }
+            } else if (fresh1.length) {   // a few new ones: on top, the rest as it was
+                f.items = fresh1.concat(f.items.filter((x) => !isNew(x)));
+            }
+        }
+        const add = f.items.map((x) => x.id).concat(...(f.shelves || []).map((s) => s.items.map((x) => x.id)));
+        add.forEach((id) => { if (!had.has(id)) { had.add(id); seen.push(id); } });
+        if (seen.length > HOME_SEEN) seen.splice(0, seen.length - HOME_SEEN);
     }
     /** a feed with no answer after ms: an error, as for searches */
     checkFeeds(now, ms) {
