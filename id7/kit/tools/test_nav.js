@@ -62,8 +62,9 @@ function fake(sock, hello) {
         assert.strictEqual(M.headline({ agreed: true, service: { video: 'parked' }, s: { source: 'video', show: 'cluster' } })[0], 'Video: parked only');
         assert.strictEqual(M.headline({ agreed: true, service: {}, s: { source: 'map', show: 'both', size: 'full' }, map: 'Showing map' })[0], 'Map on cluster + HUD, full');
         assert.ok(/parked/.test(M.videoLine({ settings: { source: 'video' }, video: 'parked' })));
-        assert.strictEqual(M.guideLine({ guide_running: true, guide: { distance: '200 m', road: 'Jalan Ampang', arrival: '18:42', remaining: '12 min' } }),
-            'Next: 200 m · Jalan Ampang   Arrival 18:42 (12 min)');
+        assert.strictEqual(M.guideLine({ guide_running: true, guide: { distance: '200 m', road: 'Jalan Ampang', arrival: '18:42', remaining: '12 min', dist_left: '18 km' } }),
+            'Next: 200 m · Jalan Ampang   ETA 18:42 · 12 min · 18 km');
+        assert.strictEqual(M.clean((k) => ({ card: 'bottom' })[k]).card, 'top', '1.0.1\'s Below reads as the top');
         console.log('ok   model: choices, BCS NAV Map\'s show-on, the page\'s lines');
     }
     /* ---------- the Store's lock, read from the updater's state ---------- */
@@ -160,8 +161,11 @@ function fake(sock, hello) {
     assert.ok(/Full size: the map fills the middle/.test(f), 'the full-size note');
     shot('3-main-full-both');
     // the turn card below the arrow: BCS NAV Map's own card moves (normal size)
-    await tap('set:card:bottom');
-    await until(() => render.cmds('turn_card').some((m) => m.mode === 'bottom'), 2000, 'BCS NAV Map: card below');
+    // 1.0.2: the card is a switch (always at the top): off, then on again
+    await tap('set:card');
+    await until(() => render.cmds('turn_card').some((m) => m.mode === 'off'), 2000, 'BCS NAV Map: card off');
+    await tap('set:card');
+    await until(() => svcState.settings.card === 'top', 2000, 'card on again, at the top');
     // BCS TUBE: the video note; moving -> the drive heartbeat says so
     await tap('set:source:video');
     await until(() => svcState.settings.source === 'video', 2000, 'source video');

@@ -211,6 +211,9 @@ public:
     void set_card(const std::vector<uint8_t> *rgba, unsigned w, unsigned h, int x, int y);
     /* The card has a layer (for the tests and the status). */
     bool card_drawn() const { return card_layer_ != 0; }
+    /* BCS NAV: the ETA strip at the bottom of the map, as set_card (no heartbeat). */
+    void set_eta(const std::vector<uint8_t> *rgba, unsigned w, unsigned h, int x, int y);
+    bool eta_drawn() const { return eta_layer_ != 0; }
     /* BCS NAV: the card's size about its centre (the heartbeat, heartbeat.h); 1 at rest. */
     void set_card_scale(float s);
     const std::string &target() const { return cfg_.target; }
@@ -339,6 +342,7 @@ private:
     /* The card's layer made, moved, shown, hidden or dropped to match the
      * card set and the map's layer. */
     void sync_card();
+    void sync_eta();
 
     FeedConfig cfg_;
     cr::Client client_;
@@ -361,6 +365,13 @@ private:
     uint32_t card_layer_ = 0;
     cr::LayerOptions card_lo_;
     float card_scale_ = 1.0f;
+    /* BCS NAV: the ETA strip, as the card */
+    std::vector<uint8_t> eta_px_;
+    unsigned eta_w_ = 0, eta_h_ = 0;
+    int eta_x_ = 0, eta_y_ = 0;
+    bool eta_refused_ = false;
+    uint32_t eta_layer_ = 0;
+    cr::LayerOptions eta_lo_;
     bool show_due_ = false;   /* visible once the frame waiting has gone */
     /* The newest frame, while held_new_; on a layer that scales, once there
      * is one, unless another feed or the worker has it. */

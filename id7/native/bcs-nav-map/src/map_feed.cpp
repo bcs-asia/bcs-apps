@@ -99,6 +99,13 @@ MapFeed::MapFeed(const FeedConfig &cfg)
         budget_reason_ = reason;
     };
     client_.on_error = [this](const std::string &op, uint32_t ref, const std::string &reason) {
+        if (eta_layer_ && ref == eta_layer_) {
+            log_warn("render: ETA strip: %s refused: %s", op.c_str(), reason.c_str());
+            client_.drop(eta_layer_);
+            eta_layer_ = 0;
+            eta_refused_ = true;
+            return;
+        }
         if (card_layer_ && ref == card_layer_) {
             /* the map stays as it is without its card */
             log_warn("render: turn card: %s refused: %s", op.c_str(), reason.c_str());
@@ -253,6 +260,7 @@ void MapFeed::make_layer()
                          : "",
              vo.always_packed ? ", every update packed (always_packed)" : "");
     sync_card();
+    sync_eta();
 }
 
 void MapFeed::set_card(const std::vector<uint8_t> *rgba, unsigned w, unsigned h, int x, int y)
@@ -262,6 +270,7 @@ void MapFeed::set_card(const std::vector<uint8_t> *rgba, unsigned w, unsigned h,
         card_px_.clear();
         card_w_ = card_h_ = 0;
         sync_card();
+        sync_eta();
         return;
     }
     const bool same_shape = w == card_w_ && h == card_h_ && card_px_.size() == rgba->size();
@@ -299,6 +308,7 @@ void MapFeed::set_card(const std::vector<uint8_t> *rgba, unsigned w, unsigned h,
     card_x_ = x;
     card_y_ = y;
     sync_card();
+    sync_eta();
 }
 
 void MapFeed::sync_card()
@@ -354,6 +364,108 @@ void MapFeed::sync_card()
         lo.py = card_h_ / 2.0f;
         card_lo_ = lo;
         client_.set(card_layer_, lo);
+    }
+}
+
+/* BCS NAV: the ETA strip at the bottom of the map, as the card is at its top (a copy of set_card and sync_card) */
+void MapFeed::set_eta(const std::vector<uint8_t> *rgba, unsigned w, unsigned h, int x, int y)
+{
+    eta_refused_ = false;
+    if (!rgba || !w || !h || rgba->size() != (size_t)w * h * 4) {
+        eta_px_.clear();
+        eta_w_ = eta_h_ = 0;
+        sync_eta();
+        return;
+    }
+    const bool same_shape = w == eta_w_ && h == eta_h_ && eta_px_.size() == rgba->size();
+    if (eta_layer_ && same_shape) {
+        /* the rows and columns that differ, as one rectangle */
+        unsigned x0 = w, y0 = h, x1 = 0, y1 = 0;
+        for (unsigned yy = 0; yy < h; yy++) {
+            const uint8_t *a = &eta_px_[(size_t)yy * w * 4], *b = &(*rgba)[(size_t)yy * w * 4];
+            if (!std::memcmp(a, b, (size_t)w * 4))
+                continue;
+            unsigned l = 0, r = w - 1;
+            while (!std::memcmp(a + l * 4, b + l * 4, 4))
+                l++;
+            while (std::memcmp(a + r * 4, b + r * 4, 4) == 0)
+                r--;
+            x0 = l < x0 ? l : x0;
+            x1 = r > x1 ? r : x1;
+            y0 = yy < y0 ? yy : y0;
+            y1 = yy;
+        }
+        if (x0 <= x1) {
+            const cr::FrameRect fr = {(uint16_t)x0, (uint16_t)y0, (uint16_t)(x1 - x0 + 1), (uint16_t)(y1 - y0 + 1)};
+            std::vector<uint8_t> part((size_t)fr.w * fr.h * 4);
+            for (unsigned yy = 0; yy < fr.h; yy++)
+                std::memcpy(&part[(size_t)yy * fr.w * 4], &(*rgba)[((size_t)(y0 + yy) * w + x0) * 4], (size_t)fr.w * 4);
+            client_.pixels(eta_layer_, {fr}, part.data(), part.size());
+        }
+    } else if (eta_layer_) {
+        client_.drop(eta_layer_);
+        eta_layer_ = 0;
+    }
+    eta_px_ = *rgba;
+    eta_w_ = w;
+    eta_h_ = h;
+    eta_x_ = x;
+    eta_y_ = y;
+    sync_eta();
+}
+
+void MapFeed::sync_eta()
+{
+    /* only over a map shown at its picture's size on a cluster target of
+     * the feed's own (the card's place is in the picture's pixels), and
+     * only while that map is shown and its video live: not before its
+     * first frame, stalled or refused. Otherwise no layer at all. */
+    const bool live = lo_.visible && layer_state_ != "stalled" && layer_state_ != "error" && layer_state_ != "hidden";
+    const bool want = !eta_px_.empty() && !eta_refused_ && layer_ && live && !hosted() && !scaling_ &&
+                      cfg_.target != "hud" && lo_.w == cfg_.video.w && lo_.h == cfg_.video.h;
+    if (!want || (eta_layer_ && eta_lo_.target != lo_.target)) {
+        if (eta_layer_)
+            client_.drop(eta_layer_);
+        eta_layer_ = 0;
+        if (!want)
+            return;
+    }
+    /* The card never asks for the slot, holds it, holds BMW's turn box
+     * hidden or keeps the target over the HMI's pop-ups: the video alone
+     * decides (the renderer ORs contend and ANDs guide_hold and yield over
+     * a target's layers). */
+    cr::LayerOptions lo;
+    lo.target = lo_.target;
+    lo.klass = lo_.klass;
+    lo.z = lo_.z + 2;
+    lo.contend = false;
+    lo.guide_hold = true;
+    lo.yield = true;
+    lo.x = lo_.x + eta_x_;
+    lo.y = lo_.y + eta_y_;
+    lo.w = eta_w_;
+    lo.h = eta_h_;
+    if (!eta_layer_) {
+        cr::ImageOptions io;
+        io.w = eta_w_;
+        io.h = eta_h_;
+        io.fps = 5;
+        eta_layer_ = client_.image(lo, io);
+        if (!eta_layer_) {
+            eta_refused_ = true;
+            return;
+        }
+        client_.pixels(eta_layer_, {}, eta_px_.data(), eta_px_.size());
+        eta_lo_ = lo;
+                log_info("render: ETA strip on %s, %ux%u at %d,%d", lo.target.c_str(), lo.w, lo.h, lo.x, lo.y);
+        return;
+    }
+    if (lo.x != eta_lo_.x || lo.y != eta_lo_.y) {
+        lo.sx = lo.sy = 1.0f;
+        lo.px = eta_w_ / 2.0f;
+        lo.py = eta_h_ / 2.0f;
+        eta_lo_ = lo;
+        client_.set(eta_layer_, lo);
     }
 }
 
@@ -516,6 +628,7 @@ void MapFeed::poll(int64_t now_ms, short revents)
     }
     show_when_sent();
     sync_card();
+    sync_eta();
     count_second(now_ms);
 }
 
@@ -773,6 +886,7 @@ void MapFeed::show_when_sent()
     lo_.visible = true;
     client_.set(layer_, lo_);
     sync_card();
+    sync_eta();
 }
 
 void MapFeed::set_stream(bool live, bool frozen, Picture picture)
@@ -802,6 +916,7 @@ void MapFeed::set_stream(bool live, bool frozen, Picture picture)
         lo_.visible = false;
         client_.set(layer_, lo_);
         sync_card();
+        sync_eta();
     }
 }
 

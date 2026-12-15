@@ -91,6 +91,45 @@ inline std::string time_left(const uint8_t *p, size_t n)
     return out;
 }
 
+/* BCS NAV: the distance left to the destination, best effort. The interface definition puts "the distance and
+ * more" after the fixed part, its layout not known here; this reads a big-endian u32 of metres at kDistanceAt and
+ * keeps it only where it agrees with the time left (an average between 2 and 200 km/h, or under 2 km with under
+ * 10 minutes left), so a wrong guess shows nothing rather than a wrong figure. "18 km", "9.5 km", "850 m"; "" none.
+ * Untested on a car: the log has each new value and whether it was kept (guidance_link.cpp). */
+const size_t kDistanceAt = 26;
+inline uint32_t distance_raw(const uint8_t *p, size_t n)
+{
+    if (!p || n < kDistanceAt + 4)
+        return 0xffffffffu;
+    const uint8_t *q = p + kDistanceAt;
+    return (uint32_t)q[0] << 24 | (uint32_t)q[1] << 16 | (uint32_t)q[2] << 8 | (uint32_t)q[3];
+}
+inline std::string distance_text(uint32_t m)
+{
+    char out[24];
+    if (m < 1000)
+        std::snprintf(out, sizeof out, "%u m", (unsigned)((m + 25) / 50 * 50));
+    else if (m < 10000)
+        std::snprintf(out, sizeof out, "%u.%u km", (unsigned)(m / 1000), (unsigned)((m % 1000 + 50) / 100 % 10));
+    else
+        std::snprintf(out, sizeof out, "%u km", (unsigned)((m + 500) / 1000));
+    return out;
+}
+inline std::string distance_left(const uint8_t *p, size_t n)
+{
+    if (arrival_time(p, n).empty())
+        return "";
+    const uint32_t s = (uint32_t)p[8] << 24 | (uint32_t)p[9] << 16 | (uint32_t)p[10] << 8 | (uint32_t)p[11];
+    const uint32_t m = distance_raw(p, n);
+    if (m == 0xffffffffu || m == 0 || m > 20000000u || s == 0 || s > kMaxTravelSeconds)
+        return "";
+    const double kmh = m / (double)s * 3.6;
+    const bool near = m < 2000 && s < 600;
+    if (!near && (kmh < 2 || kmh > 200))
+        return "";
+    return distance_text(m);
+}
+
 /* The car's local time of day, as the cluster shows it: KombiIF (SOME/IP
  * 0xB51B, major 1, instance 1) statusShowTimeDate, field event 0x801E in
  * eventgroup 1, a bare big-endian struct of kShowTimeDateBytes:
@@ -211,7 +250,7 @@ public:
      * changed. */
     bool set(const uint8_t *p, size_t n, int local_now)
     {
-        payload_.assign(p, p + (n < kArrivalFixedBytes ? n : kArrivalFixedBytes));
+        payload_.assign(p, p + (n < kDistanceAt + 4 ? n : kDistanceAt + 4));   /* BCS NAV: and the distance */
         return check(local_now);
     }
     /* A sample of the car's clock: the last payload checked if it came
@@ -240,11 +279,13 @@ public:
         payload_.clear();
         time_.clear();
         left_.clear();
+        dist_.clear();
         check_ = ArrivalCheck::None;
         diff_s_ = 0;
     }
     const std::string &time() const { return time_; }
     const std::string &left() const { return left_; }
+    const std::string &dist() const { return dist_; }   /* BCS NAV: distance_left */
     /* The last check and the difference it found (check_arrival). */
     ArrivalCheck last_check() const { return check_; }
     int diff_s() const { return diff_s_; }
@@ -255,14 +296,16 @@ private:
         std::string time;
         check_ = check_arrival(payload_.data(), payload_.size(), local_now, &time, &diff_s_);
         const std::string left = time.empty() ? std::string() : time_left(payload_.data(), payload_.size());
-        const bool changed = time != time_ || left != left_;
+        const std::string dist = time.empty() ? std::string() : distance_left(payload_.data(), payload_.size());
+        const bool changed = time != time_ || left != left_ || dist != dist_;
         time_ = time;
         left_ = left;
+        dist_ = dist;
         return changed;
     }
 
     std::vector<uint8_t> payload_;   /* the last payload's fixed part */
-    std::string time_, left_;
+    std::string time_, left_, dist_;
     ArrivalCheck check_ = ArrivalCheck::None;
     int diff_s_ = 0;
 };

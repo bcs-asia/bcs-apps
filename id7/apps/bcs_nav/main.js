@@ -252,13 +252,14 @@ mgu.run({
                 button(cv, x0 + 320, y, 300, 52, logsState && logsState.sending ? 'Sending…' : 'Send logs to BCS', 'act:logs', sendLogs);
             }
             // right: the turn card, the status
-            let ry = top + 76;
-            label(rx, ry, 'Turn card & arrival time on the cluster'); segment(cv, 'card', rx, ry + 12, rw, s.card, on && !video);
-            ry += 98;
-            toggle(cv, 'hud_card', rx, ry, 'Turn card & arrival time on the HUD', s.hud_card, on && !video, () => set('hud_card', !s.hud_card));
+            // BCS NAV 1.0.2: the turn card always at the top while a route runs, the ETA strip at the bottom: on or off
+            let ry = top + 84;
+            toggle(cv, 'card', rx, ry, 'Turn card & ETA on the cluster', s.card !== 'off', on && !video, () => set('card', s.card === 'off' ? 'top' : 'off'));
             // an example card for 10 s, to see where it lands (BCS NAV Map's on the map; ours on the HUD / full size)
             if (on && !video) button(cv, W - 40 - 200, ry - 4, 200, 52, 'Example', 'act:example', () => { svc.send({ cmd: 'example' }); woc.showTurnCardExample(); });
-            ry += 76;
+            ry += 70;
+            toggle(cv, 'hud_card', rx, ry, 'Turn card & ETA on the HUD', s.hud_card, on && !video, () => set('hud_card', !s.hud_card));
+            ry += 70;
             const lines = [];
             lines.push(['CarPlay map: ' + woc.statusText().replace(/^Status: /, ''), C.text]);
             const aa = woc.aaStatusText ? woc.aaStatusText().replace(/^Status: /, '') : '';

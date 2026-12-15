@@ -149,6 +149,7 @@ private:
     Maneuver maneuver_;
     Heartbeat heart_;
     std::vector<uint8_t> card_;
+    std::vector<uint8_t> eta_;   /* BCS NAV: the ETA strip's pixels */
 };
 
 }  // namespace woc

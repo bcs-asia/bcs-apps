@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.0 (BCS NAV)
+
+- The turn card is see-through glass now (the map shows through it), its thin edge in the turn's colour, the arrow
+  bare, the distance big, the road under it, the bar over the last 500 m; always at the top of the map while a
+  route runs (no Below any more).
+- An ETA strip at the bottom of the map: "14:58 ETA | 27 min | 18 km", each part where known. The distance left is
+  read, best effort, from the navigation's finalDestinationInfo and shown only where it agrees with the time left
+  (arrival.h distance_left; the log has each value and whether it was kept).
+- card.json beside status.json (/run/bcs-nav-map/card.json, bcs_card_file.h): the card shown, with its pixels and
+  the ETA strip's, for bcs-nav-d's HUD card and full-size map.
 ## 0.17.1 (BCS NAV)
 
 - Send logs to BCS: the logs service takes {"cmd":"send"} from BCS NAV, saves the logs, cuts the newest archive to

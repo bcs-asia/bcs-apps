@@ -7,7 +7,7 @@ const CHOICES = {
     source: [['map', 'Phone map'], ['video', 'BCS TUBE'], ['off', 'Off']],
     show: [['cluster', 'Cluster'], ['hud', 'HUD'], ['both', 'Both']],
     size: [['normal', 'Normal'], ['full', 'Full']],
-    card: [['top', 'Top'], ['bottom', 'Below'], ['off', 'Off']],
+    card: [['top', 'On'], ['off', 'Off']],   // 1.0.2: always at the top (1.0.1's 'bottom' reads as 'top')
 };
 const DEFAULTS = { source: 'map', show: 'cluster', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0 };
 // the HUD's size (0: Standard, else 30..85 % in steps of 5) and place (from the centre, 10 px a press, +-400):
@@ -23,7 +23,7 @@ const DISCLAIMER = 'BCS NAV puts your phone\'s navigation map, the next turn and
 
 /* the settings as kept, every value one of its choices */
 function clean(get) {
-    const pick = (k) => { const v = get(k); return CHOICES[k].some((c) => c[0] === v) ? v : DEFAULTS[k]; };
+    const pick = (k) => { const v = k === 'card' && get(k) === 'bottom' ? 'top' : get(k); return CHOICES[k].some((c) => c[0] === v) ? v : DEFAULTS[k]; };
     const hc = get('hud_card');
     const int = (k, lo, hi) => { const v = get(k); return Number.isInteger(v) ? Math.max(lo, Math.min(hi, v)) : DEFAULTS[k]; };
     const pct = get('hud_pct');
@@ -108,8 +108,9 @@ function guideLine(svc) {
     if (!svc) return '';
     const g = svc.guide;
     if (!svc.guide_running) return 'Turn card: waiting for the navigation reader';
-    if (!g) return 'Turn card: no route at the moment';
-    return 'Next: ' + [g.distance, g.road].filter(Boolean).join(' · ') + (g.arrival ? '   Arrival ' + g.arrival + (g.remaining ? ' (' + g.remaining + ')' : '') : '');
+    if (!g) return 'Turn card: no route at the moment (it shows once a route starts)';
+    const eta = [g.arrival ? 'ETA ' + g.arrival : '', g.remaining, g.dist_left].filter(Boolean).join(' · ');
+    return 'Next: ' + [g.distance, g.road].filter(Boolean).join(' · ') + (eta ? '   ' + eta : '');
 }
 
 module.exports = { CHOICES, DEFAULTS, AGREED, DISCLAIMER, HUD, clean, next, wocShow, headline, videoLine, guideLine, where, hudPctStep, hudMove, hudSizeText, hudPosText, mapAdvice };
