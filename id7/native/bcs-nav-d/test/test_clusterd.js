@@ -157,13 +157,13 @@ function mgvf(file, w, h, seq, format) {
     assert.deepStrictEqual([vl.vw, vl.vh, vl.exclusive, vl.klass === undefined ? 'overlay' : vl.klass], [1600, 520, 1, 'overlay']);
     await until(() => r.frames.some((f) => f.ref === vl.ref && f.bytes === 1600 * 520 * 1.5), 3000, 'frames sent');
     await until(() => fs.existsSync(F('want')), 2000, 'video-wanted touched for bcs-youtube-d');
-    assert.strictEqual(st.video, 'showing');
+    await until(() => st.video === 'showing', 2000, 'the status says showing');
     // moving: hidden, the map shows again, BCS TUBE no longer asked
     clearInterval(pump);
     const pump2 = setInterval(() => { say({ cmd: 'drive', parked: false }); mgvf(F('video'), 1600, 520, ++seq); }, 70);
     await until(() => r.lastSet(vl.ref).visible === 0, 3000, 'moving: the picture hidden');
     await until(() => !fs.existsSync(F('want')), 2000, 'video-wanted gone');
-    assert.strictEqual(st.video, 'parked');
+    await until(() => st.video === 'parked', 2000, 'the status says parked only');
     clearInterval(pump2);
     // no heartbeat at all (the app gone): no picture either
     say({ cmd: 'drive', parked: true });
