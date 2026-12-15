@@ -2,8 +2,8 @@
 [Unit]
 Description=bcs-nav-d: BCS NAV (full-size map, HUD turn card, BCS TUBE's picture while parked) through cluster-render
 RequiresMountsFor=/var/opt
-Wants=cluster-render.socket
-After=local-fs.target cluster-render.socket
+Wants=bcs-nav-render.socket
+After=local-fs.target bcs-nav-render.socket
 
 [Service]
 # nobody: reads BCS TUBE's frame file (ytdec writes it as nobody, 0600); tm_oap_app: cluster-render's socket and ours

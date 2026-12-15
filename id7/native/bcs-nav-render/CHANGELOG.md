@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.9.8 (BCS NAV)
+
+- Starts beside nothing: starting it now stops Robert Nisipeanu's cluster-render (systemd Conflicts) where 0.9.7
+  refused to start while that ran, which left BCS NAV's cluster map at "cluster renderer not reachable".
+
 ## 0.9.7
 
 Maps on cluster can send just the changed parts of a moving map, share

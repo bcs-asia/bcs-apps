@@ -8,12 +8,11 @@ After=local-fs.target bcs-nav-render.socket
 # cluster-demo's standalone renderer holds the same RAMSES participant and
 # vsomeip identity (README.md "Identity and packaging"); only one of them
 # can run.
-Conflicts=cluster-demo.service
+# BCS takeover: never beside another cluster renderer (one owns the cluster's slots): starting this stops Robert
+# Nisipeanu's (0.9.7 refused to start while it ran, which left the cluster map "renderer not reachable")
+Conflicts=cluster-demo.service cluster-render.service cluster-render.socket
 
 [Service]
-# BCS takeover: never beside another cluster renderer (one owns the cluster's slots); bcs-nav-map's install step
-# stops and disables Robert Nisipeanu's renderer
-ExecStartPre=/bin/sh -c "! systemctl is-active --quiet cluster-render.service"
 # uid 5000 is the only uid the unit's vsomeip security allows to request
 # Dcsm2 and offer the RAMSES distributedrendering services
 # (README.md "Identity and packaging"). On iDrive 8 it may offer RAMSES 27's

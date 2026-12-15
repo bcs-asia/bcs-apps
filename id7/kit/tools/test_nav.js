@@ -47,7 +47,11 @@ function fake(sock, hello) {
         const get = (o) => (k) => o[k];
         assert.deepStrictEqual(M.clean(get({})), M.DEFAULTS, 'nothing saved: the defaults');
         assert.deepStrictEqual(M.clean(get({ source: 'video', show: 'x', size: 'full', card: 'off', hud_card: false })),
-            { source: 'video', show: 'cluster', size: 'full', card: 'off', hud_card: false }, 'an unknown value: its default');
+            { source: 'video', show: 'cluster', size: 'full', card: 'off', hud_card: false, hud_pct: 0, hud_x: 0, hud_y: 0 }, 'an unknown value: its default');
+        assert.strictEqual(M.clean(get({ hud_pct: 12, hud_x: 999 })).hud_pct, 0, 'a size out of range: Standard');
+        assert.strictEqual(M.hudPctStep(0, 1), 60, 'Standard and bigger: 60 %');
+        assert.strictEqual(M.hudPctStep(0, -1), 55, 'smaller: 55 %');
+        assert.deepStrictEqual(M.hudMove(395, 0, 'right'), [400, 0], 'kept within 400 px');
         assert.strictEqual(M.next('source', 'map'), 'video');
         assert.strictEqual(M.next('source', 'off'), 'map', 'round again');
         assert.strictEqual(M.wocShow({ source: 'map', show: 'both' }, false), 'both');
@@ -79,12 +83,17 @@ function fake(sock, hello) {
     const rs = { ev: 'status', state: 'showing', page: 'map', cluster: 1, hud: 0, hud_state: 'off', hud_width_pct: 0, hud_x: 0, hud_y: 0, hud_keep_shown: 0, turn_card: 'top', hide_bmw_guidance: 1 };
     const render = await fake(S('woc.sock'), () => rs);
     render.onMsg = (m) => {
-        if (m.cmd === 'cluster' || m.cmd === 'hud') { rs[m.cmd] = Number(m.on); render.send(rs); }
+        if ((m.cmd === 'cluster' || m.cmd === 'hud') && m.on !== undefined) { rs[m.cmd] = Number(m.on); render.send(rs); }
+        if (m.cmd === 'hud' && m.hud_width_pct !== undefined) { rs.hud_width_pct = Number(m.hud_width_pct); render.send(rs); }
+        if (m.cmd === 'hud' && m.hud_x !== undefined) { rs.hud_x = Number(m.hud_x); rs.hud_y = Number(m.hud_y); render.send(rs); }
         if (m.cmd === 'turn_card') { rs.turn_card = m.mode; render.send(rs); }
     };
     const ps = { ev: 'status', state: 'patched', panel: 'high', mode: 'avb', res: '1088x480', carplay: 'running', aa: { state: 'patched', aapd: 'running' } };
     const patch = await fake(S('patch.sock'), () => ps);
-    patch.onMsg = (m, c) => { if (m.cmd === 'status') c.write(JSON.stringify(ps) + '\n'); if (m.cmd === 'cluster' || m.cmd === 'hud') c.write(JSON.stringify({ ev: 'saved', cmd: m.cmd }) + '\n'); };
+    patch.onMsg = (m, c) => { if (m.cmd === 'status') c.write(JSON.stringify(ps) + '\n'); if (m.cmd !== 'status') c.write(JSON.stringify({ ev: 'saved', cmd: m.cmd }) + '\n'); };
+    // BCS NAV Map's logs service: a send answers the relay's code
+    const logsSvc = await fake(S('logs.sock'));
+    logsSvc.onMsg = (m, c) => { if (m.cmd === 'send') { logsSvc.extra = m.extra; setTimeout(() => c.write(JSON.stringify({ ev: 'state', sending: false, sent: 'NAV42' }) + '\n'), 50); } };
     // bcs-nav-d: echoes the settings in its status
     const svcState = { ev: 'status', version: '0.1.0', settings: Object.assign({}, M.DEFAULTS), locked: false, render: 'up', parked: true, video: 'off', full: 'off', guide: { kind: 'left', distance: '200 m', road: 'Jalan Ampang', arrival: '18:42', remaining: '12 min' }, guide_running: true };
     const svc = await fake(S('svc.sock'), () => svcState);
@@ -94,7 +103,7 @@ function fake(sock, hello) {
     };
     const updater = await fake(S('updater.sock'));
     Object.assign(process.env, { BCS_WOC_RENDER: S('woc.sock'), BCS_WOC_PATCH: S('patch.sock'), BCS_WOC_PENDING: S('none1'), BCS_WOC_AA_PENDING: S('none2'),
-        BCS_CLUSTER_SOCK: S('svc.sock'), BCS_UPDATER_SOCK: S('updater.sock'), MGU_RENDERD_FILE: S('stream.bin') });
+        BCS_CLUSTER_SOCK: S('svc.sock'), BCS_UPDATER_SOCK: S('updater.sock'), BCS_WOC_LOGS: S('logs.sock'), MGU_RENDERD_FILE: S('stream.bin') });
 
     const { headUnit } = require('./hu-stub');
     const quiet = { info() {}, warn() {}, error(m, e) { throw e || new Error(m); }, debug() {} };
@@ -113,7 +122,7 @@ function fake(sock, hello) {
     const { Canvas } = require(path.join(hu.kitDir, 'canvas')), { play } = require(path.join(hu.kitDir, 'record'));
     // the words of the page as last drawn (the app draws again only on a change, or once a second)
     let drawn = '';
-    const frame = async () => { strs.length = 0; await hu.loopFn(); if (strs.some((x) => /^NAV$|Before you start|Locked by BCS/.test(x))) drawn = strs.join(' | '); return drawn; };
+    const frame = async () => { strs.length = 0; await hu.loopFn(); if (strs.some((x) => /^NAV$|^NAV · HUD$|Before you start|Locked by BCS/.test(x))) drawn = strs.join(' | '); return drawn; };
     const shot = (name) => {
         if (!process.env.SHOTS || !hu.lastCv) return;
         const src = hu.lastCv, c = new Canvas(src.w || 1600, (src.h || 520) + ((disp.place && disp.place.extra) || 0));
@@ -167,6 +176,37 @@ function fake(sock, hello) {
     await until(() => rs.cluster === 0 && rs.hud === 0, 2000, 'Off: BCS NAV Map shows BMW\'s own content');
     await tap('set:source:map');
     await until(() => rs.cluster === 1 && rs.hud === 1, 2000, 'back on: both');
+    // no bar of buttons any more: everything on the page
+    assert.ok(!JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'bcs_nav', 'app.json'), 'utf8')).screens.some((x) => x.buttons), 'no bar buttons');
+    // the HUD page: size and place, to BCS NAV Map (its HUD map) and bcs-nav-d (BCS TUBE, the HUD card)
+    f = await tap('go:hud');
+    assert.ok(/Size on the HUD/.test(f) && /Standard/.test(f) && /Centre/.test(f), 'the HUD page: ' + f.slice(0, 300));
+    await tap('hud:bigger');
+    await until(() => svcState.settings.hud_pct === 60, 2000, 'bcs-nav-d told: 60 %');
+    await until(() => rs.hud_width_pct === 60, 3000, 'BCS NAV Map: its HUD map at 60 %');
+    await tap('hud:right'); await tap('hud:up');
+    await until(() => svcState.settings.hud_x === 10 && svcState.settings.hud_y === -10, 2000, 'bcs-nav-d told the place');
+    await until(() => rs.hud_x === 10 && rs.hud_y === -10, 3000, 'BCS NAV Map: its HUD map moved');
+    f = await frame();
+    assert.ok(/60 %/.test(f) && /10 px right, 10 px up/.test(f), 'the page says so: ' + f.slice(0, 400));
+    shot('6-hud');
+    await tap('hud:centre');
+    await until(() => rs.hud_x === 0 && rs.hud_y === 0, 3000, 'centred');
+    f = await tap('hud:done');
+    assert.ok(/Phone map/.test(f), 'back on the main page');
+    // the cluster map in error: its reason and what to do, on the page
+    rs.state = 'error'; rs.reason = 'cluster renderer not reachable'; render.send(rs);
+    await sleep(200); f = await frame();
+    assert.ok(/Error — cluster renderer not reachable/.test(f) && /restart the head unit/.test(f), 'the reason shown: ' + f);
+    assert.ok(/Map error/.test(f), 'the chip');
+    // Send logs to BCS: the code back on the page, the app's state in the report
+    f = await tap('act:logs');
+    await until(() => logsSvc.extra, 3000, 'the logs service asked to send');
+    assert.ok(/BCS NAV/.test(logsSvc.extra) && /cluster renderer not reachable/.test(logsSvc.extra), 'the app\'s state in it');
+    await sleep(200); f = await frame();
+    assert.ok(/Your code: NAV42/.test(f), 'the code shown: ' + f);
+    shot('7-error-logs');
+    rs.state = 'showing'; rs.reason = ''; render.send(rs);
     // the Store's remote lock: the feed lists bcs-remote-lock -> the lock page, everything off
     const lockedState = { type: 'state', sources: [{ id: 'feed1', type: 'https', label: FEED_BASE + '?id=x', status: 'ok' }], components: [{ id: 'bcs-remote-lock', source: 'feed1', kind: 'tool' }] };
     updater.send(lockedState);

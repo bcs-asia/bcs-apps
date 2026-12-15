@@ -61,7 +61,7 @@ var MIN_FREE = 64 * 1024 * 1024;
 var NAME = /^woc-logs-\d{8}T\d{6}Z\.tar\.gz$/;
 var PART = /^\.woc-logs-.*\.part$/;
 var CLIENTS = 8;
-var LINE_MAX = 4096;
+var LINE_MAX = 16384;   /* BCS: the send's app state */
 var FAIL_MAX = 10;
 var REQ_MAX = 120;
 var DOWNLOADS = 2;
@@ -284,6 +284,8 @@ Web.prototype.handle = function (req, res) {
 
 function main() {
     var clients = new Set(), saving = false, error = null, saved = null, lastSave = 0, lastAttempt = -Infinity;
+    // BCS NAV: Send logs to BCS (bcs_report.js): a save, then the newest archive cut to text and posted
+    var sending = false, sent = null, sendError = null, sendAfter = false, sendExtra = '';
     var idleSince = null;
     var newest = archives(DIR)[0];
     if (newest && newest.mtime <= Date.now() && Date.now() - newest.mtime < AFTER_SAVE_MS) lastSave = newest.mtime;
@@ -291,7 +293,8 @@ function main() {
     var web = new Web({ dir: DIR, port: PORT, onChange: broadcast });
 
     function state() {
-        return { ev: 'state', url: web.url(), saving: saving, error: error, saved: saved, archives: archives(DIR) };
+        return { ev: 'state', url: web.url(), saving: saving, error: error, saved: saved, archives: archives(DIR),
+            sending: sending, sent: sent, send_error: sendError };
     }
     function broadcast() {
         var s = JSON.stringify(state()) + '\n';
@@ -302,6 +305,34 @@ function main() {
         error = err;
         if (!err) { saved = name; lastSave = Date.now(); }
         prune(DIR, name, false);
+        if (sendAfter) {
+            sendAfter = false;
+            if (err) { sending = false; sendError = 'save ' + err; } else upload(path.join(DIR, name));
+        }
+        broadcast();
+    }
+    function upload(file) {
+        var report = require('./bcs_report.js'), text, ver = '0';
+        try { ver = JSON.parse(fs.readFileSync(path.join(__dirname, 'component.json'), 'utf8')).version; } catch (e) { /* not installed with it */ }
+        try { text = report.build(file, sendExtra); } catch (e) { sending = false; sendError = 'read ' + e.message; say('send: ' + e.message); return broadcast(); }
+        say('send: ' + Buffer.byteLength(text) + ' B of ' + path.basename(file));
+        report.send(text, ver, function (e, code) {
+            sending = false;
+            if (e) { sendError = e.message; say('send failed: ' + e.message); } else { sent = code; lastSave = Date.now(); say('sent as ' + code); }
+            broadcast();
+        });
+    }
+    function sendLogs(extra) {
+        if (sending) return;
+        sending = true;
+        sent = null;
+        sendError = null;
+        sendExtra = typeof extra === 'string' ? extra.slice(0, 8192) : '';
+        sendAfter = true;
+        if (saving) { broadcast(); return; }
+        lastAttempt = -Infinity;
+        save();
+        if (!saving) { sendAfter = false; sending = false; sendError = 'save failed'; }
         broadcast();
     }
     function save() {
@@ -347,6 +378,7 @@ function main() {
                 var msg = null;
                 try { msg = JSON.parse(line); } catch (e) { /* not a request */ }
                 if (msg && msg.cmd === 'save') save();
+                if (msg && msg.cmd === 'send') sendLogs(msg.extra);
             }
         });
         sock.on('error', function () { /* close follows */ });
@@ -367,7 +399,7 @@ function main() {
     }
     function tick() {
         var now = Date.now();
-        if (clients.size || saving || (lastSave && now - lastSave < AFTER_SAVE_MS)) { idleSince = null; return; }
+        if (clients.size || saving || sending || (lastSave && now - lastSave < AFTER_SAVE_MS)) { idleSince = null; return; }
         if (idleSince === null) idleSince = now;
         if (now - idleSince >= IDLE_MS) quit();
     }

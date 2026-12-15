@@ -15,13 +15,15 @@
  *     sends the car's speed every second; no app, no picture);
  *   - the BCS Store's remote lock (store_lock.js): locked there, locked here (everything off, the lock page).
  * First start: the BCS disclaimer; nothing of BCS NAV's own is drawn on the cluster before I agree.
+ * The HUD page: the HUD's size and place, for the phone's map (BCS NAV Map), BCS TUBE's picture and the turn card
+ * (bcs-nav-d) alike. Send logs to BCS: BCS NAV Map's logs service saves its logs and posts them to BCS's log relay.
  */
 const mgu = require('./kit/mgu');
 const { setImage } = require('./kit/record');
 const Parked = require('./kit/parked');
 const BCS_LOGO = require('./bcs_logo');
 const M = require('./model');
-const { WazeClusterControl } = require('./waze_cluster_control');
+const { WazeClusterControl, LineSocket } = require('./waze_cluster_control');
 const { StoreLock } = require('./store_lock');
 const { Clusterd } = require('./clusterd_client');
 
@@ -57,6 +59,44 @@ mgu.run({
         svc.connect();
         lock.start();
 
+        /* Send logs to BCS: BCS NAV Map's logs service (socket-activated: connected only while sending) */
+        const LOGS_SOCK = env.BCS_WOC_LOGS || '/dev/shm/bcs-nav-map/logs.sock';
+        let logs = null, logsState = null, logsTimer = null;
+        function sendLogs() {
+            if (logsState && logsState.sending) return;
+            const extra = ['BCS NAV ' + APP_VERSION, 'settings ' + JSON.stringify(s), woc.statusText(), woc.aaStatusText ? woc.aaStatusText() : '',
+                woc.mapText(), 'bcs-nav-d ' + JSON.stringify(svc.status || null), 'locked ' + lock.locked()].join('\n');
+            if (logs) logs.close();
+            logsState = { sending: true };
+            logs = new LineSocket({ path: LOGS_SOCK, log: log, onMessage: (m) => {
+                if (!m || m.ev !== 'state') return;
+                if (m.sent || m.send_error) {
+                    logsState = { sending: false, code: m.sent || null, error: m.send_error || null };
+                    log.info('send logs: ' + (m.sent ? 'sent as ' + m.sent : 'failed: ' + m.send_error));
+                    clearTimeout(logsTimer);
+                    logs.close();
+                    logs = null;
+                }
+                kick();
+            } });
+            logs.on('connect', () => logs.send({ cmd: 'send', extra: extra }));
+            logs.open();
+            clearTimeout(logsTimer);
+            logsTimer = setTimeout(() => {
+                const reached = logs && logs.connected();
+                if (logs) { logs.close(); logs = null; }
+                if (logsState && logsState.sending) logsState = { sending: false, error: reached ? 'no answer from BCS' : 'logs service not reachable' };
+                kick();
+            }, 120000);
+            kick();
+        }
+        function logsLine() {
+            if (!logsState) return null;
+            if (logsState.sending) return ['Sending logs to BCS…', C.dim];
+            if (logsState.code) return ['Logs sent to BCS. Your code: ' + logsState.code, C.green];
+            return ['Logs not sent (' + logsState.error + '): check the car\'s internet and try again', C.amber];
+        }
+
         /* the settings: kept in the app, told to bcs-nav-d, and to BCS NAV Map where it is its part */
         function set(key, value) {
             if (s[key] === value) return;
@@ -69,6 +109,18 @@ mgu.run({
             sync(true);
             kick();
         }
+        /* the HUD's size and place: kept here, told to bcs-nav-d and to BCS NAV Map (its HUD map) */
+        function setHud(pct, x, y) {
+            if (s.hud_pct === pct && s.hud_x === x && s.hud_y === y) return;
+            settings.set('hud_pct', pct); settings.set('hud_x', x); settings.set('hud_y', y); settings.set('hud_set', 1);
+            s = M.clean((k) => settings.get(k));
+            log.info('hud ' + pct + ' ' + x + ',' + y);
+            svc.send({ cmd: 'set', hud_pct: s.hud_pct, hud_x: s.hud_x, hud_y: s.hud_y });
+            hudAskedAt = 0;
+            sync(true);
+            kick();
+        }
+        let hudAskedAt = 0;
         // BCS NAV Map as these settings want it: where the map shows, the turn card's place. Each asked at most
         // every 1.5 s, and only once its own status has said (canChooseShownOn: both of its sockets up)
         let wocAskedAt = 0, cardAskedAt = 0;
@@ -82,6 +134,18 @@ mgu.run({
                     cardAskedAt = t;
                     woc.render.send({ cmd: 'turn_card', mode: s.card });
                 }
+                // the HUD map's size and place: BCS NAV Map's own until I first change them here, ours after
+                if (woc.canChangeHudSize()) {
+                    const w = woc.hudWidth(), at = woc.hudOffset();
+                    if (settings.get('hud_set') !== 1 && w !== null && at) {
+                        settings.set('hud_pct', w); settings.set('hud_x', at[0]); settings.set('hud_y', at[1]); settings.set('hud_set', 1);
+                        s = M.clean((k) => settings.get(k));
+                        svc.send({ cmd: 'set', hud_pct: s.hud_pct, hud_x: s.hud_x, hud_y: s.hud_y });
+                    } else if (settings.get('hud_set') === 1 && (now || t - hudAskedAt > 1500)) {
+                        if (w !== null && w !== s.hud_pct) { hudAskedAt = t; woc.setHudPct(s.hud_pct); }
+                        if (at && (at[0] !== s.hud_x || at[1] !== s.hud_y)) { hudAskedAt = t; woc.setHudPos(s.hud_x, s.hud_y); }
+                    }
+                }
             }
         }
         // the car's speed for bcs-nav-d, every second (video only while it says parked, fresh)
@@ -89,12 +153,6 @@ mgu.run({
             try { svc.send({ cmd: 'drive', parked: !parked.moving() }); sync(false); } catch (e) { log.error('tick', e); }
         }, 1000);
 
-        /* ---------- the bar (where the page's buttons can't be tapped: no kit screen) ---------- */
-        ui.onClick('BTN_SOURCE', () => set('source', M.next('source', s.source)));
-        ui.onClick('BTN_SHOW', () => set('show', M.next('show', s.show)));
-        ui.onClick('BTN_SIZE', () => set('size', M.next('size', s.size)));
-        ui.onClick('BTN_CARD', () => set('card', M.next('card', s.card)));
-        ui.onClick('BTN_HUD', () => set('hud_card', !s.hud_card));
         if (ctx.onPageFocus) ctx.onPageFocus((key) => { if (key !== focusKey) { focusKey = key; dirty = true; } });
 
         /* ---------- drawing ---------- */
@@ -187,6 +245,12 @@ mgu.run({
             label(x0, y, 'On'); segment(cv, 'show', x0, y + 12, colW, s.show, on);
             y += 98;
             label(x0, y, 'Map size on the cluster'); segment(cv, 'size', x0, y + 12, Math.round(colW * 2 / 3), s.size, on && s.show !== 'hud');
+            // the HUD page, and the logs
+            y += 86;
+            if (y + 52 < bottom - 44) {
+                button(cv, x0, y, 300, 52, 'HUD size & position', 'go:hud', () => { mode = 'hud'; });
+                button(cv, x0 + 320, y, 300, 52, logsState && logsState.sending ? 'Sending…' : 'Send logs to BCS', 'act:logs', sendLogs);
+            }
             // right: the turn card, the status
             let ry = top + 76;
             label(rx, ry, 'Turn card & arrival time on the cluster'); segment(cv, 'card', rx, ry + 12, rw, s.card, on && !video);
@@ -199,16 +263,22 @@ mgu.run({
             lines.push(['CarPlay map: ' + woc.statusText().replace(/^Status: /, ''), C.text]);
             const aa = woc.aaStatusText ? woc.aaStatusText().replace(/^Status: /, '') : '';
             if (aa) lines.push(['Android Auto map: ' + aa, C.text]);
-            lines.push([woc.mapText(), C.dim]);
+            const reason = woc.mapReason ? woc.mapReason() : '';
+            lines.push([woc.mapText(), reason ? C.amber : C.dim]);
+            const advice = on && !video ? M.mapAdvice(reason, svc.status ? svc.status.render === 'up' : null) : '';
+            if (advice) lines.push([advice, C.amber]);
+            if (svc.status && svc.status.render !== 'up') lines.push(['Cluster renderer (bcs-nav-render): not running', C.amber]);
+            const ll = logsLine();
+            if (ll) lines.unshift(ll);
             if (!svc.status) lines.push(['BCS cluster service (bcs-nav-d) not running: install it from the BCS Store', C.amber]);
             else {
                 if (on && !video) lines.push([M.guideLine(svc.status), C.dim]);
                 if (svc.status.full !== 'off' && svc.status.full !== 'live' && svc.status.full !== 'video' && s.size === 'full')
                     lines.push(['Full size: ' + (svc.status.full_reason || svc.status.full), C.amber]);
             }
-            lines.slice(0, 5).forEach(([t, c], i) => cv.text(fit(cv, t, 22, rw, LIT), rx, ry + 8 + i * 32, 22, c, LIT));
+            lines.slice(0, 6).forEach(([t, c], i) => cv.text(fit(cv, t, 22, rw, LIT), rx, ry + 8 + i * 30, 22, c, LIT));
             // one action where the map needs one
-            let ay = ry + 8 + Math.min(5, lines.length) * 32 + 4;
+            let ay = ry + 8 + Math.min(6, lines.length) * 30 + 4;
             const act = woc.canRestart() ? ['Restart head unit', 'act:restart', () => woc.requestRestart()]
                 : woc.canEnable() ? ['Turn on the CarPlay map', 'act:cp', () => woc.enableMap()]
                     : woc.canEnableAa && woc.canEnableAa() ? ['Turn on the Android Auto map', 'act:aa', () => woc.enableAa()] : null;
@@ -219,6 +289,59 @@ mgu.run({
                 : on && s.size === 'full' && s.show !== 'hud' ? 'Full size: the map fills the middle of the cluster; the speed stays. The cluster hides its own media list meanwhile.'
                     : on ? 'Set Instrument cluster › Central display area to Map view for the map.' : 'BCS NAV is off: the cluster and the HUD show BMW\'s own content.';
             if (note) cv.text(fit(cv, note, 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
+        }
+
+        // a small round button with a symbol (the HUD page's +, -, arrows)
+        // the symbols drawn, not typed (the cluster font has no arrows or minus sign)
+        function key(cv, x, y, sz, sym, k, fn, enabled) {
+            const f = focused(k), col = f ? '#0f0f0f' : enabled ? '#ffffff' : C.faint;
+            const cx = x + sz / 2, cy = y + sz / 2, a = sz * 0.2, t = Math.max(4, Math.round(sz / 14));
+            cv.roundRect(x, y, sz, sz, sz / 2, f ? '#ffffff' : enabled ? C.pill : C.box);
+            if (sym === 'minus' || sym === 'plus') cv.fillRect(Math.round(cx - a), Math.round(cy - t / 2), Math.round(2 * a), t, col);
+            if (sym === 'plus') cv.fillRect(Math.round(cx - t / 2), Math.round(cy - a), t, Math.round(2 * a), col);
+            if (sym === 'dot') cv.circle(cx, cy, Math.round(sz / 9), col);
+            const tri = { up: [[cx, cy - a], [cx + a, cy + a * 0.7], [cx - a, cy + a * 0.7]], down: [[cx - a, cy - a * 0.7], [cx + a, cy - a * 0.7], [cx, cy + a]],
+                left: [[cx - a, cy], [cx + a * 0.7, cy - a], [cx + a * 0.7, cy + a]], right: [[cx - a * 0.7, cy - a], [cx + a, cy], [cx - a * 0.7, cy + a]] }[sym];
+            if (tri) cv.quad(tri.concat([tri[0]]), col);   // a triangle: the recorder draws quads
+            if (enabled) cv.target(x, y, sz, sz, () => { fn(); kick(); }, k, sz / 2);
+        }
+        function drawHud(cv, x0, top, bottom) {
+            logo(cv, x0, top);
+            cv.text('NAV · HUD', x0 + BCS_LOGO.w + 14, top + 30, 34, '#ffffff', LITB);
+            button(cv, W - 40 - 180, top - 6, 180, 52, 'Done', 'hud:done', () => { mode = 'main'; }, true);
+            const label = (x, yy, t) => cv.text(t, x, yy, 22, C.dim, LIT);
+            const ok = !blocked() && s.source !== 'off';
+            // left: the size
+            let y = top + 92;
+            const lx = x0, sz = 72;
+            label(lx, y, 'Size on the HUD');
+            key(cv, lx, y + 16, sz, 'minus', 'hud:smaller', () => setHud(M.hudPctStep(s.hud_pct, -1), s.hud_x, s.hud_y), ok && s.hud_pct !== M.HUD.min);
+            cv.roundRect(lx + sz + 16, y + 16, 260, sz, sz / 2, C.box);
+            cv.text(M.hudSizeText(s.hud_pct), lx + sz + 16 + 130, y + 16 + sz / 2 + 11, 32, '#ffffff', { literal: true, font: 'bold', align: 'center' });
+            key(cv, lx + sz + 16 + 260 + 16, y + 16, sz, 'plus', 'hud:bigger', () => setHud(M.hudPctStep(s.hud_pct, 1), s.hud_x, s.hud_y), ok && s.hud_pct !== M.HUD.max);
+            y += 16 + sz + 24;
+            button(cv, lx, y, 260, 52, 'Standard size', 'hud:standard', () => setHud(0, s.hud_x, s.hud_y));
+            y += 76;
+            const keep = woc.hudKeepShown ? woc.hudKeepShown() : null;
+            if (keep !== null) toggle(cv, 'hud_keep', lx, y, 'Keep the map over BMW pop-ups', keep, woc.canKeepHud(), () => woc.toggleHudKeep());
+            // right: the place (a pad of arrows around Centre)
+            const px = x0 + 600, py = top + 108, g = 12;
+            label(px, py - 16 + 0, 'Position on the HUD');
+            const cx = px + sz + g, cy = py + 10 + sz + g;
+            key(cv, cx, py + 10, sz, 'up', 'hud:up', () => { const p = M.hudMove(s.hud_x, s.hud_y, 'up'); setHud(s.hud_pct, p[0], p[1]); }, ok);
+            key(cv, px, cy, sz, 'left', 'hud:left', () => { const p = M.hudMove(s.hud_x, s.hud_y, 'left'); setHud(s.hud_pct, p[0], p[1]); }, ok);
+            key(cv, cx + sz + g, cy, sz, 'right', 'hud:right', () => { const p = M.hudMove(s.hud_x, s.hud_y, 'right'); setHud(s.hud_pct, p[0], p[1]); }, ok);
+            key(cv, cx, cy + sz + g, sz, 'down', 'hud:down', () => { const p = M.hudMove(s.hud_x, s.hud_y, 'down'); setHud(s.hud_pct, p[0], p[1]); }, ok);
+            key(cv, cx, cy, sz, 'dot', 'hud:centre', () => setHud(s.hud_pct, 0, 0), ok && (s.hud_x !== 0 || s.hud_y !== 0));
+            const tx = px + 3 * sz + 3 * g + 28;
+            cv.text(M.hudPosText(s.hud_x, s.hud_y), tx, cy + sz / 2 + 10, 28, '#ffffff', LITB);
+            cv.text('10 px a press · the middle button centres it', tx, cy + sz / 2 + 46, 21, C.dim, LIT);
+            // what it changes
+            const room = footer(cv, x0, bottom) - x0;
+            const note = !ok ? 'BCS NAV is off: turn on Phone map or BCS TUBE to see the HUD change.'
+                : s.show === 'cluster' ? 'Set On to HUD or Both to see it. Changes the phone map, BCS TUBE and the turn card on the HUD.'
+                    : 'Changes the phone map, BCS TUBE and the turn card on the HUD, at once.';
+            cv.text(fit(cv, note, 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
         }
 
         function drawRisk(cv, x0, top, bottom) {
@@ -263,6 +386,7 @@ mgu.run({
             const top = cv.own ? 24 : 48, bottom = H + (cv.own ? cv.extra || 0 : 0);
             if (mode === 'lock') drawLock(cv, x0, top, bottom);
             else if (mode === 'risk') drawRisk(cv, x0, top, bottom);
+            else if (mode === 'hud') drawHud(cv, x0, top, bottom);
             else drawMain(cv, x0, top, bottom);
             last = cv;
             return ui.image('VIEW_GFX', cv);

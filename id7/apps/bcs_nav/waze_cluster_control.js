@@ -719,6 +719,37 @@ class WazeClusterControl extends EventEmitter {
         this.emit('change');
     }
 
+    /* BCS NAV: the HUD map at a size in % (0: Standard), straight from the app's own HUD setting. */
+    setHudPct(pct) {
+        if (!Number.isInteger(pct) || (pct !== 0 && (pct < HUD_MIN_PCT || pct > HUD_MAX_PCT)) || !this.canChangeHudSize() || pct === this.hudWidth()) {
+            return;
+        }
+        this._askedHud = pct;
+        clearTimeout(this._askedHudTimer);
+        this._askedHudTimer = setTimeout(() => {
+            this._askedHud = null;
+            this.emit('change');
+        }, HUD_ASKED_MS);
+        this._write([[{ cmd: 'hud', hud_width_pct: String(pct) }, { cmd: 'hud-size', hud_width_pct: pct }]]);
+        this.emit('change');
+    }
+
+    /* BCS NAV: the HUD map at an offset from its centre, straight from the app's own HUD setting. */
+    setHudPos(x, y) {
+        const at = this.hudOffset();
+        if (!Number.isInteger(x) || !Number.isInteger(y) || !this.canChangeHudSize() || (at && at[0] === x && at[1] === y)) {
+            return;
+        }
+        const clamp = (v) => Math.max(-HUD_MOVE_MAX, Math.min(HUD_MOVE_MAX, v));
+        this._setHudPos(clamp(x), clamp(y));
+    }
+
+    /* BCS NAV: why the cluster map is in error (the render's own reason), '' when it is not. */
+    mapReason() {
+        const rs = this.renderStatus;
+        return rs && rs.state === 'error' ? String(rs.reason || '') : '';
+    }
+
     _clearAskedHud() {
         clearTimeout(this._askedHudTimer);
         this._askedHud = null;
@@ -898,7 +929,7 @@ class WazeClusterControl extends EventEmitter {
         case 'showing':
             return t('Showing {0}', rs.page || t('map')) + (rs.reason ? ` — ${rs.reason}` : '');
         case 'error':
-            return t('Error');
+            return rs.reason ? t('Error — {0}', rs.reason) : t('Error');
         case 'frozen':
             return t('Frozen');
         case 'unsupported':
@@ -1408,5 +1439,6 @@ class WazeClusterControl extends EventEmitter {
 module.exports = {
     WazeClusterControl, LineSocket,
     RENDER_PATH, PATCH_PATH, PENDING_PATH, AA_PENDING_PATH, BOOT_ID_PATH,
-    SIZE, ZOOM_STEP, RESTART_FAILED, SHOWN_ON, HUD_SIZE_STEPS, renderCommands
+    SIZE, ZOOM_STEP, RESTART_FAILED, SHOWN_ON, HUD_SIZE_STEPS, renderCommands,
+    HUD_MIN_PCT, HUD_MAX_PCT, HUD_STEP_PCT, HUD_MOVE_PX, HUD_MOVE_MAX
 };

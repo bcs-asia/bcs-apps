@@ -1,7 +1,7 @@
 {
   "id": "bcs-nav-render",
   "kind": "tool",
-  "version": "0.9.7",
+  "version": "0.9.8",
   "title": "BCS NAV Renderer",
   "description": "BCS's own cluster renderer (from Robert Nisipeanu's cluster-render, GPL/MPL): draws BCS NAV's and its map's layers on the instrument cluster and the HUD",
   "mguHmi": [

@@ -66,6 +66,19 @@ function mgvf(file, w, h, seq, format) {
     p = L.plan({ s: L.clean({ size: 'full' }), locked: true, card: { kind: 'left' } });
     assert.ok(!p.full && !p.hudCard, 'locked: nothing');
     assert.deepStrictEqual(L.fullRect({ full: { x: 5000, y: -3, w: 10, h: 99999 } }), { x: 1600, y: 0, w: 320, h: 720 }, 'layout.json kept sane');
+    // the HUD's size and place (BCS NAV's HUD page): the picture's box and the card follow it, always inside the HUD
+    const hud = { w: 800, h: 480 };
+    assert.deepStrictEqual(L.hudBox(hud, {}), { x: 0, y: 0, w: 800, h: 480 }, 'standard: the whole HUD');
+    assert.deepStrictEqual(L.hudBox(hud, { hud_pct: 50 }), { x: 200, y: 120, w: 400, h: 240 }, '50 %: centred');
+    assert.deepStrictEqual(L.hudBox(hud, { hud_pct: 50, hud_x: 60, hud_y: -40 }), { x: 260, y: 80, w: 400, h: 240 }, 'moved');
+    assert.deepStrictEqual(L.hudBox(hud, { hud_pct: 50, hud_x: 400, hud_y: 400 }), { x: 400, y: 240, w: 400, h: 240 }, 'kept inside');
+    assert.strictEqual(L.clean({ hud_pct: 10 }).hud_pct, 30, 'at least 30 %');
+    assert.strictEqual(L.clean({ hud_pct: 'x' }).hud_pct, 0, 'junk: standard');
+    const c0 = L.hudCard(hud, {}), c1 = L.hudCard(hud, { hud_x: -30, hud_y: 20 });
+    assert.ok(c1.x === c0.x - 30 && c1.y === c0.y + 20, 'the HUD card moves with the HUD');
+    assert.strictEqual(L.hudCard(hud, { hud_y: -400 }).y, 0, 'the card kept inside');
+    const pv = L.plan({ s: { source: 'video', show: 'hud', hud_pct: 50 }, parked: true, video: { w: 1280, h: 720 }, targets: 'hud:800x480' });
+    assert.deepStrictEqual(pv.video[0].rect, { x: 200, y: 128, w: 400, h: 226 }, 'BCS TUBE on the HUD at its size');
     console.log('ok   layout');
     /* mgvf */
     {
