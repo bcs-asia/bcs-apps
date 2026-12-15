@@ -1,7 +1,7 @@
 {
   "id": "bcs-nav-map",
   "kind": "tool",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "license": "GPL-3.0-or-later",
   "title": "BCS NAV Map",
   "description": "BCS's own phone-map-on-cluster tool (from Robert Nisipeanu's waze-on-cluster, GPL): the CarPlay / Android Auto map and turn card on the cluster and HUD. Installed with BCS NAV, controlled from it",
@@ -176,6 +176,16 @@
     {
       "path": "logs.js",
       "from": "patch/logs.js",
+      "mode": "0644"
+    },
+    {
+      "path": "bcs_report.js",
+      "from": "patch/bcs_report.js",
+      "mode": "0644"
+    },
+    {
+      "path": "component.json",
+      "from": "component.json",
       "mode": "0644"
     },
     {

@@ -9,7 +9,10 @@ const CHOICES = {
     size: [['normal', 'Normal'], ['full', 'Full']],
     card: [['top', 'Top'], ['bottom', 'Below'], ['off', 'Off']],
 };
-const DEFAULTS = { source: 'map', show: 'cluster', size: 'normal', card: 'top', hud_card: true };
+const DEFAULTS = { source: 'map', show: 'cluster', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0 };
+// the HUD's size (0: Standard, else 30..85 % in steps of 5) and place (from the centre, 10 px a press, +-400):
+// the same numbers BCS NAV Map keeps for its HUD map, so the map, BCS TUBE's picture and the turn card agree
+const HUD = { min: 30, max: 85, step: 5, standard: 57, move: 10, moveMax: 400 };
 const AGREED = 1;   // the disclaimer's version: a new wording asks again
 
 const DISCLAIMER = 'BCS NAV puts your phone\'s navigation map, the next turn and the arrival time on the instrument ' +
@@ -22,7 +25,31 @@ const DISCLAIMER = 'BCS NAV puts your phone\'s navigation map, the next turn and
 function clean(get) {
     const pick = (k) => { const v = get(k); return CHOICES[k].some((c) => c[0] === v) ? v : DEFAULTS[k]; };
     const hc = get('hud_card');
-    return { source: pick('source'), show: pick('show'), size: pick('size'), card: pick('card'), hud_card: typeof hc === 'boolean' ? hc : DEFAULTS.hud_card };
+    const int = (k, lo, hi) => { const v = get(k); return Number.isInteger(v) ? Math.max(lo, Math.min(hi, v)) : DEFAULTS[k]; };
+    const pct = get('hud_pct');
+    return { source: pick('source'), show: pick('show'), size: pick('size'), card: pick('card'), hud_card: typeof hc === 'boolean' ? hc : DEFAULTS.hud_card,
+        hud_pct: Number.isInteger(pct) && pct >= HUD.min && pct <= HUD.max ? pct : 0,
+        hud_x: int('hud_x', -HUD.moveMax, HUD.moveMax), hud_y: int('hud_y', -HUD.moveMax, HUD.moveMax) };
+}
+
+/* the HUD's size one step smaller (dir -1) or bigger (+1); Standard (0) counts as about 57 % */
+function hudPctStep(pct, dir) {
+    const cur = pct || HUD.standard;
+    const base = dir < 0 ? Math.ceil(cur / HUD.step) * HUD.step - HUD.step : Math.floor(cur / HUD.step) * HUD.step + HUD.step;
+    return Math.max(HUD.min, Math.min(HUD.max, base));
+}
+/* the HUD's place moved one press: dir is left / right / up / down */
+function hudMove(x, y, dir) {
+    const d = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[dir] || [0, 0];
+    const c = (v) => Math.max(-HUD.moveMax, Math.min(HUD.moveMax, v));
+    return [c(x + d[0] * HUD.move), c(y + d[1] * HUD.move)];
+}
+function hudSizeText(pct) { return pct ? pct + ' %' : 'Standard'; }
+function hudPosText(x, y) {
+    if (!x && !y) return 'Centre';
+    const h = x > 0 ? x + ' px right' : x < 0 ? -x + ' px left' : '';
+    const v = y > 0 ? y + ' px down' : y < 0 ? -y + ' px up' : '';
+    return h && v ? h + ', ' + v : h || v;
 }
 
 /* the next choice (the bar's buttons, where the page's own buttons can't be tapped) */
@@ -49,8 +76,18 @@ function headline(m) {
     }
     const map = m.map || '';
     if (/^Showing/.test(map)) return ['Map on ' + where(m.s.show) + (m.s.size === 'full' && m.s.show !== 'hud' ? ', full' : ''), '#39d353'];
+    if (/^Error/.test(map)) return ['Map error', '#ff5a4f'];
     if (/Waiting/.test(map)) return [map.replace(/^Waiting for the /, 'Waiting for ').replace(/^./, (c) => c.toUpperCase()), '#ffb020'];
     return ['Map: ' + (map || 'connecting'), '#ffb020'];
+}
+
+/* what to do about the cluster map's error, from its reason ('' : nothing to say) */
+function mapAdvice(reason, renderUp) {
+    const r = String(reason || '');
+    if (/not reachable/.test(r) || renderUp === false) return 'The cluster renderer is not running: restart the head unit; if it stays, Send logs to BCS.';
+    if (/no target/.test(r)) return 'The cluster has not offered its map slot: set Instrument cluster › Central display area to Map view.';
+    if (r) return 'Send logs to BCS so we can see why.';
+    return '';
 }
 
 function where(show) { return show === 'both' ? 'cluster + HUD' : show === 'hud' ? 'HUD' : 'cluster'; }
@@ -75,4 +112,4 @@ function guideLine(svc) {
     return 'Next: ' + [g.distance, g.road].filter(Boolean).join(' · ') + (g.arrival ? '   Arrival ' + g.arrival + (g.remaining ? ' (' + g.remaining + ')' : '') : '');
 }
 
-module.exports = { CHOICES, DEFAULTS, AGREED, DISCLAIMER, clean, next, wocShow, headline, videoLine, guideLine, where };
+module.exports = { CHOICES, DEFAULTS, AGREED, DISCLAIMER, HUD, clean, next, wocShow, headline, videoLine, guideLine, where, hudPctStep, hudMove, hudSizeText, hudPosText, mapAdvice };

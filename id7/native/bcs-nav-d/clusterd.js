@@ -15,7 +15,8 @@
  *   the app       /run/bcs-nav-d/ctl.sock (0660, group tm_oap_app), newline-delimited JSON:
  *                   {"cmd":"hello","app":"1.0.0"}
  *                   {"cmd":"set","source":"map|video|off","show":"cluster|hud|both","size":"normal|full",
- *                    "card":"top|bottom|off","hud_card":true|false}        (saved; any subset)
+ *                    "card":"top|bottom|off","hud_card":true|false,
+ *                    "hud_pct":0|30..85,"hud_x":-400..400,"hud_y":-400..400}   (saved; any subset)
  *                   {"cmd":"drive","parked":true|false}   the app's heartbeat, at least once every 2 s; video only
  *                                                          while a fresh one says parked (no app: no video)
  *                   {"cmd":"lock","on":true|false}        the BCS remote lock (the Store's): nothing drawn
@@ -152,7 +153,7 @@ class Service {
         switch (m && m.cmd) {
         case 'hello': log('app ' + String(m.app || '?')); this.send(c, this.statusOf()); return;
         case 'set': {
-            const next = L.clean(Object.assign({}, this.s, pick(m, ['source', 'show', 'size', 'card', 'hud_card'])));
+            const next = L.clean(Object.assign({}, this.s, pick(m, ['source', 'show', 'size', 'card', 'hud_card', 'hud_pct', 'hud_x', 'hud_y'])));
             if (JSON.stringify(next) !== JSON.stringify(this.s)) {
                 this.s = next;
                 writeJson(this.settingsFile, this.s);

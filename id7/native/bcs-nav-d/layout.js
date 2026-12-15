@@ -27,7 +27,10 @@ const SOURCES = ['map', 'video', 'off'];
 const SHOWS = ['cluster', 'hud', 'both'];
 const SIZES = ['normal', 'full'];
 const CARDS = ['top', 'bottom', 'off'];
-const DEFAULTS = { source: 'map', show: 'cluster', size: 'normal', card: 'top', hud_card: true };
+const DEFAULTS = { source: 'map', show: 'cluster', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0 };
+// the HUD's size and place, as BCS NAV Map keeps its HUD map (waze_cluster_control.js): 0 = standard (the whole HUD
+// for video), else 30..85 % of the HUD's width; moved from the centre by up to 400 px
+const HUD_PCT = { min: 30, max: 85 }, HUD_MOVE_MAX = 400;
 
 const even = (n) => Math.round(n / 2) * 2;
 const clampInt = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Math.round(Number(v)))) : d);
@@ -41,6 +44,9 @@ function clean(s) {
         size: SIZES.indexOf(o.size) >= 0 ? o.size : DEFAULTS.size,
         card: CARDS.indexOf(o.card) >= 0 ? o.card : DEFAULTS.card,
         hud_card: typeof o.hud_card === 'boolean' ? o.hud_card : DEFAULTS.hud_card,
+        hud_pct: Number(o.hud_pct) === 0 || o.hud_pct === undefined ? 0 : clampInt(o.hud_pct, HUD_PCT.min, HUD_PCT.max, 0),
+        hud_x: clampInt(o.hud_x, -HUD_MOVE_MAX, HUD_MOVE_MAX, 0),
+        hud_y: clampInt(o.hud_y, -HUD_MOVE_MAX, HUD_MOVE_MAX, 0),
     };
 }
 
@@ -83,11 +89,28 @@ function hudSize(targets) {
     return m ? { w: Number(m[1]), h: Number(m[2]) } : { w: 800, h: 480 };
 }
 
-/* The turn card on the HUD: the top middle, half as big again on the standard 800x480 HUD. */
-function hudCard(hud) {
+/* A rect moved by (dx, dy) and kept whole inside the HUD. */
+function keepIn(r, hud, dx, dy) {
+    const x = Math.max(0, Math.min(hud.w - r.w, r.x + (dx || 0))), y = Math.max(0, Math.min(hud.h - r.h, r.y + (dy || 0)));
+    return { x: Math.floor(x / 2) * 2, y: Math.floor(y / 2) * 2, w: r.w, h: r.h };
+}
+
+/* The box on the HUD that BCS TUBE's picture fits in: the whole HUD at the standard size, else hud_pct of its width
+ * (and height), centred, moved by hud_x / hud_y and kept inside. */
+function hudBox(hud, s) {
+    const c = clean(s);
+    if (!c.hud_pct) return keepIn({ x: 0, y: 0, w: hud.w, h: hud.h }, hud, 0, 0);
+    const w = even(hud.w * c.hud_pct / 100), h = even(hud.h * c.hud_pct / 100);
+    return keepIn({ x: even((hud.w - w) / 2), y: even((hud.h - h) / 2), w: w, h: h }, hud, c.hud_x, c.hud_y);
+}
+
+/* The turn card on the HUD: the top middle, half as big again on the standard 800x480 HUD; moved with the HUD's
+ * place (s.hud_x / hud_y), kept inside. */
+function hudCard(hud, s) {
     const k = hud.w >= 800 ? 1.5 : 1;
     const w = even(CARD.w * k), h = even(CARD.h * k);
-    return { x: even((hud.w - w) / 2), y: 6, w: w, h: h };
+    const c = clean(s);
+    return keepIn({ x: even((hud.w - w) / 2), y: 6, w: w, h: h }, hud, c.hud_x, c.hud_y);
 }
 
 /* The turn card in full size: top (two lines) or bottom (compact, one line), centred in the full rect. */
@@ -132,7 +155,7 @@ function plan(input) {
             if (s.size === 'full') { out.full = rect; out.video.push({ target: 'panel', rect: fit(input.video.w, input.video.h, rect) }); }
             else out.video.push({ target: 'map', rect: fit(input.video.w, input.video.h, { x: 0, y: 0, w: MAP.w, h: MAP.h }) });
         }
-        if (onHud) out.video.push({ target: 'hud', rect: fit(input.video.w, input.video.h, { x: 0, y: 0, w: hud.w, h: hud.h }) });
+        if (onHud) out.video.push({ target: 'hud', rect: fit(input.video.w, input.video.h, hudBox(hud, s)) });
         return out;   // no map, no card over the video
     }
     // the phone's map (also while video waits: the map stays the fallback)
@@ -142,8 +165,8 @@ function plan(input) {
         if (s.card !== 'off' && input.card) out.fullCard = fullCard(rect, s.card);
     }
     // the HUD card follows its own switch, wherever the map is (the map on the cluster, the card on the HUD is fine)
-    if (s.hud_card && input.card) out.hudCard = hudCard(hud);
+    if (s.hud_card && input.card) out.hudCard = hudCard(hud, s);
     return out;
 }
 
-module.exports = { PANEL, MAP, FULL, CARD, SOURCES, SHOWS, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudCard, fullCard, plan };
+module.exports = { PANEL, MAP, FULL, CARD, SOURCES, SHOWS, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, fullCard, plan, HUD_PCT, HUD_MOVE_MAX };

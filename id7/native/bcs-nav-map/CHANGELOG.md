@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.1 (BCS NAV)
+
+- Send logs to BCS: the logs service takes {"cmd":"send"} from BCS NAV, saves the logs, cuts the newest archive to
+  text (at most 200 KB: the status, the probe, the incidents and the newest lines of the logs) and posts it to BCS's
+  log relay, then answers the relay's code (bcs_report.js).
+- BCS NAV sets the HUD map's size and place from its own HUD page.
 
 ## 0.17.0 (BCS NAV)
 
