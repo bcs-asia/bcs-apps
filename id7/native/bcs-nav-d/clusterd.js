@@ -47,6 +47,9 @@ const OPTS = {
     crSock: env.BCS_CLUSTER_CR || '/dev/shm/bcs-nav-render/render.sock',
     videoFile: env.BCS_CLUSTER_VIDEO || '/dev/shm/mgu-video-ridetube',
     cardFile: env.BCS_CLUSTER_CARD || '/run/bcs-nav-guide/card.json',
+    // BCS NAV 1.0.2: bcs-nav-map's own card (the phone's guidance first), preferred over the guide's
+    mapCardFile: env.BCS_CLUSTER_MAP_CARD || '/run/bcs-nav-map/card.json',
+    cardFreshMs: 15000,
     wantFile: env.BCS_CLUSTER_WANT || '/run/bcs-nav-d/video-wanted',
     guideBin: env.BCS_CLUSTER_GUIDE_BIN || path.join(__dirname, 'bcs-nav-guide'),
     exampleDir: env.BCS_CLUSTER_EXAMPLE || '/run/bcs-nav-d/example',
@@ -62,8 +65,11 @@ function writeJson(f, o) {
     } catch (e) { /* Node 8 before 10.12: no recursive; the unit makes it */ }
     try { fs.writeFileSync(f + '.tmp', JSON.stringify(o, null, 1)); fs.renameSync(f + '.tmp', f); return true; } catch (e) { log('save ' + f + ': ' + e.message); return false; }
 }
-const BLACK = Buffer.alloc(8 * 8 * 4);
-for (let i = 3; i < BLACK.length; i += 4) BLACK[i] = 255;
+function hasInk(b) { for (let i = 3; i < b.length; i += 4) if (b[i]) return true; return false; }
+/* BCS NAV 1.0.2: the full-size anchor is see-through: the renderer draws the hosted map just under the lowest layer
+ * over its rect (PROTOCOL.md "Hosting from layers"), so 1.0.1's black backdrop hid it (the black middle). Clear
+ * pixels at opacity 1 still count as a layer seen over the rect, and the map shows through them. */
+const CLEAR = Buffer.alloc(8 * 8 * 4);
 
 class Service {
     constructor(o) {
@@ -77,6 +83,8 @@ class Service {
         this.clients = new Set();
         this.card = null;          // {kind, distance, road, arrival, remaining, rgba: Buffer, compact: Buffer}
         this.cardMtime = 0;
+        this.cardFrom = '';        // 'map' | 'guide' | 'example' | ''
+        this.cardFiles = {};       // file -> {mtime, j}
         this.frames = new FrameFile(o.videoFile);
         this.video = null;         // {w, h} while BCS TUBE's picture moves
         this.layers = {};          // name -> {ref, key}
@@ -196,15 +204,15 @@ class Service {
             targets: this.targets, parked: this.parkedNow(),
             video: this.s.source !== 'video' ? 'off' : p.video.length ? 'showing' : p.why || 'waiting',
             full: p.host ? (this.hosting.state || 'asked') : p.full ? 'video' : 'off', full_reason: p.host ? this.hosting.reason : '',
-            guide: c ? { kind: c.kind, distance: c.distance, road: c.road, arrival: c.arrival, remaining: c.remaining } : null,
-            guide_running: this.cardMtime > 0,
+            guide: c ? { kind: c.kind, distance: c.distance, road: c.road, arrival: c.arrival, remaining: c.remaining, dist_left: c.dist_left } : null,
+            guide_running: this.cardMtime > 0, guide_from: this.cardFrom,
         };
     }
 
     /* an example card for 10 s (the app's Show example): drawn by the guide's --example, no navigation needed */
     example() {
         const cp = require('child_process');
-        cp.execFile(this.o.guideBin, ['--example', this.o.exampleDir, 'right', '300 m', 'Jalan Example', '18:42', '12 min'], { timeout: 5000 }, (err) => {
+        cp.execFile(this.o.guideBin, ['--example', this.o.exampleDir, 'right', '300 m', 'Jalan Example', '18:42', '12 min', '18 km'], { timeout: 5000 }, (err) => {
             if (err) { log('example: ' + err.message); return; }
             const j = readJson(path.join(this.o.exampleDir, 'card.json'), null);
             if (!j) return;
@@ -216,19 +224,32 @@ class Service {
         });
     }
 
-    /* ---- the guide's card ---- */
+    /* ---- the card: bcs-nav-map's (the phone's own guidance, then the route box), else the guide's ---- */
+    readFile(f) {
+        let st;
+        try { st = fs.statSync(f); } catch (e) { delete this.cardFiles[f]; return null; }
+        const mt = st.mtime.getTime(), have = this.cardFiles[f];
+        if (!have || have.mtime !== mt) this.cardFiles[f] = { mtime: mt, j: readJson(f, null) };
+        const c = this.cardFiles[f];
+        return Date.now() - c.mtime < this.o.cardFreshMs ? c : null;   // stale: its writer has stopped
+    }
+
     readCard() {
         if (this.exampleCard && Date.now() < this.exampleUntil) {
             if (this.cardMtime === -2) return;
             this.cardMtime = -2;
+            this.cardFrom = 'example';
             return this.takeCard(this.exampleCard);
         }
-        let st;
-        try { st = fs.statSync(this.o.cardFile); } catch (e) { if (this.card || this.cardMtime) { this.card = null; this.cardMtime = 0; this.apply(); } return; }
-        const mt = st.mtime.getTime();
-        if (mt === this.cardMtime) return;
+        const m = this.readFile(this.o.mapCardFile), g = this.readFile(this.o.cardFile);
+        const has = (c) => c && c.j && c.j.kind && c.j.kind !== 'none';
+        const pick = has(m) ? ['map', m] : has(g) ? ['guide', g] : m ? ['map', m] : g ? ['guide', g] : ['', null];
+        const mt = pick[1] ? pick[1].mtime : 0;
+        if (mt === this.cardMtime && pick[0] === this.cardFrom) return;
+        if (pick[0] !== this.cardFrom) log('turn card from ' + (pick[0] || 'nowhere'));
         this.cardMtime = mt;
-        this.takeCard(readJson(this.o.cardFile, null));
+        this.cardFrom = pick[0];
+        this.takeCard(pick[1] ? pick[1].j : null);
     }
 
     takeCard(j) {
@@ -236,14 +257,17 @@ class Service {
         if (j && j.kind && j.kind !== 'none' && typeof j.rgba === 'string') {
             const rgba = Buffer.from(j.rgba, 'base64'), compact = Buffer.from(j.compact || '', 'base64');
             if (rgba.length === L.CARD.w * L.CARD.h * 4) {
+                const eta = Buffer.from(j.eta || '', 'base64');
                 card = { kind: j.kind, distance: j.distance || '', road: j.road || '', arrival: j.arrival || '', remaining: j.remaining || '',
-                    rgba: rgba, compact: compact.length === L.CARD.w * L.CARD.compactH * 4 ? compact : null };
+                    dist_left: j.dist_left || '', rgba: rgba, compact: compact.length === L.CARD.w * L.CARD.compactH * 4 ? compact : null,
+                    eta: eta.length === L.CARD.w * L.CARD.etaH * 4 && hasInk(eta) ? eta : null };
             }
         }
-        const was = this.card ? this.card.rgba : null;
+        const was = this.card ? this.card.rgba : null, wasEta = this.card ? this.card.eta : null;
         this.card = card;
         this.heart.on(card ? card.kind : 'none', card ? card.road : '', card ? card.distance : '', Date.now());
-        if (!card !== !was || (card && was && !card.rgba.equals(was))) this.apply();
+        const etaNow = card ? card.eta : null;
+        if (!card !== !was || (card && was && !card.rgba.equals(was)) || !etaNow !== !wasEta || (etaNow && wasEta && !etaNow.equals(wasEta))) this.apply();
     }
 
     /* ---- what is drawn ---- */
@@ -272,8 +296,8 @@ class Service {
         // the backdrop between the dials (full size)
         if (p.full) {
             const r = p.full;
-            const ref = this.layer('bg', 'bg', () => this.cr.image({ target: 'panel', klass: 'content', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: 8, ih: 8, sampling: 'nearest', visible: 1 }));
-            if (ref) { this.cr.set(ref, { x: r.x, y: r.y, w: r.w, h: r.h, visible: 1 }); if (!this.layers.bg.sent) { this.cr.pixels(ref, null, BLACK); this.layers.bg.sent = true; } }
+            const ref = this.layer('bg', 'bg2', () => this.cr.image({ target: 'panel', klass: 'content', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: 8, ih: 8, sampling: 'nearest', visible: 1 }));
+            if (ref) { this.cr.set(ref, { x: r.x, y: r.y, w: r.w, h: r.h, visible: 1 }); if (!this.layers.bg.sent) { this.cr.pixels(ref, null, CLEAR); this.layers.bg.sent = true; } }
         } else this.hide('bg');
         // the map hosted there
         if (p.host) {
@@ -285,6 +309,8 @@ class Service {
         this.cardLayer('fullTop', p.fullCard && !p.fullCard.compact ? p.fullCard : null, 'panel', false);
         this.cardLayer('fullBottom', p.fullCard && p.fullCard.compact ? p.fullCard : null, 'panel', true);
         this.cardLayer('hudCard', p.hudCard, 'hud', false);
+        this.etaLayer('fullEta', p.fullEta, 'panel');
+        this.etaLayer('hudEta', p.hudEta, 'hud');
         // BCS TUBE's picture
         ['map', 'panel', 'hud'].forEach((t) => {
             const v = p.video.find((x) => x.target === t), name = 'video_' + t;
@@ -296,6 +322,16 @@ class Service {
         });
         this.touchWant();
         this.push();
+    }
+
+    /* the ETA strip (BCS NAV 1.0.2): as a card layer, never beating */
+    etaLayer(name, rect, target) {
+        if (!rect || !this.card || !this.card.eta) { this.hide(name); return; }
+        const ref = this.layer(name, target + ':eta', () => this.cr.image({ target: target, klass: 'overlay', z: 19, x: rect.x, y: rect.y, w: rect.w, h: rect.h,
+            iw: L.CARD.w, ih: L.CARD.etaH, sampling: 'bilinear', visible: 1 }));
+        if (!ref) return;
+        this.cr.set(ref, { x: rect.x, y: rect.y, w: rect.w, h: rect.h, visible: 1 });
+        if (this.layers[name].px !== this.card.eta) { this.cr.pixels(ref, null, this.card.eta); this.layers[name].px = this.card.eta; }
     }
 
     cardLayer(name, rect, target, compact) {

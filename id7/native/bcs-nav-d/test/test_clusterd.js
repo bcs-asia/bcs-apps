@@ -99,7 +99,7 @@ function mgvf(file, w, h, seq, format) {
     const F = (n) => path.join(dir, n);
     const r = await fakeRender(F('render.sock'));
     Object.assign(process.env, { BCS_CLUSTER_SOCK: F('ctl.sock'), BCS_CLUSTER_STATE: F('state'), BCS_CLUSTER_LAYOUT: F('layout.json'), BCS_CLUSTER_CR: F('render.sock'),
-        BCS_CLUSTER_VIDEO: F('video'), BCS_CLUSTER_CARD: F('card.json'), BCS_CLUSTER_WANT: F('want'), BCS_CLUSTER_GROUP: 'nogroup-x' });
+        BCS_CLUSTER_VIDEO: F('video'), BCS_CLUSTER_CARD: F('card.json'), BCS_CLUSTER_MAP_CARD: F('map-card.json'), BCS_CLUSTER_WANT: F('want'), BCS_CLUSTER_GROUP: 'nogroup-x' });
     delete require.cache[require.resolve('../clusterd.js')];
     const { Service, OPTS } = require('../clusterd.js');
     fs.mkdirSync(F('state'));
@@ -130,8 +130,21 @@ function mgvf(file, w, h, seq, format) {
     assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: 416, y: 40, w: 1088, h: 640, src_x: 136, src_y: 0, src_w: 816, src_h: 480, shown: 1 });
     const bg = r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.iw === 8);
     assert.ok(bg, 'the black backdrop');
+    const bgPx = r.msgs.find((m) => m.op === 'pixels' && m.ref === bg.ref);
+    assert.ok(!bgPx || !bgPx.data || !Buffer.from(bgPx.data).some((v) => v), 'the anchor is clear: the hosted map, drawn under it, shows (1.0.1: black)');
     assert.ok(r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.ih === 56), 'the card at the top of it');
     assert.ok(JSON.parse(fs.readFileSync(F('state/settings.json'))).size === 'full', 'kept');
+    // BCS NAV 1.0.2: bcs-nav-map's card (the phone's guidance) wins over the guide's, with its ETA strip
+    const eta = Buffer.alloc(360 * 30 * 4, 0); for (let i = 3; i < eta.length; i += 40) eta[i] = 200;
+    fs.writeFileSync(F('map-card.json'), JSON.stringify(Object.assign({}, card, { road: 'Jalan Tun Razak', dist_left: '18 km', eta_h: 30, eta: eta.toString('base64') })));
+    await until(() => st && st.guide && st.guide.road === 'Jalan Tun Razak' && st.guide_from === 'map', 3000, 'the map tool\'s card preferred');
+    assert.strictEqual(st.guide.dist_left, '18 km', 'the distance left in the status');
+    await until(() => r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.ih === 30), 3000, 'the ETA strip at the bottom of full size');
+    await until(() => r.layer((m) => m.target === 'hud' && m.kind === 'image' && m.ih === 30), 3000, 'and under the HUD card');
+    fs.writeFileSync(F('map-card.json'), JSON.stringify({ kind: 'none' }));
+    await until(() => st && st.guide && st.guide.road === 'Jalan Ampang' && st.guide_from === 'guide', 3000, 'no manoeuvre there: the guide\'s');
+    fs.unlinkSync(F('map-card.json'));
+    console.log('ok   card sources: bcs-nav-map first, the guide after; the ETA strip on the full map and the HUD');
     say({ cmd: 'set', size: 'normal' });
     await until(() => r.ops('unhost').length, 2000, 'normal: unhosted');
     assert.strictEqual(r.lastSet(bg.ref).visible, 0, 'the backdrop hidden');

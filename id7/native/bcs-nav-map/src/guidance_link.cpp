@@ -507,13 +507,14 @@ void GuidanceLink::on_destination(const std::shared_ptr<vsomeip::message> &msg)
     const std::string bytes(reinterpret_cast<const char *>(d), fixed);
     const auto now = std::chrono::steady_clock::now();
     bool log_it, changed;
-    std::string arrival;
+    std::string arrival, dist;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         arrival_ms_ = steady_ms();
         changed = arrival_.set(d, n, clock_.now(arrival_ms_));
         note_check();
         arrival = arrival_.time();
+        dist = arrival_.dist();
         const auto since = now - destination_logged_at_;
         log_it = bytes != logged_destination_ &&
                  (logged_destination_.empty() || since >= kDestinationLogEvery || (changed && since >= kDestinationLogMin));
@@ -522,9 +523,14 @@ void GuidanceLink::on_destination(const std::shared_ptr<vsomeip::message> &msg)
             destination_logged_at_ = now;
         }
     }
-    if (log_it)
+    if (log_it) {
         log_info("guidance: finalDestinationInfo, %zu bytes, the first %zu: %s (arrival %s)", n, fixed, hex(d, fixed).c_str(),
                  arrival.empty() ? "none" : arrival.c_str());
+        /* BCS NAV: the distance guessed at (arrival.h distance_left), as a number only */
+        const uint32_t raw = distance_raw(d, n);
+        log_info("guidance: BCS distance left: raw %u at byte %zu, %s", (unsigned)raw, kDistanceAt,
+                 dist.empty() ? "not shown" : dist.c_str());
+    }
     if (changed)
         wake();
 }
@@ -609,6 +615,7 @@ bool GuidanceLink::take(Maneuver *m)
         if (shown.kind != Maneuver::None && card_.guiding() != 0) {
             shown.arrival = arrival_.time();
             shown.remaining = arrival_.left();
+            shown.dist_left = arrival_.dist();
         }
         if (shown != published_) {
             published_ = shown;

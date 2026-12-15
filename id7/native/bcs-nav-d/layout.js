@@ -21,7 +21,7 @@ const MAP = { w: 1088, h: 480 };
 // the middle of the panel, between the speedometer (left) and the rev counter / media dial (right); the map's own
 // slot is 1088 wide at x 416, so full size keeps the same width and takes the height
 const FULL = { x: 416, y: 40, w: 1088, h: 640 };
-const CARD = { w: 360, h: 56, compactH: 34 };   // the guide helper's card (bcs-nav-map turn_card.h)
+const CARD = { w: 360, h: 56, compactH: 34, etaH: 30 };   // the card and the ETA strip (bcs-nav-map turn_card.h)
 
 const SOURCES = ['map', 'video', 'off'];
 const SHOWS = ['cluster', 'hud', 'both'];
@@ -113,6 +113,17 @@ function hudCard(hud, s) {
     return keepIn({ x: even((hud.w - w) / 2), y: 6, w: w, h: h }, hud, c.hud_x, c.hud_y);
 }
 
+/* The ETA strip (BCS NAV 1.0.2): at the bottom of the full rect, as big as the card is there. */
+function fullEta(rect) {
+    const k = 1.25, w = even(CARD.w * k), h = even(CARD.etaH * k);
+    return { x: even(rect.x + (rect.w - w) / 2), y: even(rect.y + rect.h - h - 18), w: w, h: h };
+}
+/* On the HUD: under the card, as the card moves with the HUD's place. */
+function hudEta(hud, s) {
+    const c = hudCard(hud, s), k = c.w / CARD.w, h = even(CARD.etaH * k);
+    return keepIn({ x: c.x, y: c.y + c.h + 6, w: c.w, h: h }, hud, 0, 0);
+}
+
 /* The turn card in full size: top (two lines) or bottom (compact, one line), centred in the full rect. */
 function fullCard(rect, where) {
     const k = 1.25, w = even(CARD.w * k);
@@ -137,7 +148,7 @@ function fullCard(rect, where) {
  *           video: [{target, rect}], wantVideo: bool, why: '' | a reason video is not shown }.
  */
 function plan(input) {
-    const s = clean(input.s), out = { full: null, host: null, fullCard: null, hudCard: null, video: [], wantVideo: false, why: '' };
+    const s = clean(input.s), out = { full: null, host: null, fullCard: null, fullEta: null, hudCard: null, hudEta: null, video: [], wantVideo: false, why: '' };
     if (input.locked || s.source === 'off') return out;
     const onCluster = s.show === 'cluster' || s.show === 'both', onHud = s.show === 'hud' || s.show === 'both';
     const rect = fullRect(input.conf);
@@ -162,11 +173,12 @@ function plan(input) {
     if (onCluster && s.size === 'full') {
         out.full = rect;
         out.host = { rect: rect, part: mapPart(rect) };
-        if (s.card !== 'off' && input.card) out.fullCard = fullCard(rect, s.card);
+        // BCS NAV 1.0.2: the card always at the top, the ETA strip at the bottom
+        if (s.card !== 'off' && input.card) { out.fullCard = fullCard(rect, 'top'); out.fullEta = fullEta(rect); }
     }
     // the HUD card follows its own switch, wherever the map is (the map on the cluster, the card on the HUD is fine)
-    if (s.hud_card && input.card) out.hudCard = hudCard(hud, s);
+    if (s.hud_card && input.card) { out.hudCard = hudCard(hud, s); out.hudEta = hudEta(hud, s); }
     return out;
 }
 
-module.exports = { PANEL, MAP, FULL, CARD, SOURCES, SHOWS, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, fullCard, plan, HUD_PCT, HUD_MOVE_MAX };
+module.exports = { PANEL, MAP, FULL, CARD, SOURCES, SHOWS, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };

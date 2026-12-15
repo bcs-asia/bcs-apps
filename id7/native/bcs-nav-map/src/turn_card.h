@@ -69,11 +69,12 @@ struct Maneuver {
     std::string road;       /* the road after the manoeuvre, or its description */
     std::string arrival;    /* the arrival time at the destination, "HH:MM"; "" none */
     std::string remaining;  /* the time left to it, "12 min", "1 h 05"; only with arrival */
+    std::string dist_left;  /* BCS NAV: the distance left to it, "18 km", "850 m"; "" not known (arrival.h) */
 
     bool operator==(const Maneuver &o) const
     {
         return kind == o.kind && exit_deg == o.exit_deg && distance == o.distance && road == o.road &&
-               arrival == o.arrival && remaining == o.remaining;
+               arrival == o.arrival && remaining == o.remaining && dist_left == o.dist_left;
     }
     bool operator!=(const Maneuver &o) const { return !(*this == o); }
 };
@@ -88,6 +89,14 @@ bool maneuver_kind(const std::string &name, Maneuver::Kind *out);
 /* The card for m as kTurnCardW * kTurnCardH * 4 bytes of RGBA; compact,
  * kTurnCardW * kTurnCardCompactH, all on one line. */
 void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact = false);
+
+/* BCS NAV: the ETA strip, kTurnCardW x kEtaH RGBA: "14:58 ETA | 27 min | 18 km" on a see-through pill as wide as
+ * its text, centred; each part only where known; all transparent with none of them or no manoeuvre. */
+const unsigned kEtaH = 30;
+/* where the strip goes in the 1088x480 map: centred, at the bottom of the part the cluster shows (above the
+ * frame's bottom edge at about y 453) */
+const int kEtaX = 364, kEtaY = 420;
+void render_eta_strip(const Maneuver &m, std::vector<uint8_t> *rgba);
 
 }  // namespace woc
 

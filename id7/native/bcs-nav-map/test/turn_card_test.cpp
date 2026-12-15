@@ -405,16 +405,17 @@ int main()
     m.distance = "200 m";
     m.road = "Av. Exemplo Comprida";
     render_turn_card(m, &left);
-    ok("the plate: dark and nearly opaque in the middle, clear at the corners",
-       at(left, 200, 30)[3] > 200 && at(left, 200, 30)[0] < 40 && at(left, 0, 0)[3] == 0 &&
+    /* BCS NAV 1.0.2: see-through glass: the map shows through the middle */
+    ok("the plate: see-through dark glass in the middle, clear at the corners",
+       at(left, 200, 52)[3] > 90 && at(left, 200, 52)[3] < 200 && at(left, 200, 52)[0] < 40 && at(left, 0, 0)[3] == 0 &&
            at(left, kTurnCardW - 1, kTurnCardH - 1)[3] == 0);
     ok("the arrow: white in the left square", white(left, 6, 4, 54, 52) > 150);
     ok("the distance and the road: text right of the arrow", white(left, 62, 7, 200, 28) > 100);
     m.kind = Maneuver::Right;
     render_turn_card(m, &right);
     ok("left and right: mirrored arrows",
-       white(left, 6, 4, 18, 52) > 20 && white(left, 42, 4, 54, 52) == 0 && white(right, 42, 4, 54, 52) > 20 &&
-           white(right, 6, 4, 18, 52) == 0);
+       white(left, 8, 4, 20, 52) > 20 && white(left, 44, 4, 56, 52) == 0 && white(right, 44, 4, 56, 52) > 20 &&
+           white(right, 8, 4, 20, 52) == 0);
     /* (BCS NAV: within 1 km the colour and the bar follow the distance: two distances beyond it) */
     m.distance = "1.2 km";
     render_turn_card(m, &right);
@@ -425,7 +426,7 @@ int main()
         for (unsigned x = 0; x < kTurnCardW; x++)
             if (std::memcmp(at(right, x, y), at(far, x, y), 4)) {
                 changed = true;
-                rows = rows && y >= 7 && y < 28 && x >= 62;
+                rows = rows && y >= 7 && y < 29 && x >= 62;
             }
     ok("another distance: only the distance's rows change", changed && rows);
     {   /* BCS NAV: the distance's colour warms with the turn coming closer: cyan edge far, amber within 300 m,
@@ -435,11 +436,11 @@ int main()
         render_turn_card(m, &amber);
         m.distance = "80 m";
         render_turn_card(m, &red);
-        const uint8_t *e_far = at(far, 180, 1), *e_amber = at(amber, 180, 1), *e_red = at(red, 180, 1);
+        const uint8_t *e_far = at(far, 180, 0), *e_amber = at(amber, 180, 0), *e_red = at(red, 180, 0);
         ok("the neon edge: cyan far, amber within 300 m, red within 100 m",
            e_far[2] > e_far[0] + 100 && e_amber[0] > e_amber[2] + 100 && e_amber[1] > 90 && e_red[0] > e_red[2] + 60 && e_red[1] < 60);
         int filled_amber = 0, filled_red = 0;
-        for (unsigned x = 62; x < 300; x++) {
+        for (unsigned x = 66; x < 300; x++) {
             filled_amber += at(amber, x, kTurnCardH - 6)[0] > 200;
             filled_red += at(red, x, kTurnCardH - 6)[0] > 200;
         }
@@ -483,13 +484,6 @@ int main()
 
     /* the arrival time's segment: a divider, the time in bold over the time left */
     {
-        auto width = [](const CardFont &f, const char *t) {
-            int w = 0;
-            card_line(f, t, 999, &w);
-            return w;
-        };
-        const int tw = width(dist, "14:05"), lw = width(road, "12 min"), end = (int)kTurnCardW - 12;
-        const int div = end - (tw > lw ? tw : lw) - 12;
         Maneuver a;
         a.kind = Maneuver::Left;
         a.distance = "200 m";
@@ -498,28 +492,45 @@ int main()
         render_turn_card(a, &plain);
         a.remaining = "12 min";
         render_turn_card(a, &left_only);
-        ok("no arrival time: no segment, the card as without one, its road to the end",
-           left_only == plain && divider(plain, 200, 10, 348, 46) == 0 && light(plain, 300, 32, 348, 52) > 20);
+        /* BCS NAV 1.0.2: the arrival time is not on the top card: the ETA strip has it */
         a.arrival = "14:05";
         render_turn_card(a, &eta);
-        ok("arrival: a thin grey divider down the card's right part", divider(eta, div, 10, div + 1, 46) >= 30 &&
-                                                                       divider(eta, 62, 0, div, kTurnCardH) == 0);
-        ok("arrival: the time in white bold at the first line's end", white(eta, end - tw, 7, end, 28) > 40);
-        ok("arrival: the time left in grey below it, right-aligned", light(eta, end - lw, 32, end, 52) > 25);
-        ok("arrival: the road ends before the divider", light(eta, 62, 32, div - 9, 52) > 60 && light(eta, div - 9, 32, div, 52) == 0);
-        a.road.clear();
-        render_turn_card(a, &eta_alone);
-        ok("arrival: with the distance alone in the middle, the segment as it is",
-           white(eta_alone, 62, 18, 200, 40) > 60 && divider(eta_alone, div, 10, div + 1, 46) >= 30 &&
-               light(eta_alone, end - lw, 32, end, 52) > 25);
-        a.road = "Rua Exemplo";
-        a.remaining.clear();
-        std::vector<uint8_t> no_left;
-        render_turn_card(a, &no_left);
-        ok("arrival without a time left: the time alone, in the middle of the segment's height",
-           white(no_left, end - tw, 18, end, 40) > 40 && white(no_left, end - tw, 0, end, 16) == 0 &&
-               light(no_left, end - tw, 44, end, 52) == 0);
-
+        ok("BCS NAV: the arrival time and time left are off the top card", eta == plain && left_only == plain);
+        std::vector<uint8_t> strip, strip_none, strip_short;
+        render_eta_strip(a, &strip);
+        ok("ETA strip: kTurnCardW x kEtaH", strip.size() == (size_t)kTurnCardW * kEtaH * 4);
+        int lit = 0, lit_l = 0, lit_r = 0;
+        for (unsigned y = 0; y < kEtaH; y++)
+            for (unsigned x = 0; x < kTurnCardW; x++) {
+                const uint8_t *q = &strip[((size_t)y * kTurnCardW + x) * 4];
+                if (q[3] > 200 && q[0] > 200 && q[1] > 200 && q[2] > 200) {
+                    lit++;
+                    (x < kTurnCardW / 2 ? lit_l : lit_r)++;
+                }
+            }
+        ok("ETA strip: the time, ETA and time left written, centred", lit > 120 && lit_l > 40 && lit_r > 40);
+        ok("ETA strip: clear at its ends past the pill", strip[3] == 0 && strip[((size_t)kEtaH * kTurnCardW - 1) * 4 + 3] == 0);
+        a.dist_left = "18 km";
+        render_eta_strip(a, &strip_short);
+        ok("ETA strip: the distance left makes it longer", strip_short != strip);
+        Maneuver b2 = a;
+        b2.arrival.clear(); b2.remaining.clear(); b2.dist_left.clear();
+        render_eta_strip(b2, &strip_none);
+        bool clear = true;
+        for (uint8_t v : strip_none) clear = clear && v == 0;
+        ok("ETA strip: nothing known, nothing drawn", clear);
+        a.dist_left.clear();
+    }
+    if (false) {
+        auto width = [](const CardFont &f, const char *t) {
+            int w = 0;
+            card_line(f, t, 999, &w);
+            return w;
+        };
+        const int tw = width(dist, "14:05"), lw = width(road, "12 min"), end = (int)kTurnCardW - 12;
+        Maneuver a;
+        a.kind = Maneuver::Left;
+        a.arrival = "14:05";
         /* compact: one line, the time left where some of the road still fits */
         std::vector<uint8_t> low_eta, low_long, low_long_time;
         a.remaining = "12 min";

@@ -14,11 +14,12 @@
  * Runs as hmi_5000 (uid 5000's vsomeip policy allows these reads). Output: <dir>/card.json, replaced (rename) on
  * every change and at least every 5 s:
  *   {"seq":N,"kind":"left","distance":"200 m","road":"Jalan Ampang","arrival":"18:42","remaining":"12 min",
- *    "guiding":1,"provider":1,"w":360,"h":56,"rgba":"<base64 w*h*4>","compact":"<base64 w*34*4>"}
+ *    "dist_left":"18 km","guiding":1,"provider":1,"w":360,"h":56,"rgba":"<base64 w*h*4>","compact":"<base64 w*34*4>",
+ *    "eta_h":30,"eta":"<base64 w*30*4>"}   (bcs-nav-map's bcs_card_file.h)
  * kind "none" (and no pixels) while there is no manoeuvre. 0644, the folder 0755: bcs-nav-d (another user) reads it.
  *
  *   bcs-nav-guide [--out /run/bcs-nav-guide] [--fonts <dir>] [--log <file>]
- *   bcs-nav-guide --example <dir> [kind distance road arrival remaining]
+ *   bcs-nav-guide --example <dir> [kind distance road arrival remaining dist_left]
  *       writes one card.json for that manoeuvre into <dir> and exits (no SOME/IP): BCS NAV's "Show example",
  *       and the tests
  */
@@ -37,6 +38,7 @@
 #include "guidance_link.h"
 #include "log.h"
 #include "turn_card.h"
+#include "bcs_card_file.h"
 
 namespace {
 
@@ -69,36 +71,6 @@ const char *kind_name(woc::Maneuver::Kind k)
     return "other";
 }
 
-std::string b64(const std::vector<uint8_t> &in)
-{
-    static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string o;
-    o.reserve((in.size() + 2) / 3 * 4);
-    size_t i = 0;
-    for (; i + 2 < in.size(); i += 3) {
-        const uint32_t v = (uint32_t)in[i] << 16 | (uint32_t)in[i + 1] << 8 | in[i + 2];
-        o += t[v >> 18]; o += t[(v >> 12) & 63]; o += t[(v >> 6) & 63]; o += t[v & 63];
-    }
-    if (i < in.size()) {
-        const uint32_t v = (uint32_t)in[i] << 16 | (i + 1 < in.size() ? (uint32_t)in[i + 1] << 8 : 0);
-        o += t[v >> 18]; o += t[(v >> 12) & 63];
-        o += i + 1 < in.size() ? t[(v >> 6) & 63] : '=';
-        o += '=';
-    }
-    return o;
-}
-
-std::string esc(const std::string &s)
-{
-    std::string o;
-    for (unsigned char c : s) {
-        if (c == '"' || c == '\\') { o += '\\'; o += (char)c; }
-        else if (c < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); o += b; }
-        else o += (char)c;
-    }
-    return o;
-}
-
 bool maneuver_from(const std::string &name, woc::Maneuver::Kind *k)
 {
     for (int i = woc::Maneuver::None; i <= woc::Maneuver::Other; i++)
@@ -108,18 +80,8 @@ bool maneuver_from(const std::string &name, woc::Maneuver::Kind *k)
 
 bool write_card(const std::string &dir, uint64_t seq, const woc::Maneuver &m, int guiding, int provider)
 {
-    std::string j = "{\"seq\":" + std::to_string(seq) + ",\"kind\":\"" + kind_name(m.kind) + "\"";
-    j += ",\"distance\":\"" + esc(m.distance) + "\",\"road\":\"" + esc(m.road) + "\"";
-    j += ",\"arrival\":\"" + esc(m.arrival) + "\",\"remaining\":\"" + esc(m.remaining) + "\"";
-    j += ",\"guiding\":" + std::to_string(guiding) + ",\"provider\":" + std::to_string(provider);
-    if (m.kind != woc::Maneuver::None) {
-        std::vector<uint8_t> full, compact;
-        woc::render_turn_card(m, &full, false);
-        woc::render_turn_card(m, &compact, true);
-        j += ",\"w\":" + std::to_string(woc::kTurnCardW) + ",\"h\":" + std::to_string(woc::kTurnCardH);
-        j += ",\"rgba\":\"" + b64(full) + "\",\"compact\":\"" + b64(compact) + "\"";
-    }
-    j += "}\n";
+    /* BCS NAV 1.0.2: the shared format (bcs-nav-map's bcs_card_file.h): the see-through card and the ETA strip */
+    const std::string j = woc::bcs_card_json(m, (unsigned long long)seq, guiding, provider) + "\n";
     const std::string tmp = dir + "/.card.json.tmp", out = dir + "/card.json";
     FILE *f = fopen(tmp.c_str(), "w");
     if (!f) { log_warn("card: %s: %s", tmp.c_str(), strerror(errno)); return false; }
@@ -147,6 +109,7 @@ int main(int argc, char **argv)
         m.road = argc >= 6 ? argv[5] : "Jalan Example";
         m.arrival = argc >= 7 ? argv[6] : "";
         m.remaining = argc >= 8 ? argv[7] : "";
+        m.dist_left = argc >= 9 ? argv[8] : "";
         cld::log_name = "bcs-nav-guide";
         woc::card_pack_dir("");
         mkdir(argv[2], 0755);

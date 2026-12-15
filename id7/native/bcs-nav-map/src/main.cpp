@@ -48,6 +48,7 @@
 #include "block_pack.h"
 #include "map_feed.h"
 #include "map_feeds.h"
+#include "bcs_card_file.h"
 #include "map_geometry.h"
 #include "map_state.h"
 #include "refused.h"
@@ -394,6 +395,9 @@ int serve(Config cfg)
     AltScreen::State alt_state = AltScreen::Unknown;
     int64_t alt_read_ms = 0;
     bool map_aa = false;   /* the map is Android Auto's, as far as can be told */
+    Maneuver card_file_m;   /* BCS NAV: card.json as last written */
+    int64_t card_file_ms = -1000000;
+    unsigned long long card_file_seq = 0;
     std::vector<pollfd> p;
     p.reserve(8);
     for (;;) {
@@ -442,6 +446,15 @@ int serve(Config cfg)
         const int64_t now = now_ms();
         server.tick(now);
         feed.beat(now);
+        /* BCS NAV: the shown manoeuvre for bcs-nav-d (the HUD card, the full-size card and ETA strip), on each
+         * change and every 5 s (bcs_card_file.h) */
+        if (feed.maneuver() != card_file_m || now - card_file_ms >= 5000) {
+            card_file_m = feed.maneuver();
+            card_file_ms = now;
+            write_sibling_file(cfg.str("fifo_path"), "card.json",
+                               bcs_card_json(card_file_m, ++card_file_seq, guided ? guidance.guiding() : 0,
+                                             guided ? guidance.provider() : -1));
+        }
         uint64_t id = 0;
         bool same = false;
         OutputPart part;

@@ -249,6 +249,26 @@ int main()
         ok("shown: an invalid time drops both", b.set(bad.data(), bad.size(), NOW) && b.time().empty() && b.left().empty());
     }
 
+    {   /* BCS NAV: the distance left, best effort (u32 metres after the fixed part, kept only where it agrees with the
+         * time left) */
+        auto with = [](uint32_t secs, uint32_t m) {
+            std::vector<uint8_t> q = payload(14, 5);
+            q[8] = secs >> 24; q[9] = secs >> 16; q[10] = secs >> 8; q[11] = secs;
+            q.push_back(m >> 24); q.push_back(m >> 16); q.push_back(m >> 8); q.push_back(m);
+            return q;
+        };
+        std::vector<uint8_t> q = with(27 * 60, 18000);
+        ok("distance left: 18 km in 27 min", distance_left(q.data(), q.size()) == "18 km");
+        q = with(10 * 60, 9460);
+        ok("distance left: 9.5 km", distance_left(q.data(), q.size()) == "9.5 km");
+        q = with(90, 840);
+        ok("distance left: 850 m near the end", distance_left(q.data(), q.size()) == "850 m");
+        q = with(27 * 60, 0x45a12b00);
+        ok("distance left: a figure that does not fit the time left: none", distance_left(q.data(), q.size()).empty());
+        std::vector<uint8_t> fixed = payload(14, 5);
+        ok("distance left: none past the fixed part", distance_left(fixed.data(), fixed.size()).empty());
+    }
+
     std::printf("%s\n", failures ? "FAILED" : "all ok");
     return failures ? 1 : 0;
 }

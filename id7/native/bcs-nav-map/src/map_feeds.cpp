@@ -147,14 +147,20 @@ void MapFeeds::send_card()
     /* none to draw, or no map to draw it over: nothing rendered */
     if (!card_on_ || maneuver_.kind == Maneuver::None || !card_has_map()) {
         cluster_->set_card(nullptr, 0, 0, 0, 0);
+        cluster_->set_eta(nullptr, 0, 0, 0, 0);
         return;
     }
-    /* below the arrow the compact card, clear of the phone's street name
-     * (turn_card.h) */
-    const bool compact = !card_top_;
-    render_turn_card(maneuver_, &card_, compact);
-    cluster_->set_card(&card_, kTurnCardW, compact ? kTurnCardCompactH : kTurnCardH, kTurnCardX,
-                       card_top_ ? kTurnCardTopY : kTurnCardBottomY);
+    /* BCS NAV 1.0.2: the card always at the top (no choice of place), the ETA strip at the bottom */
+    render_turn_card(maneuver_, &card_, false);
+    cluster_->set_card(&card_, kTurnCardW, kTurnCardH, kTurnCardX, kTurnCardTopY);
+    render_eta_strip(maneuver_, &eta_);
+    bool any = false;
+    for (size_t i = 3; i < eta_.size() && !any; i += 4)
+        any = eta_[i] != 0;
+    if (any)
+        cluster_->set_eta(&eta_, kTurnCardW, kEtaH, kEtaX, kEtaY);
+    else
+        cluster_->set_eta(nullptr, 0, 0, 0, 0);
 }
 
 void MapFeeds::set_guide_hold(bool hold)

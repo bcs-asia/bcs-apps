@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <algorithm>
 #include "turn_card.h"
 
 #include <cmath>
@@ -330,7 +331,8 @@ void draw_icon(Canvas *c, const Maneuver &m, int ox, int oy, int size)
 }
 
 /* runs with the pen at x, the baseline at y */
-void draw_line(Canvas *c, const std::vector<CardRun> &runs, int x, int y, uint8_t r, uint8_t g, uint8_t b)
+void draw_line(Canvas *c, const std::vector<CardRun> &runs, int x, int y, uint8_t r, uint8_t g, uint8_t b,
+               float alpha = 1.0f)
 {
     for (const CardRun &run : runs) {
         const CardGlyph &gl = *run.g;
@@ -339,8 +341,44 @@ void draw_line(Canvas *c, const std::vector<CardRun> &runs, int x, int y, uint8_
             for (int px = 0; px < gl.w; px++) {
                 const uint8_t a = card_glyph_px(*run.f, gl, px, py);
                 if (a)
-                    c->blend(gx + px, gy + py, r, g, b, a / 255.0f);
+                    c->blend(gx + px, gy + py, r, g, b, a / 255.0f * alpha);
             }
+    }
+}
+
+/* BCS NAV 1.0.2: text over a see-through plate gets a soft dark shadow, one px down and right, so it reads over a
+ * bright map too */
+void shadowed(Canvas *c, const std::vector<CardRun> &runs, int x, int y, uint8_t r, uint8_t g, uint8_t b)
+{
+    draw_line(c, runs, x + 1, y + 1, 0, 0, 0, 0.75f);
+    draw_line(c, runs, x, y, r, g, b);
+}
+
+/* inside a rounded rect: positive distance from its edge */
+float rdist(float fx, float fy, float x0, float y0, float x1, float y1, float r)
+{
+    const float cx = fx < x0 + r ? x0 + r : fx > x1 - r ? x1 - r : fx;
+    const float cy = fy < y0 + r ? y0 + r : fy > y1 - r ? y1 - r : fy;
+    return r - std::sqrt((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy));
+}
+
+/* The see-through glass plate of BCS NAV 1.0.2: a dark tint that lets the map show through (about 40 %), a faint
+ * light sheen at the top, a thin edge in the accent colour, brighter at the top, fading down. */
+void glass(Canvas *c, int w, int h, float rad, const uint8_t *ac)
+{
+    for (int y = 0; y < h; y++) {
+        const float g = (float)y / (h - 1);
+        for (int x = 0; x < w; x++) {
+            const float d = rdist(x + 0.5f, y + 0.5f, 0, 0, (float)w, (float)h, rad), cov = edge(d);
+            if (cov <= 0)
+                continue;
+            c->blend(x, y, 6, 10, 18, cov * (0.34f + 0.10f * g));
+            if (g < 0.45f)   /* the sheen */
+                c->blend(x, y, 255, 255, 255, cov * 0.06f * (1 - g / 0.45f));
+            const float ring = 1 - std::fabs(d - 0.8f) / 1.0f;
+            if (ring > 0)
+                c->blend(x, y, ac[0], ac[1], ac[2], ring * (0.85f - 0.5f * g));
+        }
     }
 }
 
@@ -488,24 +526,83 @@ void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compac
         progress(tx, arrival.empty() ? text_end : seg_x - 2 * gap, (int)h - 5);
         return;
     }
-    draw_icon(&c, m, 6, 4, 48);
-    /* the text right of the arrow: the distance in bold on top, the road
-     * below; the distance alone in the middle */
-    const int tx = 62;
-    const int seg_w = arrival_w > left_w ? arrival_w : left_w;
-    const int div_x = text_end - seg_w - 12, room_end = arrival.empty() ? text_end : div_x - gap;
-    const std::vector<CardRun> road = card_line(rf, m.road, room_end - tx, nullptr);
+    /* BCS NAV 1.0.2: the top card is see-through glass (the map shows through it), its edge in the turn's colour;
+     * the arrow bare (no tile), the distance big and bold, the road under it, and the bar over the last 500 m.
+     * The arrival time is not on it: the ETA strip at the bottom has it (render_eta_strip). The glass and tile
+     * drawn above for the old card are cleared first. */
+    std::fill(rgba->begin(), rgba->end(), 0);
+    glass(&c, (int)kTurnCardW, (int)kTurnCardH, 14, ac);
+    draw_icon(&c, m, 8, 4, 48);
+    const int tx = 66, end_x = (int)kTurnCardW - 14;
+    const std::vector<CardRun> road = card_line(rf, m.road, end_x - tx, nullptr);
     const int base = road.empty() ? 37 : 27;
-    const std::vector<CardRun> dist = card_line(df, m.distance, room_end - tx, nullptr);
-    draw_line(&c, dist, tx, base, dr, dg, db);
+    const std::vector<CardRun> dist = card_line(df, m.distance, end_x - tx, nullptr);
+    shadowed(&c, dist, tx, base, dr, dg, db);
     if (!road.empty())
-        draw_line(&c, road, tx, 46, 200, 208, 220);
-    progress(tx, room_end, (int)kTurnCardH - 6);
-    if (!arrival.empty()) {
-        divider(div_x, 10, (int)kTurnCardH - 10);
-        draw_line(&c, arrival, text_end - arrival_w, left.empty() ? 37 : 27, 255, 255, 255);
-        if (!left.empty())
-            draw_line(&c, left, text_end - left_w, 48, 176, 182, 190);
+        shadowed(&c, road, tx, 46, 214, 222, 234);
+    progress(tx, end_x, (int)kTurnCardH - 6);
+}
+
+void render_eta_strip(const Maneuver &m, std::vector<uint8_t> *rgba)
+{
+    rgba->assign((size_t)kTurnCardW * kEtaH * 4, 0);
+    if (m.kind == Maneuver::None || (m.arrival.empty() && m.remaining.empty() && m.dist_left.empty()))
+        return;
+    Canvas c{rgba, kEtaH};
+    static const uint8_t kCyan[3] = {0, 200, 255};
+    const CardFont &bf = card_font_distance(), &rf = card_font_road();
+    /* "14:58 ETA | 27 min | 18 km": the time bold white, ETA in the accent, the rest light grey; each part only
+     * when known, the divider between those shown; centred, the plate as wide as the text */
+    struct Part { std::vector<CardRun> runs; int w; uint8_t r, g, b; int gap_after; };
+    std::vector<Part> parts;
+    auto add = [&](const CardFont &f, const std::string &t, uint8_t r, uint8_t g, uint8_t b, int gap) {
+        Part p{card_line(f, t, 200, nullptr), 0, r, g, b, gap};
+        card_line(f, t, 200, &p.w);
+        if (!p.runs.empty())
+            parts.push_back(p);
+    };
+    std::vector<int> divs;   /* a divider after these parts */
+    if (!m.arrival.empty()) {
+        add(bf, m.arrival, 255, 255, 255, 7);
+        add(rf, "ETA", kCyan[0], kCyan[1], kCyan[2], 0);
+    }
+    auto sep = [&]() { if (!parts.empty()) divs.push_back((int)parts.size() - 1); };
+    if (!m.remaining.empty()) { sep(); add(rf, m.remaining, 226, 232, 240, 0); }
+    if (!m.dist_left.empty()) { sep(); add(rf, m.dist_left, 226, 232, 240, 0); }
+    if (parts.empty())
+        return;
+    const int kDivGap = 13;
+    int total = 0;
+    for (size_t i = 0; i < parts.size(); i++) {
+        total += parts[i].w + parts[i].gap_after;
+        if (std::find(divs.begin(), divs.end(), (int)i) != divs.end())
+            total += 2 * kDivGap + 1;
+    }
+    const int pad = 16, pw = std::min((int)kTurnCardW, total + 2 * pad), px0 = ((int)kTurnCardW - pw) / 2;
+    /* the plate: the glass, only as wide as the text */
+    for (int y = 0; y < (int)kEtaH; y++) {
+        const float g = (float)y / (kEtaH - 1);
+        for (int x = px0; x < px0 + pw; x++) {
+            const float d = rdist(x + 0.5f, y + 0.5f, (float)px0, 0, (float)(px0 + pw), (float)kEtaH, kEtaH / 2.0f), cov = edge(d);
+            if (cov <= 0)
+                continue;
+            c.blend(x, y, 6, 10, 18, cov * (0.34f + 0.10f * g));
+            const float ring = 1 - std::fabs(d - 0.8f) / 1.0f;
+            if (ring > 0)
+                c.blend(x, y, kCyan[0], kCyan[1], kCyan[2], ring * (0.55f - 0.3f * g));
+        }
+    }
+    int x = px0 + pad;
+    const int base = 21;
+    for (size_t i = 0; i < parts.size(); i++) {
+        shadowed(&c, parts[i].runs, x, base, parts[i].r, parts[i].g, parts[i].b);
+        x += parts[i].w + parts[i].gap_after;
+        if (std::find(divs.begin(), divs.end(), (int)i) != divs.end()) {
+            x += kDivGap;
+            for (int y = 8; y < (int)kEtaH - 8; y++)
+                c.blend(x, y, 150, 160, 176, 0.8f);
+            x += 1 + kDivGap;
+        }
     }
 }
 
