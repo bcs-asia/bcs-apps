@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.2 (BCS NAV)
+
+- The turn card and the ETA strip on the map are 1.35 times as big, the strip right under the card at the top: at
+  the bottom (0.18.0) it covered the phone's position arrow.
 ## 0.18.1 (BCS NAV)
 
 - The status has "guidance": where the turn card's directions come from (the phone's hook: open, datagrams; the

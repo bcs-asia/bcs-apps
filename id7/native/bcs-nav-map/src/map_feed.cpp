@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Robert Nisipeanu
 #include "map_feed.h"
+#include "turn_card.h"
 
 #include <cmath>
 
@@ -343,6 +344,10 @@ void MapFeed::sync_card()
     lo.w = card_w_;
     lo.h = card_h_;
     if (!card_layer_) {
+        /* BCS NAV 1.0.4: made at its size (kCardScale), the heartbeat's set_card_scale moving it from there */
+        lo.sx = lo.sy = kCardScale;
+        lo.px = card_w_ / 2.0f;
+        lo.py = card_h_ / 2.0f;
         cr::ImageOptions io;
         io.w = card_w_;
         io.h = card_h_;
@@ -354,7 +359,7 @@ void MapFeed::sync_card()
         }
         client_.pixels(card_layer_, {}, card_px_.data(), card_px_.size());
         card_lo_ = lo;
-        card_scale_ = 1.0f;
+        card_scale_ = kCardScale;
         log_info("render: turn card on %s, %ux%u at %d,%d", lo.target.c_str(), lo.w, lo.h, lo.x, lo.y);
         return;
     }
@@ -446,6 +451,9 @@ void MapFeed::sync_eta()
     lo.w = eta_w_;
     lo.h = eta_h_;
     if (!eta_layer_) {
+        lo.sx = lo.sy = kCardScale;   /* BCS NAV 1.0.4 */
+        lo.px = eta_w_ / 2.0f;
+        lo.py = eta_h_ / 2.0f;
         cr::ImageOptions io;
         io.w = eta_w_;
         io.h = eta_h_;
@@ -461,7 +469,7 @@ void MapFeed::sync_eta()
         return;
     }
     if (lo.x != eta_lo_.x || lo.y != eta_lo_.y) {
-        lo.sx = lo.sy = 1.0f;
+        lo.sx = lo.sy = kCardScale;   /* BCS NAV 1.0.4: as big as the card */
         lo.px = eta_w_ / 2.0f;
         lo.py = eta_h_ / 2.0f;
         eta_lo_ = lo;

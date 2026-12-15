@@ -143,8 +143,9 @@ function hudCard(hud, s) {
 
 /* The ETA strip (BCS NAV 1.0.2): at the bottom of the full rect, as big as the card is there. */
 function fullEta(rect) {
-    const k = 1.25, w = even(CARD.w * k), h = even(CARD.etaH * k);
-    return { x: even(rect.x + (rect.w - w) / 2), y: even(rect.y + rect.h - h - 18), w: w, h: h };
+    // 1.0.4: right under the card at the top, as on the normal map, the bottom kept clear of the position arrow
+    const c = fullCard(rect, 'top'), w = c.w, h = even(CARD.etaH * c.w / CARD.w);
+    return { x: c.x, y: c.y + c.h + 6, w: w, h: h };
 }
 /* On the HUD: under the card, as the card moves with the HUD's place. */
 function hudEta(hud, s) {
@@ -154,7 +155,7 @@ function hudEta(hud, s) {
 
 /* The turn card in full size: top (two lines) or bottom (compact, one line), centred in the full rect. */
 function fullCard(rect, where) {
-    const k = 1.25, w = even(CARD.w * k);
+    const k = 1.4, w = even(CARD.w * k);   // 1.0.4: bigger (1.25 before)
     if (where === 'bottom') {
         const h = even(CARD.compactH * k);
         return { x: even(rect.x + (rect.w - w) / 2), y: even(rect.y + rect.h - h - 24), w: w, h: h, compact: true };

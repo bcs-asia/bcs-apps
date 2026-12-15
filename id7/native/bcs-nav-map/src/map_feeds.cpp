@@ -137,7 +137,7 @@ void MapFeeds::set_maneuver(const Maneuver &m)
 void MapFeeds::beat(int64_t now)
 {
     if (cluster_)
-        cluster_->set_card_scale(heart_.scale(now));
+        cluster_->set_card_scale(kCardScale * heart_.scale(now));   /* BCS NAV 1.0.4: bigger */
 }
 
 void MapFeeds::send_card()
@@ -152,13 +152,13 @@ void MapFeeds::send_card()
     }
     /* BCS NAV 1.0.2: the card always at the top (no choice of place), the ETA strip at the bottom */
     render_turn_card(maneuver_, &card_, false);
-    cluster_->set_card(&card_, kTurnCardW, kTurnCardH, kTurnCardX, kTurnCardTopY);
+    cluster_->set_card(&card_, kTurnCardW, kTurnCardH, kTurnCardX, kCardBigY);
     render_eta_strip(maneuver_, &eta_);
     bool any = false;
     for (size_t i = 3; i < eta_.size() && !any; i += 4)
         any = eta_[i] != 0;
     if (any)
-        cluster_->set_eta(&eta_, kTurnCardW, kEtaH, kEtaX, kEtaY);
+        cluster_->set_eta(&eta_, kTurnCardW, kEtaH, kEtaX, kEtaBigY);
     else
         cluster_->set_eta(nullptr, 0, 0, 0, 0);
 }
