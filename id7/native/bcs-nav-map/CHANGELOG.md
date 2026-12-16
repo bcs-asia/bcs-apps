@@ -1,5 +1,19 @@
 # Changelog
 
+## BCS NAV 1.3.0
+
+- Full size is Cockpit+'s full view (Hyperionism/idrive7-cockpit-plus, native/fullview-patch.js): the phone's
+  cluster stream at 1632x720 with its safe area 560x500+536+110 (CarPlay asked for it by patchd; its physical size
+  scaled so iOS stays @2x), hosted on the panel at 144,76 1632x540 with the rows outside the dials' contour cut at
+  the source, drawn through the renderer's KOMBI4 dial mask (mask_mode 1, its fade 36 / 52 / 84 px: the app's edge
+  choice, tight by default), discarded where hidden: no erase layer over the map any more. Normal size scales and
+  crops the same stream into the 1088x480 slot (Cockpit+'s native zoom, 1.4x).
+- No side windows (black on the car: the cluster draws nothing under a full-size map).
+- The turn card's impulse: one swell when it turns amber (300 m) and one when it turns red (100 m), easing back
+  without bouncing (was a repeating lub-dub).
+- The map's arrow (for the turn after a held one with CarPlay hidden) read in full size too; its positions mapped
+  onto the 1632x720 stream.
+
 ## 0.20.2 (BCS NAV 1.2.2)
 
 - With CarPlay off the centre screen: after the held turn is passed, the next turn's side from the white arrow Waze

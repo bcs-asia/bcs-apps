@@ -90,17 +90,26 @@ struct VideoParams {
  * dim) (dim 0: not); the picture's own rows fade into them over fade px
  * inside the rect. top and bottom 0: none. */
 struct VideoEdge {
-    uint32_t top = 0, bottom = 0, fade = 0, dim = 0, blur = 0;
+    uint32_t top = 0, bottom = 0, fade = 0, dim = 0, blur = 0, mask_mode = 0, mask_feather = 52;
     bool on() const { return top || bottom; }
+    bool has_mask() const { return mask_mode > 0; }
+    bool any() const { return on() || has_mask(); }
     bool operator==(const VideoEdge &o) const
     {
-        return top == o.top && bottom == o.bottom && fade == o.fade && dim == o.dim && blur == o.blur;
+        return top == o.top && bottom == o.bottom && fade == o.fade && dim == o.dim && blur == o.blur &&
+               mask_mode == o.mask_mode && mask_feather == o.mask_feather;
     }
     bool operator!=(const VideoEdge &o) const { return !(*this == o); }
 };
 /* The edge quads' effects: the atlas's colour and the packed blocks'. */
 extern const char *const kEdgeAtlasFragmentShader;
 std::string edge_block_shader(bool indexed);
+/* BCS NAV 1.3.0, from Cockpit+ (Hyperionism/idrive7-cockpit-plus, native/fullview-patch.js): a host's video drawn
+ * through the KOMBI4 dial mask (mask_mode 1 the dials' contour, 2 the centre, 3 the centre engine off), its alpha
+ * the mask's, discarded where 0, so the cluster's own dials show round the map; the atlas's and the direct packed
+ * blocks' (a dictionary-packed 1088x480 map is not masked: the mask stays off for it). */
+extern const char *const kMaskAtlasFragmentShader;
+extern const char *const kMaskBlockFragmentShader;
 
 class VideoLayer : public Layer {
 public:
@@ -165,7 +174,7 @@ public:
      * it), drawn by these effects of the edge shaders above: two quads a
      * kind, over the picture, shown with the atlas or the packed one. True
      * when it changed. A turned layer's edge is drawn unturned. */
-    bool set_edge(const VideoEdge &e, int atlas_effect, int block_effect);
+    bool set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas = 0, int mask_block = 0);
     const VideoEdge &edge() const { return edge_; }
     static const uint32_t kEdgeInset = 2;
 
@@ -307,6 +316,9 @@ private:
     Rect edge_at_;                               /* the rect they were made for */
     void make_edge_quads();
     void drop_edge_quads();
+    int mask_fx_[2] = {0, 0};
+    bool masked_quads_ = false;
+    void set_mask();
     /* parked_: a failed exact write left the atlas unlike any frame; the
      * target holds its flushes until the next whole write. first_: the
      * scene's first write is still to go. source_: drawn by the composite. */

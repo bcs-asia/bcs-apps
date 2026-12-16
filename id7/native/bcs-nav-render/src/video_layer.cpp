@@ -128,6 +128,171 @@ void main() {
 })";
 }
 
+const char *const kMaskAtlasFragmentShader = R"(#version 100
+precision highp float;
+uniform sampler2D u_image;
+uniform vec2 u_size;
+uniform float u_opacity;
+uniform vec4 u_mask;
+uniform vec2 u_mask_sz;
+varying vec2 v_uv;
+float smin_m(float a, float b, float k) {
+    float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+    return mix(b, a, h) - k * h * (1.0 - h);
+}
+void main() {
+    vec2 l = v_uv * u_size;
+    float th = u_size.y * 1.5;
+    vec2 c = clamp(vec2(l.x * 0.5 + 0.25, l.y * 0.5), vec2(0.5), u_size * 0.5 - 0.5);
+    float y = texture2D(u_image, vec2(v_uv.x, clamp(l.y, 0.5, u_size.y - 0.5) / th)).r;
+    float u = texture2D(u_image, vec2(c.x / u_size.x, (u_size.y + c.y) / th)).r - 128.0 / 255.0;
+    float v = texture2D(u_image, vec2((u_size.x * 0.5 + c.x) / u_size.x, (u_size.y + c.y) / th)).r - 128.0 / 255.0;
+    vec3 rgb = vec3(y + 1.402 * v, y - 0.344136 * u - 0.714136 * v, y + 1.772 * u);
+    float ma = 1.0;
+    if (u_mask.x > 0.5) {
+        float wx = u_mask.z + v_uv.x * u_mask_sz.x;
+        float wy = u_mask.w + v_uv.y * u_mask_sz.y;
+        float ax = abs(wx - 960.0);
+        float fPx = clamp(u_mask.y > 1.0 ? u_mask.y : 52.0, 28.0, 160.0);
+        if (u_mask.x < 1.5) {
+            if (ax < 620.0 - fPx * 1.4 && wy > 112.0 + fPx * 1.2 && wy < 598.0 - fPx) {
+                ma = 1.0;
+            } else {
+                float halfW;
+                float invSec;
+                if (wy <= 360.0) {
+                    float u = clamp((360.0 - wy) * (1.0 / 237.0), 0.0, 1.4);
+                    halfW = 808.0 + u * (-42.11 + u * (-230.84 + u * (172.68 - 157.64 * u)));
+                    invSec = clamp(0.9935 + u * (-0.4654 - 0.1617 * u), 0.25, 1.0);
+                } else {
+                    float v = clamp((wy - 360.0) * (1.0 / 239.0), 0.0, 1.4);
+                    halfW = 808.0 + v * (-30.44 + v * (-144.06 + 18.44 * v));
+                    invSec = clamp(1.0045 + v * (-0.3488 + 0.0061 * v), 0.60, 1.0);
+                }
+                float sdSide = (ax - halfW) * invSec;
+                float tTop = clamp(ax * (1.0 / 560.0), 0.0, 1.4);
+                float topY = 86.0 + 26.0 * tTop * tTop;
+                float sdTop = topY - wy;
+                float tBot = clamp(ax * (1.0 / 560.0), 0.0, 1.0);
+                float botY = 606.0 - 8.0 * tBot * tBot;
+                float sdBot = wy - botY;
+                float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
+                float dayBoost = smoothstep(0.60, 0.90, luma);
+                float fSide = fPx * (1.0 + 0.35 * dayBoost);
+                float fTop = clamp(fPx * (0.85 + 0.25 * dayBoost), 24.0, 92.0);
+                float fBot = clamp(fPx * 0.85, 28.0, 64.0);
+                float nd = -smin_m(-(sdSide / fSide), -(sdTop / fTop), 0.45);
+                nd = -smin_m(-nd, -(sdBot / fBot), 0.45);
+                ma = 1.0 - smoothstep(-1.0, 0.0, nd);
+                ma = ma * (1.0 - 0.35 * dayBoost * (1.0 - ma));
+            }
+        } else {
+            float dy = (wy - 360.0) / 248.0;
+            float sdTop = 112.0 - wy;
+            float sdBot = wy - 608.0;
+            float fC = clamp(fPx * 0.85, 24.0, 88.0);
+            float aDy = sqrt(dy * dy + 0.025);
+            float halfW = 560.0 - 220.0 * aDy;
+            float dHalf = (-220.0 * (dy / aDy)) / 248.0;
+            float sdSide = (ax - halfW) / sqrt(1.0 + dHalf * dHalf);
+            float sd = -smin_m(-sdSide, -sdTop, 30.0);
+            sd = -smin_m(-sd, -sdBot, 30.0);
+            ma = 1.0 - smoothstep(-fC, 0.0, sd);
+        }
+        if (ma <= 0.002) discard;
+    }
+    gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), u_opacity * ma);
+})";
+
+const char *const kMaskBlockFragmentShader = R"(#version 100
+precision highp float;
+uniform sampler2D u_image;
+uniform vec2 u_size;
+uniform float u_opacity;
+uniform vec4 u_mask;
+uniform vec2 u_mask_sz;
+varying vec2 v_uv;
+float byte_of(float s) { return floor(s * 255.0 + 0.5); }
+float smin_m(float a, float b, float k) {
+    float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+    return mix(b, a, h) - k * h * (1.0 - h);
+}
+vec3 rgb565(float lo, float hi) {
+    float v = hi * 256.0 + lo;
+    float r = floor(v / 2048.0);
+    float g = floor(mod(v, 2048.0) / 32.0);
+    float b = mod(v, 32.0);
+    return vec3(r / 31.0, g / 63.0, b / 31.0);
+}
+void main() {
+    vec2 p = clamp(floor(v_uv * u_size), vec2(0.0), u_size - 1.0);
+    vec2 blk = floor(p / 4.0);
+    vec2 q = p - blk * 4.0;
+    vec2 tex = vec2(u_size.x * 0.5, u_size.y * 0.25);
+    vec4 e = texture2D(u_image, vec2(blk.x * 2.0 + 0.5, blk.y + 0.5) / tex);
+    vec4 s = texture2D(u_image, vec2(blk.x * 2.0 + 1.5, blk.y + 0.5) / tex);
+    vec3 c0 = rgb565(byte_of(e.r), byte_of(e.g));
+    vec3 c1 = rgb565(byte_of(e.b), byte_of(e.a));
+    float row = byte_of(q.y < 1.0 ? s.r : q.y < 2.0 ? s.g : q.y < 3.0 ? s.b : s.a);
+    float div = q.x < 1.0 ? 1.0 : q.x < 2.0 ? 4.0 : q.x < 3.0 ? 16.0 : 64.0;
+    float sel = mod(floor(row / div), 4.0);
+    vec3 c = sel < 0.5 ? c0 : sel < 1.5 ? c1 : sel < 2.5 ? (2.0 * c0 + c1) / 3.0 : (c0 + 2.0 * c1) / 3.0;
+    float ma = 1.0;
+    if (u_mask.x > 0.5) {
+        float wx = u_mask.z + v_uv.x * u_mask_sz.x;
+        float wy = u_mask.w + v_uv.y * u_mask_sz.y;
+        float ax = abs(wx - 960.0);
+        float fPx = clamp(u_mask.y > 1.0 ? u_mask.y : 52.0, 28.0, 160.0);
+        if (u_mask.x < 1.5) {
+            if (ax < 620.0 - fPx * 1.4 && wy > 112.0 + fPx * 1.2 && wy < 598.0 - fPx) {
+                ma = 1.0;
+            } else {
+                float halfW;
+                float invSec;
+                if (wy <= 360.0) {
+                    float u = clamp((360.0 - wy) * (1.0 / 237.0), 0.0, 1.4);
+                    halfW = 808.0 + u * (-42.11 + u * (-230.84 + u * (172.68 - 157.64 * u)));
+                    invSec = clamp(0.9935 + u * (-0.4654 - 0.1617 * u), 0.25, 1.0);
+                } else {
+                    float v = clamp((wy - 360.0) * (1.0 / 239.0), 0.0, 1.4);
+                    halfW = 808.0 + v * (-30.44 + v * (-144.06 + 18.44 * v));
+                    invSec = clamp(1.0045 + v * (-0.3488 + 0.0061 * v), 0.60, 1.0);
+                }
+                float sdSide = (ax - halfW) * invSec;
+                float tTop = clamp(ax * (1.0 / 560.0), 0.0, 1.4);
+                float topY = 86.0 + 26.0 * tTop * tTop;
+                float sdTop = topY - wy;
+                float tBot = clamp(ax * (1.0 / 560.0), 0.0, 1.0);
+                float botY = 606.0 - 8.0 * tBot * tBot;
+                float sdBot = wy - botY;
+                float luma = dot(c, vec3(0.299, 0.587, 0.114));
+                float dayBoost = smoothstep(0.60, 0.90, luma);
+                float fSide = fPx * (1.0 + 0.35 * dayBoost);
+                float fTop = clamp(fPx * (0.85 + 0.25 * dayBoost), 24.0, 92.0);
+                float fBot = clamp(fPx * 0.85, 28.0, 64.0);
+                float nd = -smin_m(-(sdSide / fSide), -(sdTop / fTop), 0.45);
+                nd = -smin_m(-nd, -(sdBot / fBot), 0.45);
+                ma = 1.0 - smoothstep(-1.0, 0.0, nd);
+                ma = ma * (1.0 - 0.35 * dayBoost * (1.0 - ma));
+            }
+        } else {
+            float dy = (wy - 360.0) / 248.0;
+            float sdTop = 112.0 - wy;
+            float sdBot = wy - 608.0;
+            float fC = clamp(fPx * 0.85, 24.0, 88.0);
+            float aDy = sqrt(dy * dy + 0.025);
+            float halfW = 560.0 - 220.0 * aDy;
+            float dHalf = (-220.0 * (dy / aDy)) / 248.0;
+            float sdSide = (ax - halfW) / sqrt(1.0 + dHalf * dHalf);
+            float sd = -smin_m(-sdSide, -sdTop, 30.0);
+            sd = -smin_m(-sd, -sdBot, 30.0);
+            ma = 1.0 - smoothstep(-fC, 0.0, sd);
+        }
+        if (ma <= 0.002) discard;
+    }
+    gl_FragColor = vec4(c, u_opacity * ma);
+})";
+
 VideoLayer::VideoLayer(uint32_t id, int target, uint64_t seq, crk::UploadPacer &pacer, int atlas_effect,
                        int block_effect, const VideoParams &p, int64_t now_ms, bool dictionary)
     : Layer(id, target, seq, pacer), p_(p), atlas_effect_(atlas_effect), block_effect_(block_effect),
@@ -307,7 +472,7 @@ void VideoLayer::occluded(const Coverage &cov, const Shown &s)
 void VideoLayer::occlude(Coverage *cov, const Shown &s)
 {
     /* Drawn at u_opacity, 0 until its first frame is written. */
-    if (g_ && s.drawn && opaque_ && s.opacity * s.fade >= 1.0f && !s.turned)
+    if (g_ && s.drawn && opaque_ && s.opacity * s.fade >= 1.0f && !s.turned && !edge_.has_mask())
         cov->add(box_of(s.rect));
 }
 
@@ -390,7 +555,7 @@ bool VideoLayer::attach(Graph *g, int64_t now_ms, std::string *err)
     hiding_ = shown_drawn_ = false;
     buffer_stale_ = true;
     opaque_ = false;
-    blocks_shown_ = parked_ = false;
+    blocks_shown_ = parked_ = masked_quads_ = false;
     first_ = true;
     refine_due_ms_ = -1;
     drawn_ = false;
@@ -449,21 +614,57 @@ bool VideoLayer::ensure_block_resources()
 
 bool VideoLayer::make_atlas_quads(Graph *g)
 {
+    const Rect r = drawn_params().rect;
     const float size[2] = {(float)p_.w, (float)p_.h}, zero = 0.0f;
-    atlas_quad_ = g->quad(atlas_effect_, drawn_params().rect);
-    return atlas_quad_ && g->turn(atlas_quad_, drawn_params().turn()) && g->texture(atlas_quad_, "u_image", atlas_buf_) &&
-           g->uniform(atlas_quad_, "u_size", size, 2) && g->uniform(atlas_quad_, "u_opacity", &zero, 1) &&
-           g->show(atlas_quad_, false) && g->order(atlas_quad_, order_);
+    const bool masked = edge_.has_mask() && mask_fx_[0] && (!p_.pan_blocks || mask_fx_[1]);
+    atlas_quad_ = g->quad(masked ? mask_fx_[0] : atlas_effect_, r);
+    bool ok = atlas_quad_ && g->turn(atlas_quad_, drawn_params().turn()) && g->texture(atlas_quad_, "u_image", atlas_buf_) &&
+              g->uniform(atlas_quad_, "u_size", size, 2) && g->uniform(atlas_quad_, "u_opacity", &zero, 1) &&
+              g->show(atlas_quad_, false) && g->order(atlas_quad_, order_);
+    if (ok && masked) {
+        const float mask[4] = {(float)edge_.mask_mode, (float)edge_.mask_feather, (float)r.x, (float)r.y};
+        const float mask_sz[2] = {(float)r.w, (float)r.h};
+        ok = g->uniform(atlas_quad_, "u_mask", mask, 4) && g->uniform(atlas_quad_, "u_mask_sz", mask_sz, 2);
+    }
+    masked_quads_ = ok && masked;
+    return ok;
 }
 
 bool VideoLayer::make_block_quads(Graph *g)
 {
+    const Rect r = drawn_params().rect;
     const float size[2] = {(float)p_.w, (float)p_.h}, zero = 0.0f;
-    block_quad_ = g->quad(block_effect_, drawn_params().rect);
-    return block_quad_ && g->turn(block_quad_, drawn_params().turn()) && g->texture(block_quad_, "u_image", block_buf_[0]) &&
-           (!dictionary_ || g->uniform(block_quad_, "u_indexed", &zero, 1)) &&
-           g->uniform(block_quad_, "u_size", size, 2) && g->uniform(block_quad_, "u_opacity", &zero, 1) &&
-           g->show(block_quad_, false) && g->order(block_quad_, order_ + 1);
+    const bool masked = !dictionary_ && edge_.has_mask() && mask_fx_[1] && (p_.always_packed || mask_fx_[0]);
+    block_quad_ = g->quad(masked ? mask_fx_[1] : block_effect_, r);
+    bool ok = block_quad_ && g->turn(block_quad_, drawn_params().turn()) && g->texture(block_quad_, "u_image", block_buf_[0]) &&
+              (!dictionary_ || g->uniform(block_quad_, "u_indexed", &zero, 1)) &&
+              g->uniform(block_quad_, "u_size", size, 2) && g->uniform(block_quad_, "u_opacity", &zero, 1) &&
+              g->show(block_quad_, false) && g->order(block_quad_, order_ + 1);
+    if (ok && masked) {
+        const float mask[4] = {(float)edge_.mask_mode, (float)edge_.mask_feather, (float)r.x, (float)r.y};
+        const float mask_sz[2] = {(float)r.w, (float)r.h};
+        ok = g->uniform(block_quad_, "u_mask", mask, 4) && g->uniform(block_quad_, "u_mask_sz", mask_sz, 2);
+    }
+    if (p_.always_packed)
+        masked_quads_ = ok && masked;
+    return ok;
+}
+
+void VideoLayer::set_mask()
+{
+    if (!g_ || (!atlas_quad_ && !block_quad_) || !masked_quads_)
+        return;
+    const Rect r = drawn_params().rect;
+    const float mask[4] = {(float)edge_.mask_mode, (float)edge_.mask_feather, (float)r.x, (float)r.y};
+    const float mask_sz[2] = {(float)r.w, (float)r.h};
+    if (atlas_quad_) {
+        g_->uniform(atlas_quad_, "u_mask", mask, 4);
+        g_->uniform(atlas_quad_, "u_mask_sz", mask_sz, 2);
+    }
+    if (block_quad_) {
+        g_->uniform(block_quad_, "u_mask", mask, 4);
+        g_->uniform(block_quad_, "u_mask_sz", mask_sz, 2);
+    }
 }
 
 void VideoLayer::drop_quads()
@@ -473,14 +674,41 @@ void VideoLayer::drop_quads()
     drop_edge_quads();
 }
 
-bool VideoLayer::set_edge(const VideoEdge &e, int atlas_effect, int block_effect)
+bool VideoLayer::set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas, int mask_block)
 {
-    if (e == edge_ && (!e.on() || (atlas_effect == edge_fx_[0] && block_effect == edge_fx_[1])))
+    if (dictionary_)
+        mask_block = 0;   /* the dictionary's blocks have no masked shader: no mask (make_atlas_quads needs both) */
+    if (e == edge_ && (!e.on() || (atlas_effect == edge_fx_[0] && block_effect == edge_fx_[1])) &&
+        (!e.has_mask() || (mask_atlas == mask_fx_[0] && mask_block == mask_fx_[1])))
         return false;
     edge_ = e;
     edge_fx_[0] = atlas_effect;
     edge_fx_[1] = block_effect;
+    mask_fx_[0] = mask_atlas;
+    mask_fx_[1] = mask_block;
     if (g_) {
+        const bool want_mask = edge_.has_mask() && (p_.always_packed ? (mask_fx_[1] != 0) : (mask_fx_[0] != 0 && (!p_.pan_blocks || mask_fx_[1] != 0)));
+        if (want_mask != masked_quads_ && (atlas_quad_ || block_quad_)) {
+            if (atlas_quad_) {
+                g_->drop_quad(atlas_quad_);
+                atlas_quad_ = 0;
+            }
+            if (block_quad_) {
+                g_->drop_quad(block_quad_);
+                block_quad_ = 0;
+            }
+            if (!p_.always_packed && atlas_buf_)
+                make_atlas_quads(g_);
+            if ((p_.always_packed || p_.pan_blocks) && block_buf_[0]) {
+                make_block_quads(g_);
+                if (block_quad_ && block_bank_)
+                    g_->texture(block_quad_, "u_image", block_buf_[block_bank_]);
+            }
+            show_quads(blocks_shown_);
+            set_opacity();
+        } else if (masked_quads_) {
+            set_mask();
+        }
         drop_edge_quads();
         make_edge_quads();
     }
@@ -561,7 +789,7 @@ void VideoLayer::detach(bool drop)
     atlas_buf_ = atlas_quad_ = block_quad_ = 0;
     edge_quad_[0][0] = edge_quad_[0][1] = edge_quad_[1][0] = edge_quad_[1][1] = 0;
     block_buf_[0] = block_buf_[1] = 0;
-    blocks_shown_ = parked_ = false;
+    blocks_shown_ = parked_ = masked_quads_ = false;
     drawn_ = false;
     refine_due_ms_ = -1;
     staged_ = Staged();
@@ -646,6 +874,7 @@ void VideoLayer::place()
         drop_edge_quads();
         make_edge_quads();
     }
+    set_mask();
     set_opacity();
 }
 

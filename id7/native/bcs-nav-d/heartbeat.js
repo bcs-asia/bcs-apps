@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 BCS Automotive Solutions
 'use strict';
-/* The turn card's heartbeat, as bcs-nav-map's src/heartbeat.h (the same numbers): entering 500 m 2 beats, 300 m
- * 3 beats, 100 m a beat every 0.9 s until the turn; lub-dub (a strong swell, then a smaller one). scale(now): the
- * card layer's sx / sy about its centre, 1 at rest. */
-const PERIOD = 900;
+/* The turn card's impulse, as bcs-nav-map's src/heartbeat.h (the same numbers; 1.2.3, it was a repeating lub-dub):
+ * one impulse when the card turns amber (entering 300 m) and one when it turns red (entering 100 m), a fast swell
+ * easing back to rest, never bouncing back. scale(now): the card layer's sx / sy about its centre, 1 at rest. */
+const PERIOD = 900;   // kept for the exports
+const IMPULSE_MS = 600;
 
 function distanceM(s) {
     const m = /^\s*(\d+(?:[.,]\d+)?)\s*(km|mi|ft|yd|m)\b/i.exec(String(s || ''));
@@ -22,15 +23,15 @@ class Heartbeat {
         this.kind = kind; this.road = road;
         if (m >= 0) this.lastM = m;
         if (!live) { this.zone = 0; this.beats = 0; return; }
-        if (z > this.zone) { this.zone = z; this.start = now; this.beats = z === 1 ? 2 : z === 2 ? 3 : -1; }
+        if (z > this.zone) { this.zone = z; this.start = now; this.beats = z >= 2 ? 1 : 0; }
     }
-    beating(now) { return this.beats !== 0 && (this.beats < 0 || now - this.start < this.beats * PERIOD); }
+    beating(now) { return this.beats !== 0 && now - this.start < IMPULSE_MS; }
     scale(now) {
         if (!this.beating(now)) return 1;
-        const t = ((now - this.start) % PERIOD) / 1000, bump = (x, c, w) => Math.exp(-((x - c) / w) * ((x - c) / w));
-        const amp = this.zone >= 3 ? 1 : this.zone === 2 ? 0.85 : 0.7;
-        return 1 + amp * (0.11 * bump(t, 0.10, 0.055) + 0.06 * bump(t, 0.32, 0.06));
+        const t = (now - this.start) / 1000, a = this.zone >= 3 ? 0.16 : 0.12;
+        const q = t / (IMPULSE_MS / 1000), tail = 1 - q * q * q * q;   // to exactly 1, no step
+        return 1 + a * (1 - Math.exp(-t / 0.04)) * Math.exp(-t / 0.17) * tail;
     }
 }
 
-module.exports = { Heartbeat, distanceM, zoneOf, PERIOD };
+module.exports = { Heartbeat, distanceM, zoneOf, PERIOD, IMPULSE_MS };

@@ -248,13 +248,11 @@ mgu.run({
             y += 98;
             const sw = 400;
             label(x0, y, 'Map size on the cluster'); segment(cv, 'size', x0, y + 12, sw, s.size, s.cluster === 'map');
-            // full size: smaller (-) or bigger (+); 1.2.0: always shown with the cluster's map (greyed until Full),
-            // bigger keys, its own label ("I don't see the option" on 1.1.0: it showed only once Full was on)
-            if (s.cluster === 'map') {
-                const full = s.size === 'full', kx = x0 + sw + 20, ky = y + 12;
-                key(cv, kx, ky, 72, 'minus', 'ring:in', () => set('ring_inset', Math.min(M.RING.max, s.ring_inset + M.RING.step)), full && s.ring_inset < M.RING.max);
-                key(cv, kx + 84, ky, 72, 'plus', 'ring:out', () => set('ring_inset', Math.max(-M.RING.max, s.ring_inset - M.RING.step)), full && s.ring_inset > -M.RING.max);
-                label(kx, y, 'Full size: smaller / bigger' + (s.ring_inset ? ' (' + (s.ring_inset > 0 ? '-' : '+') + Math.abs(s.ring_inset) + ')' : ''));
+            // 1.3.0: full size is Cockpit+'s full view; its edge into the dials tight, normal or wide
+            if (s.cluster === 'map' && s.size === 'full') {
+                y += 86;
+                label(x0, y, 'Full size: edge into the dials');
+                segment(cv, 'edge', x0, y + 12, colW, s.edge, true);
             }
             // the HUD page, and the logs
             y += 86;
@@ -271,9 +269,7 @@ mgu.run({
             ry += 70;
             toggle(cv, 'hud_card', rx, ry, 'Turn card & ETA on the HUD', s.hud_card, s.hud !== 'video' && mapOn, () => set('hud_card', !s.hud_card));
             ry += 70;
-            // 1.2.1: full size keeps the cluster's own side displays (the speed; the BC button's info) showing through
-            toggle(cv, 'sides', rx, ry, 'Full size: show speed & BC info', s.sides, s.cluster === 'map' && s.size === 'full', () => set('sides', !s.sides));
-            ry += 70;
+
             const lines = [];
             lines.push(['CarPlay map: ' + woc.statusText().replace(/^Status: /, ''), C.text]);
             const aa = woc.aaStatusText ? woc.aaStatusText().replace(/^Status: /, '') : '';
@@ -303,7 +299,7 @@ mgu.run({
             // the bottom line: what to know about the choice made
             const room = footer(cv, x0, bottom) - x0;
             const note = M.anyVideo(s) && M.videoLine(svc.status) ? M.videoLine(svc.status)
-                : s.cluster === 'map' && s.size === 'full' ? 'Full size: the map fills the middle and fades into the dials; - and + make it smaller or bigger. The cluster hides its own media list meanwhile.'
+                : s.cluster === 'map' && s.size === 'full' ? 'Full size: the map fills the middle and fades into the dials (Cockpit+\'s full view). The cluster hides its own side displays meanwhile.'
                     : on ? 'Set Instrument cluster › Central display area to Map view for the map.' : 'BCS NAV is off: the cluster and the HUD show BMW\'s own content.';
             if (note) cv.text(fit(cv, note, 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
         }

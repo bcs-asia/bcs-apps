@@ -2071,8 +2071,24 @@ function revert(noRestart, dropBackup, done) { revertFile(CP, noRestart, dropBac
 /* The plan's arguments for the patcher: the panel and the sink of the
  * mode (avb: the stock sink; udp: the stream sink this tool receives;
  * fifo: the file:// FIFO). */
+/* BCS NAV 1.3.0, from Cockpit+ (COCKPIT_FULLVIEW_RES): the cluster's stream at 1632x720 with its safe area in the
+ * middle (560x500+536+110), where the dials leave the map seen; for the high panel (the KOMBI's). */
+var FULLVIEW_RES = ['--res', '1632x720', '--safe', '560x500+536+110'];
+var OLD_SAFE = ['840x570+396+40', '690x490+380+110', '504x368+286+72', '8x368+534+72', '12x552+801+108'];
+function fullviewKeepArgs(rawArgs) {
+    var out = rawArgs.slice();
+    var pi = out.indexOf('--panel');
+    if (pi !== -1 && out[pi + 1] !== 'high') return out;
+    var ri = out.indexOf('--res');
+    if (ri === -1) out.push('--res', '1632x720');
+    else if (out[ri + 1] === '1088x480') out[ri + 1] = '1632x720';
+    var si = out.indexOf('--safe');
+    if (si === -1) out.push('--safe', '560x500+536+110');
+    else if (si + 1 < out.length && OLD_SAFE.indexOf(out[si + 1]) !== -1) out[si + 1] = '560x500+536+110';
+    return out;
+}
 function planArgs(panel, mode) {
-    var args = ['--panel', panel];
+    var args = ['--panel', panel].concat(panel === 'high' ? FULLVIEW_RES : []);
     if (mode === 'udp') args.push('--sink', 'udp://127.0.0.1:' + UDP_PORT + '?mime_type=video/H264');
     else if (mode !== 'avb') args.push('--capture', FIFO);
     return args;
@@ -2335,7 +2351,7 @@ function inmemHook(which, cb) {
          * enabled plan was made with), with this version's edits. Any build
          * whose sites the patcher finds and verifies is planned, on trial
          * until it ran healthy on this car. */
-        var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? rec.args : null;
+        var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? fullviewKeepArgs(rec.args) : null;
         inmemApply(CP, keep || planArgs('high', 'avb'), true, function (err, roErr, activation, conflict2, why) {
             if (roErr) log('WARNING: ' + roErr.message + ' — the next head-unit start mounts / read-only again');
             if (conflict2) { out(0, 'carplay left as it is: ' + conflict2, conflict2); return; }
