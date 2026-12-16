@@ -24,6 +24,8 @@ namespace crk {
 
 constexpr uint32_t kMapAreaWidth = 1088;
 constexpr uint32_t kMapAreaHeight = 480;
+constexpr uint32_t kMaxMapTexWidth = 1632;
+constexpr uint32_t kMaxMapTexHeight = 720;
 
 /* Scene pixels. The quad is centred on both axes, so y is the same measured
  * from the top or (as the scene's camera does) from the bottom. */

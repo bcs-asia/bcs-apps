@@ -14,7 +14,7 @@
  * Inputs
  *   the app       /run/bcs-nav-d/ctl.sock (0660, group tm_oap_app), newline-delimited JSON:
  *                   {"cmd":"hello","app":"1.0.0"}
- *                   {"cmd":"set","cluster":"map|video|off","hud":"map|video|off","size":"normal|full","ring_inset":-60..60,"sides":true|false,
+ *                   {"cmd":"set","cluster":"map|video|off","hud":"map|video|off","size":"normal|full","ring_inset":-60..60,"edge":"tight"|"normal"|"wide",
  *                    "card":"top|bottom|off","hud_card":true|false,
  *                    "hud_pct":0|30..85,"hud_x":-400..400,"hud_y":-400..400}   (saved; any subset)
  *                   {"cmd":"drive","parked":true|false}   the app's heartbeat, at least once every 2 s; video only
@@ -161,7 +161,7 @@ class Service {
         switch (m && m.cmd) {
         case 'hello': log('app ' + String(m.app || '?')); this.send(c, this.statusOf()); return;
         case 'set': {
-            const next = L.clean(Object.assign({}, this.s, pick(m, ['cluster', 'hud', 'size', 'card', 'hud_card', 'hud_pct', 'hud_x', 'hud_y', 'ring_inset', 'sides'])));
+            const next = L.clean(Object.assign({}, this.s, pick(m, ['cluster', 'hud', 'size', 'card', 'hud_card', 'hud_pct', 'hud_x', 'hud_y', 'ring_inset', 'sides', 'edge'])));
             if (JSON.stringify(next) !== JSON.stringify(this.s)) {
                 this.s = next;
                 writeJson(this.settingsFile, this.s);
@@ -305,7 +305,9 @@ class Service {
         // the map hosted there
         if (p.host) {
             const r = p.host.rect, q = p.host.part;
-            this.cr.host('panel', { target: 'map', x: r.x, y: r.y, w: r.w, h: r.h, src_x: q.src_x, src_y: q.src_y, src_w: q.src_w, src_h: q.src_h });
+            const o = { target: 'map', x: r.x, y: r.y, w: r.w, h: r.h, src_x: q.src_x, src_y: q.src_y, src_w: q.src_w, src_h: q.src_h };
+            if (p.host.mask_mode) { o.mask_mode = p.host.mask_mode; o.mask_feather = p.host.mask_feather; }   // 1.3.0 (Cockpit+)
+            this.cr.host('panel', o);
             this.hosted = true;
         } else if (this.hosted) { this.cr.unhost('map'); this.hosted = false; this.hosting = { state: '', reason: '' }; }
         // the cards

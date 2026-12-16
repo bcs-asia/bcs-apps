@@ -966,6 +966,9 @@ private:
     int edge_fx_[3] = {};   /* atlas, direct blocks, indexed blocks */
     bool edge_tried_ = false;
     bool edge_effects();
+    int mask_fx_[2] = {0, 0};   /* BCS NAV 1.3.0 (Cockpit+): kMaskAtlasFragmentShader, kMaskBlockFragmentShader */
+    bool mask_tried_ = false;
+    bool mask_effects();
     /* The edge of the host whose rect holds e's video on target ti, or none. */
     VideoEdge edge_for(int ti, const Entry &e) const;
     int cut_fx_ = 0;   /* the cut-outs' quads (cutout()), compiled at the first */

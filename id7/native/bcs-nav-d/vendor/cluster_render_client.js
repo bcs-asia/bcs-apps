@@ -786,6 +786,8 @@ class ClusterRender extends EventEmitter {
         }
         if (opts.edge_top || opts.edge_bottom)
             ['edge_top', 'edge_bottom', 'edge_fade', 'edge_dim', 'edge_blur'].forEach((k) => { m[k] = opts[k] || 0; });
+        /* BCS NAV 1.3.0 (Cockpit+): the KOMBI4 dial mask, to a service whose hello says host_mask */
+        if (opts.mask_mode) { m.mask_mode = opts.mask_mode; m.mask_feather = opts.mask_feather || 52; }
         return m;
     }
 

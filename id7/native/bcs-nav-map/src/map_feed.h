@@ -407,6 +407,9 @@ private:
      * held_new_ (else the layer's last), never a whole picture. */
     OutputPart held_part_;
     const char *unpacked_why_ = nullptr;   /* why always_packed did not apply, as last logged */
+    /* COCKPIT_NATIVE_MAP_ZOOM */
+    uint32_t native_zoom_pct_ = 140;
+    int64_t last_zoom_check_ms_ = 0;
     /* every target's state as the renderer last reported it on this
      * connection: it reports a target's again only when it changes */
     std::map<std::string, std::string> target_states_;

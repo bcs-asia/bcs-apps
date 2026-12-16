@@ -484,6 +484,16 @@ int serve(Config cfg)
     hc.geo.ahead.ymin = (int)cfg.num("hud_route_bright_ymin");
     hc.geo.car_x = (unsigned)cfg.num("hud_geo_car_x");
     hc.geo.car_y = (unsigned)cfg.num("hud_geo_car_y");
+    /* BCS NAV 1.3.0: these were measured on a 1088x480 frame; the stream is Cockpit+'s 1632x720 with its safe area
+     * 560x500+536+110, where iOS keeps the car: x scaled (the middle stays the middle), y into the safe area's rows */
+    if (vc.tex_width == 1632 && vc.tex_height == 720) {
+        auto sx = [](unsigned x) { return (unsigned)((x * 3u + 1u) / 2u); };
+        auto sy = [](unsigned y) { return 110u + (unsigned)((y * 500u + 240u) / 480u); };
+        hc.map.car_x = sx(hc.map.car_x), hc.map.car_y = sy(hc.map.car_y);
+        hc.geo.car_x = sx(hc.geo.car_x), hc.geo.car_y = sy(hc.geo.car_y);
+        hc.route.min_px = (hc.route.min_px * 3u + 1u) / 2u;
+        hc.roi.x = sx(hc.roi.x), hc.roi.w = sx(hc.roi.w), hc.roi.y = sy(hc.roi.y) - 110u, hc.roi.h = std::min(720u, (hc.roi.h * 3u + 1u) / 2u);
+    }
 
     if (hud_bad) {
         log_warn("Waze turns off: a hud_ setting above is wrong; the map runs without them");
@@ -547,6 +557,7 @@ int serve(Config cfg)
     bool map_aa = false;   /* the map is Android Auto's, as far as can be told */
     Maneuver card_file_m;   /* BCS NAV: card.json as last written */
     int64_t waze_sampled_ms = -1000000;
+    std::vector<uint8_t> whole;   /* 1.3.0: full size's band put back in a whole frame, for the map's arrow */
     Maneuver guided_m, waze_m;   /* BCS NAV: the route box's last, and the Waze card's as shown */
     bcs::WazeHold<Reading> waze_hold;
     const bool stream_log = cfg.num("carplay_stream_log") != 0;
@@ -668,6 +679,20 @@ int serve(Config cfg)
              * for the map's own arrow and route, when it is the whole tex_size atlas */
             if (!part.set() && frame.size() >= (size_t)vc.tex_width * vc.tex_height) {
                 waze.sample(frame.data(), vc.tex_width, vc.tex_height, now);
+                waze_sampled_ms = now;
+            } else if (part.set() && part.dw == part.w && part.dh == part.h && part.x == 0 && part.w == vc.tex_width &&
+                       part.y + part.h <= vc.tex_height && now - waze_sampled_ms >= (int64_t)hc.sample_ms &&
+                       frame.size() >= (size_t)part.w * part.h * 3 / 2) {
+                /* 1.3.0: full size sends the stream's band (Cockpit+'s rows 76-616), 1:1: put back at its rows in one
+                 * kept I420 frame (zeros round it), so the map's arrow and route are read in full size too; only when
+                 * a sample is due */
+                const size_t W = vc.tex_width, H = vc.tex_height, pw = part.w, ph = part.h;
+                if (whole.size() != W * H * 3 / 2) whole.assign(W * H * 3 / 2, 0);
+                std::memcpy(&whole[W * part.y], frame.data(), pw * ph);
+                const size_t cw = W / 2, cy = part.y / 2, ch = ph / 2;
+                for (int plane = 0; plane < 2; plane++)
+                    std::memcpy(&whole[W * H + plane * cw * (H / 2) + cw * cy], frame.data() + pw * ph + plane * (pw / 2) * ch, cw * ch);
+                waze.sample(whole.data(), vc.tex_width, vc.tex_height, now);
                 waze_sampled_ms = now;
             }
             if (same)

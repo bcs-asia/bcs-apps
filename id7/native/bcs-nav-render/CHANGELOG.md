@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 (BCS NAV 1.3.0)
+
+- From Cockpit+ (Hyperionism/idrive7-cockpit-plus, native/fullview-patch.js): map textures up to 1632x720; a host's
+  video drawn through the KOMBI4 dial mask (host keys mask_mode 1-3, mask_feather 28-160; hello host_mask 1): the
+  atlas's and the direct packed blocks' shaders with the mask's alpha, discarded where hidden, compiled only when
+  a host asks; a dictionary-packed 1088x480 map is not masked. Ported by hand where this fork differs (the
+  dictionary's third block effect).
+
 ## Unreleased
 
 ## 0.9.8 (BCS NAV)

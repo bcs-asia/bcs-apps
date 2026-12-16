@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 BCS Automotive Solutions
-/* BCS NAV: the turn card's heartbeat. As the next turn comes closer, the card beats like a heart (lub-dub: a strong
- * swell, then a smaller one) so a glance catches it:
- *   entering 500 m: 2 beats, entering 300 m: 3 beats, entering 100 m: it beats every 0.9 s until the turn.
- * A new manoeuvre or a distance growing again (a reroute) starts over. Distances the navigation gives in ft / yd / mi
+/* BCS NAV: the turn card's impulse (1.2.3; it was a repeating lub-dub heartbeat). One impulse when the card's colour
+ * changes to amber (entering 300 m) and one when it changes to red (entering 100 m): a fast swell (40 ms) easing
+ * back to rest (about 0.6 s), never below its size and never bouncing back. Nothing far off or within 500 m (cyan,
+ * teal). A new manoeuvre or a distance growing again (a reroute) starts over. Distances the navigation gives in ft / yd / mi
  * count in metres. scale(now) is the card's size factor (1: at rest), for its layer's sx / sy about its centre. */
 #ifndef BCS_HEARTBEAT_H
 #define BCS_HEARTBEAT_H
@@ -74,20 +74,23 @@ public:
         if (z > zone_) {
             zone_ = z;
             start_ = now;
-            beats_ = z == 1 ? 2 : z == 2 ? 3 : -1;   // -1: until the turn
+            beats_ = z >= 2 ? 1 : 0;   // an impulse on turning amber and on turning red only
         }
     }
 
-    bool beating(int64_t now) const { return beats_ != 0 && (beats_ < 0 || now - start_ < (int64_t)beats_ * kPeriodMs); }
+    static const int kImpulseMs = 600;
 
+    bool beating(int64_t now) const { return beats_ != 0 && now - start_ < kImpulseMs; }
+
+    /* 1 + a * (1 - e^(-t/40 ms)) * e^(-t/170 ms) * (1 - (t/600 ms)^4): one hump, back to 1 smoothly at kImpulseMs */
     float scale(int64_t now) const
     {
         if (!beating(now))
             return 1.0f;
-        const float t = (float)((now - start_) % kPeriodMs) / 1000.0f;
-        auto bump = [](float x, float c, float w) { const float d = (x - c) / w; return std::exp(-d * d); };
-        const float amp = zone_ >= 3 ? 1.0f : zone_ == 2 ? 0.85f : 0.7f;
-        return 1.0f + amp * (0.11f * bump(t, 0.10f, 0.055f) + 0.06f * bump(t, 0.32f, 0.06f));
+        const float t = (float)(now - start_) / 1000.0f;
+        const float a = zone_ >= 3 ? 0.16f : 0.12f;
+        const float q = t / (kImpulseMs / 1000.0f), tail = 1.0f - q * q * q * q;   /* to exactly 1, no step */
+        return 1.0f + a * (1.0f - std::exp(-t / 0.04f)) * std::exp(-t / 0.17f) * tail;
     }
 
     int zone() const { return zone_; }

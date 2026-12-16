@@ -295,7 +295,8 @@ function resState(buf, r) {
     if (!r.ok) return { state: 'unknown', reason: r.reason };
     var g = readRes(buf, r);
     var inside = g.w > 0 && g.h > 0 && g.safew > 0 && g.safeh > 0 && g.safex + g.safew <= g.w && g.safey + g.safeh <= g.h;
-    var ours = g.mmw === RES_DEFAULT.mmw && g.mmh === RES_DEFAULT.mmh;
+    var ours = (g.mmw === RES_DEFAULT.mmw && g.mmh === RES_DEFAULT.mmh) ||
+        (g.w === 1632 && g.h === 720 && g.mmw === 207 && g.mmh === 92);
     if (inside && !ours && g.mmw > 0 && g.mmh > 0) return { state: 'original', res: g };
     if (inside && ours && g.viewx === 0 && g.viewy === 0) return { state: 'patched', res: g };
     return { state: 'unknown', reason: 'resolution: geometry not recognised', res: g };
@@ -512,7 +513,11 @@ function resFor(panel, res, safe, mapAlone) {
             die('--res ' + res + ' out of range: width 16..1920, height 16..1080, both even (H.264)');
     }
     var d = safeArea.defaultSafe(w, h, mapAlone);
-    var g = { w: w, h: h, mmw: RES_DEFAULT.mmw, mmh: RES_DEFAULT.mmh, safew: d.safew, safeh: d.safeh, safex: d.safex, safey: d.safey };
+    /* BCS NAV 1.3.0, from Cockpit+ (COCKPIT_PROPORTIONAL_MM): about 200 PPI at 1632x720 (207x92 mm), so iOS stays
+     * on @2x instead of @3x */
+    var mmw = (w === 1632 && h === 720) ? 207 : RES_DEFAULT.mmw;
+    var mmh = (w === 1632 && h === 720) ? 92 : RES_DEFAULT.mmh;
+    var g = { w: w, h: h, mmw: mmw, mmh: mmh, safew: d.safew, safeh: d.safeh, safex: d.safex, safey: d.safey };
     if (safe === 'full') {
         g.safew = w; g.safeh = h; g.safex = 0; g.safey = 0;
     } else if (safe !== undefined) {

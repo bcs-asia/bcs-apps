@@ -52,9 +52,12 @@ function mgvf(file, w, h, seq, format) {
     let p = L.plan({ s: s, parked: true, video: null, card: null });
     assert.ok(!p.full && !p.host && !p.video.length, 'normal map: Maps on cluster draws it, nothing of ours');
     p = L.plan({ s: L.clean({ size: 'full' }), card: { kind: 'left' } });
-    assert.deepStrictEqual(p.full, L.RING_RECT, 'full: inside the meter rings');
-    assert.deepStrictEqual(p.ring, L.RING_RECT, 'with the ring erase over it');
-    assert.deepStrictEqual(p.host.part, { src_x: 0, src_y: 122, src_w: 1088, src_h: 350 }, 'the map\'s low band (its car), cut to the rect\'s shape');
+    // 1.3.0: Cockpit+'s full view: the 1632x720 stream at 144,76 1632x540, its invisible rows cut, the dial mask
+    assert.deepStrictEqual(p.full, { x: 144, y: 76, w: 1632, h: 540 }, 'full: Cockpit+\'s full view rect');
+    assert.ok(!p.ring, 'no erase layer: the renderer masks the map itself');
+    assert.deepStrictEqual(p.host.part, { src_x: 0, src_y: 76, src_w: 1632, src_h: 540 }, 'the stream\'s rows the mask shows');
+    assert.ok(p.host.mask_mode === 1 && p.host.mask_feather === 36, 'the dial mask, a tight edge by default');
+    assert.strictEqual(L.plan({ s: L.clean({ size: 'full', edge: 'wide' }) }).host.mask_feather, 84, 'a wide edge');
     assert.ok(p.fullCard && p.hudCard, 'cards on the full map and the HUD');
     p = L.plan({ s: L.clean({ size: 'full', cluster: 'off', hud: 'map' }) });
     assert.ok(!p.full, 'HUD only: no full size on the cluster');
@@ -72,12 +75,12 @@ function mgvf(file, w, h, seq, format) {
     // 1.2.0: Cockpit+'s shape: the middle in, the panel's far sides, top and bottom out; an inset shrinks it
     // 1.2.1: taken in off the dials' numbers, a 20 px fade, windows for the cluster's side displays
     assert.ok(L.inRing(960, 400) && L.inRing(800, 500) && !L.inRing(200, 360) && !L.inRing(1730, 360) && !L.inRing(960, 60) && !L.inRing(960, 680), 'the shape');
-    assert.ok(!L.inRing(500, 360) && !L.inRing(1370, 300) && L.inRing(500, 360, 0, false) && L.inRing(1370, 300, 0, false), 'the side displays show through (sides off: the map)');
+    assert.ok(L.inRing(500, 360) && L.inRing(1370, 300), '1.3.0: no side windows (black on the car)');
     assert.ok(L.inRing(200, 360, -60, false) && !L.inRing(200, 360, 0, false), 'bigger (-60) takes its edge out');
     const ru = L.ringUniforms(L.RING_RECT, 0);
     assert.deepStrictEqual(ru.u_feather, [20], 'a 20 px fade');
-    assert.strictEqual(ru.u_win.v.length, 8, 'two windows (vec4)');
-    assert.strictEqual(L.clean({}).sides, true, 'sides on by default');
+    assert.strictEqual(L.clean({}).sides, false, 'no side windows');
+    assert.strictEqual(L.clean({}).edge, 'tight', 'a tight edge by default');
     p = L.plan({ s: L.clean({ cluster: 'video', hud: 'video' }), parked: true, video: { w: 1600, h: 520 }, targets: 'hud:480x240' });
     assert.deepStrictEqual(p.video.map((v) => v.target), ['map', 'hud'], 'parked: on the map slot and the HUD');
     assert.ok(p.video[1].rect.w <= 480 && p.video[1].rect.h <= 240, 'fitted into the F Series HUD');
@@ -143,18 +146,16 @@ function mgvf(file, w, h, seq, format) {
         await sleep(1200);
         fs.writeFileSync(F('card.json'), JSON.stringify(Object.assign({}, card, { distance: '250 m', road: 'Jalan Ampang' })));
         await until(() => r.msgs.some((m) => m.op === 'set' && m.ref === hud.ref && m.sx > 1.05), 3000, 'the card beats');
-        await until(() => r.lastSet(hud.ref).sx === 1, 4000, 'and rests after its 3 beats');
-        console.log('ok   heartbeat: the HUD card beats within 300 m, then rests');
+        await until(() => r.lastSet(hud.ref).sx === 1, 4000, 'and rests after its impulse');
+        console.log('ok   impulse: the HUD card swells once on turning amber (300 m), then rests');
     }
     // full size: the backdrop, the host, the card on the panel
     say({ cmd: 'set', size: 'full' });
     await until(() => r.ops('host').length, 2000, 'the map hosted');
-    const RR = L.RING_RECT;
-    assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: RR.x, y: RR.y, w: RR.w, h: RR.h, src_x: 0, src_y: 122, src_w: 1088, src_h: 350, shown: 1 });
-    await until(() => r.layer((m) => m.target === 'panel' && m.kind === 'effect'), 2000, 'the ring erase');
-    const ring = r.layer((m) => m.target === 'panel' && m.kind === 'effect');
-    assert.deepStrictEqual([ring.blend_src, ring.blend_dst, ring.blend_src_alpha, ring.blend_dst_alpha, ring.z], ['zero', 'one_minus_src_alpha', 'zero', 'one_minus_src_alpha', 15], 'destination out, over the map');
-    await until(() => r.msgs.some((m) => m.op === 'uniform' && m.ref === ring.ref && m.name === 'u_feather'), 2000, 'its ring');
+    // 1.3.0: Cockpit+'s full view: the stream's band hosted through the renderer's dial mask, no erase layer
+    assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: 144, y: 76, w: 1632, h: 540, src_x: 0, src_y: 76, src_w: 1632, src_h: 540, shown: 1, mask_mode: 1, mask_feather: 36 });
+    await new Promise((res) => setTimeout(res, 300));
+    assert.ok(!r.layer((m) => m.target === 'panel' && m.kind === 'effect'), 'no erase layer over the map');
     const bg = r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.iw === 8);
     assert.ok(bg, 'the black backdrop');
     const bgPx = r.msgs.find((m) => m.op === 'pixels' && m.ref === bg.ref);

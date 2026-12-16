@@ -39,6 +39,22 @@ bool target_size(const std::string &targets, const std::string &name, uint32_t *
 const char *const kOddSize = "its size is not a multiple of 4";
 const char *const kNotTaken = "the cluster renderer does not take it";
 
+uint32_t read_cockpit_native_zoom_pct()
+{
+    static const char *const kPaths[] = {"/dev/shm/bcs-nav-native-zoom", "/run/bcs-nav-map/native-zoom"};   /* BCS NAV 1.3.0 */
+    for (size_t i = 0; i < 2; i++) {
+        FILE *fp = std::fopen(kPaths[i], "r");
+        if (!fp)
+            continue;
+        unsigned val = 0;
+        const int ok = std::fscanf(fp, "%u", &val);
+        std::fclose(fp);
+        if (ok == 1 && val >= 100 && val <= 150)
+            return (uint32_t)val;
+    }
+    return 140;
+}
+
 }  // namespace
 
 MapFeed::MapFeed(const FeedConfig &cfg)
@@ -217,6 +233,33 @@ void MapFeed::make_layer()
         shape_.level_bits = cfg_.scaled_level_bits;
         shape_.radius = cfg_.hud_round_corners ? (sh / 12 > 6 ? sh / 12 : 6) : 0;
         shape_.black = cfg_.hud_black_background;
+    /* COCKPIT_NATIVE_MAP_ZOOM */
+    } else if (cfg_.target == "map" && !cfg_.rect.set() && cfg_.video.w > sw && cfg_.video.h > sh && sw >= 64 && sh >= 32) {
+        native_zoom_pct_ = read_cockpit_native_zoom_pct();
+        const uint32_t raw_cw = (uint32_t)(((uint64_t)cfg_.video.w * 100u + native_zoom_pct_ / 2u) / native_zoom_pct_);
+        const uint32_t cw = std::min(cfg_.video.w, std::max(sw, raw_cw & ~3u));
+        const uint32_t ch = std::min(cfg_.video.h, std::max(sh, (uint32_t)(((uint64_t)cw * sh + sw / 2u) / sw) & ~1u));
+        const uint32_t cx = ((cfg_.video.w - cw) / 2u) & ~1u;
+        const uint32_t cy = ((cfg_.video.h - ch) / 2u) & ~1u;
+        q.x += (q.w - sw) / 2;
+        q.y += (q.h - sh) / 2;
+        q.w = sw;
+        q.h = sh;
+        vo.w = sw;
+        vo.h = sh;
+        scaling_ = true;
+        shape_ = ScaleShape();
+        shape_.w = cfg_.video.w;
+        shape_.h = cfg_.video.h;
+        shape_.dw = sw;
+        shape_.dh = sh;
+        shape_.crop_x = cx;
+        shape_.crop_y = cy;
+        shape_.crop_w = cw;
+        shape_.crop_h = ch;
+        shape_.level_bits = cfg_.video.level_bits;
+        if (cfg_.vpp_scale)
+            part_ = OutputPart{cx, cy, cw, ch, sw, sh};
     }
     /* a VPP-made picture is of no use to a layer of another part, or none */
     if (held_part_.set() && held_part_ != part_) {
@@ -616,6 +659,14 @@ void MapFeed::poll(int64_t now_ms, short revents)
     follow_seen(now_ms);
     follow_await(now_ms);
     keep_layer(now_ms);
+    if (cfg_.target == "map" && !hosted() && layer_ && client_.connected() && now_ms - last_zoom_check_ms_ >= 500) {
+        last_zoom_check_ms_ = now_ms;
+        const uint32_t zpct = read_cockpit_native_zoom_pct();
+        if (zpct != native_zoom_pct_) {
+            log_info("render: native map zoom %u%% -> %u%%", native_zoom_pct_, zpct);
+            remake_layer();
+        }
+    }
     send_pending(now_ms);
     if (connected_ && !client_.connected()) {
         connected_ = false;

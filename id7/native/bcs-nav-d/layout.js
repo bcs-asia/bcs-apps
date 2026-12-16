@@ -19,7 +19,17 @@ const even = (n) => Math.round(n / 2) * 2;
 const clampInt = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Math.round(Number(v)))) : d);
 
 const PANEL = { w: 1920, h: 720 };
-const MAP = { w: 1088, h: 480 };
+const MAP = { w: 1088, h: 480 };   // the KOMBI's map slot (target 'map')
+/* BCS NAV 1.3.0, from Cockpit+ (Hyperionism/idrive7-cockpit-plus, overlay_renderer.js _fullviewHostRect): the phone's
+ * cluster stream is 1632x720 (bcs-nav-map's tex_size; its safe area 560x500+536+110 in the middle); full size hosts
+ * it on the panel at FULLVIEW, the rows above and below the dials' contour cut off at the source (no upload or shading
+ * for them), drawn through the renderer's KOMBI4 dial mask (mask_mode 1) so the cluster's own dials show round it. */
+const STREAM = { w: 1632, h: 720 };
+const FULLVIEW = { x: 144, y: 76, w: 1632, h: 540 };
+const FULLVIEW_PART = { src_x: 0, src_y: 76, src_w: 1632, src_h: 540 };
+/* the mask's fade at the edges (Cockpit+'s tight / normal / wide); 1.3.0's default tight: 1.2's 52 px looked dark
+ * over the dials on the car */
+const EDGES = { tight: 36, normal: 52, wide: 84 };
 // the middle of the panel, between the speedometer (left) and the rev counter / media dial (right); the map's own
 // slot is 1088 wide at x 416, so full size keeps the same width and takes the height
 // 1.0.3: inside the meter (M5, 1.0.2 on the car): clear of both dials' arcs at the top, and above the bottom bar
@@ -45,7 +55,7 @@ const RING_RECT = { x: 152, y: 86, w: 1616, h: 520 };
 /* 1.2.1: windows where the cluster draws its own side displays (the left: the digital speed; the right: the info the
  * BC button pages: media, range, consumption), measured from the car's photos (2026-12-16), so those show through
  * the map ("sides": on by default). x, y, w, h on the panel; each rounded and feathered WIN_FEATHER px. */
-const WINDOWS = [[340, 296, 340, 136], [1206, 136, 340, 336]];
+const WINDOWS = [];   // 1.3.0: none (they showed black on the car: the cluster draws nothing under a full-size picture)
 const WIN_FEATHER = 14;
 const RING = [];   // 1.1.0's polygon: none now (kept for the exports)
 /* Cockpit+'s mask alpha at panel pixel (x, y) (feather f, the shape grown by -inset px): 1 the map, 0 the dials.
@@ -135,6 +145,7 @@ const RING_FS = [
 function ringUniforms(rect, inset, sides) {
     const win = [];
     WINDOWS.forEach((w) => win.push(w[0], w[1], w[2], w[3]));
+    while (win.length < 8) win.push(0);   // the shader's u_win[2], unused with u_sides 0
     return { u_org: [rect.x, rect.y], u_size: [rect.w, rect.h], u_feather: [RING_FEATHER],
         u_inset: [clampInt(inset, -60, 60, 0) + RING_BASE_INSET], u_win: { v: win, type: 'vec4' }, u_sides: [sides === false ? 0 : 1] };
 }
@@ -170,7 +181,7 @@ const CARD = { w: 360, h: 56, compactH: 34, etaH: 30 };   // the card and the ET
 const SOURCES = ['map', 'video', 'off'];   // 1.1.0: each display has its own: the cluster's, the HUD's
 const SIZES = ['normal', 'full'];
 const CARDS = ['top', 'bottom', 'off'];
-const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0, sides: true };
+const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0, sides: false, edge: 'tight' };
 // the HUD's size and place, as BCS NAV Map keeps its HUD map (waze_cluster_control.js): 0 = standard (the whole HUD
 // for video), else 30..85 % of the HUD's width; moved from the centre by up to 400 px
 const HUD_PCT = { min: 30, max: 85 }, HUD_MOVE_MAX = 400;
@@ -197,7 +208,8 @@ function clean(s) {
         hud_x: clampInt(o.hud_x, -HUD_MOVE_MAX, HUD_MOVE_MAX, 0),
         hud_y: clampInt(o.hud_y, -HUD_MOVE_MAX, HUD_MOVE_MAX, 0),
         ring_inset: clampInt(o.ring_inset, -60, 60, 0),
-        sides: typeof o.sides === 'boolean' ? o.sides : DEFAULTS.sides,
+        sides: false,   // 1.3.0: no side windows (the cluster draws nothing under a full-size map: black boxes on the car)
+        edge: Object.prototype.hasOwnProperty.call(EDGES, o.edge) ? o.edge : DEFAULTS.edge,
     };
 }
 
@@ -320,12 +332,13 @@ function plan(input) {
     // the cluster
     if (s.cluster === 'video' && video) {
         if (s.size === 'full') { out.full = rect; out.ring = rect; out.video.push({ target: 'panel', rect: fit(input.video.w, input.video.h, rect) }); }
-        else out.video.push({ target: 'map', rect: fit(input.video.w, input.video.h, { x: 0, y: 0, w: MAP.w, h: MAP.h }) });
+        else out.video.push({ target: 'map', rect: fit(input.video.w, input.video.h, { x: 0, y: 0, w: MAP.w, h: MAP.h }) });   // the slot
     } else if (s.cluster === 'map' && s.size === 'full') {
-        out.full = rect;
-        out.ring = rect;   // 1.1.0: the map inside the rings
-        out.host = { rect: rect, part: mapPart(rect) };
-        if (s.card !== 'off' && input.card) { out.fullCard = fullCard(rect, 'top'); out.fullEta = fullEta(rect); }
+        // 1.3.0: Cockpit+'s full view: the 1632x720 stream hosted at FULLVIEW through the renderer's dial mask
+        out.full = Object.assign({}, FULLVIEW);
+        out.host = { rect: Object.assign({}, FULLVIEW), part: Object.assign({}, FULLVIEW_PART), mask_mode: 1, mask_feather: EDGES[s.edge] };
+        const cardBox = { x: 560, y: 86, w: 800, h: 520 };   // the middle the mask keeps whole
+        if (s.card !== 'off' && input.card) { out.fullCard = fullCard(cardBox, 'top'); out.fullEta = fullEta(cardBox); }
     }
     // the HUD: BCS TUBE's picture there, or (map) the card over BCS NAV Map's HUD map / on its own
     if (s.hud === 'video' && video) out.video.push({ target: 'hud', rect: fit(input.video.w, input.video.h, hudBox(hud, s)) });
@@ -336,4 +349,4 @@ function plan(input) {
     return out;
 }
 
-module.exports = { PANEL, MAP, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, ringAlpha, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };
+module.exports = { PANEL, MAP, STREAM, FULLVIEW, FULLVIEW_PART, EDGES, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, ringAlpha, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };
