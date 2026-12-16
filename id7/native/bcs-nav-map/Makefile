@@ -60,7 +60,7 @@ VERSION := $(shell sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' component.json)
 # geometry, and the shared renderer's client.
 WOC_SRC = src/main.cpp src/refused.cpp src/video_producer.cpp src/freeze_watch.cpp src/alt_screen.cpp src/map_feed.cpp src/map_feeds.cpp src/atlas_scale.cpp src/control.cpp src/h264_source.cpp \
           src/guide_setting.cpp src/turn_card.cpp src/card_font.cpp src/card_font_data.cpp src/card_pack.cpp src/turn_card_setting.cpp \
-          src/route_box.cpp src/guidance_hook.cpp src/guidance_link.cpp \
+          src/route_box.cpp src/carplay_streams.cpp src/guidance_hook.cpp src/guidance_link.cpp \
           src/keys.cpp src/map_state.cpp src/opt_in.cpp \
           src/udp_source.cpp src/avb_source.cpp src/framing_probe.cpp src/rtp_h264.cpp src/sps_info.cpp \
           src/decoder_msdk.cpp src/nal_reader.cpp src/stream_health.cpp $(KIT)/map_geometry.cpp $(KIT)/yuv_atlas.cpp \
@@ -286,9 +286,9 @@ HUD_SRC = src/hud_draw.cpp src/hud_banner.cpp
 $(BUILD)/host/hud_maparrow_test: test/hud_maparrow_test.cpp src/hud_maparrow.cpp src/hud_maparrow.h $(HUD_SRC) src/hud_draw.h src/hud_banner.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ test/hud_maparrow_test.cpp src/hud_maparrow.cpp $(HUD_SRC)
-$(BUILD)/host/waze_hold_test: test/waze_hold_test.cpp src/waze_hold.h
+$(BUILD)/host/waze_hold_test: test/waze_hold_test.cpp src/waze_hold.h src/carplay_streams.h src/carplay_streams.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -Isrc -o $@ test/waze_hold_test.cpp
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ test/waze_hold_test.cpp src/carplay_streams.cpp
 
 $(BUILD)/host/hud_route_test: test/hud_route_test.cpp src/hud_route.cpp src/hud_route.h src/hud_maparrow.h src/hud_banner.h
 	@mkdir -p $(dir $@)

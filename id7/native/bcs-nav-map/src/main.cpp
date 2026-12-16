@@ -53,6 +53,7 @@
 #include "bcs_card_file.h"
 #include "hud_arrows.h"
 #include "waze_hold.h"
+#include "carplay_streams.h"
 #include "map_geometry.h"
 #include "map_state.h"
 #include "refused.h"
@@ -548,6 +549,9 @@ int serve(Config cfg)
     int64_t waze_sampled_ms = -1000000;
     Maneuver guided_m, waze_m;   /* BCS NAV: the route box's last, and the Waze card's as shown */
     bcs::WazeHold<Reading> waze_hold;
+    const bool stream_log = cfg.num("carplay_stream_log") != 0;
+    std::map<uint16_t, uint64_t> streams;
+    int64_t streams_ms = -1000000;
     EtaReading waze_eta;
     double car_kmh = -1;
     int64_t speed_read_ms = -1000000;
@@ -618,7 +622,15 @@ int serve(Config cfg)
                 car_kmh = read_speed_json("/run/bcs-nav-map/speed.json");
             }
             const Reading live = hud_mode == "arrows" ? waze.shown() : Reading();
-            const Reading wr = waze_hold.out(live, hold_now, car_kmh, hud_hold_s);
+            const Reading wr = waze_hold.out(live, hold_now, car_kmh, hud_hold_s, hud_mode == "arrows" ? waze.map_hint() : std::string());
+            /* 1.2.2: does the phone keep sending the centre screen's picture with CarPlay hidden? (carplay_streams.h) */
+            if (stream_log && hold_now - streams_ms >= 10000) {
+                const std::map<uint16_t, uint64_t> c = bcs::carplay_streams((uint32_t)cfg.num("alt_screen_uid"));
+                if (!c.empty() && !streams.empty())
+                    log_info("carplay streams: %s; Waze card %s", bcs::stream_rates(streams, c, hold_now - streams_ms).c_str(),
+                             !live.maneuver.empty() ? "on the screen" : waze_hold.held() ? "gone (held)" : waze_hold.from_map() ? "gone (the map's arrow)" : "none");
+                streams = c, streams_ms = hold_now;
+            }
             if (!live.maneuver.empty() && !waze.eta().arrival.empty())
                 waze_eta = waze.eta();
             else if (wr.maneuver.empty())
