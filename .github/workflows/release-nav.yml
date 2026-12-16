@@ -61,6 +61,9 @@ jobs:
       - name: History for the map tool's upgrade tests (tools/fork_history.py)
         working-directory: id7
         run: python3 tools/fork_history.py
+      - name: The map tool's C++ tests (settings keys, card reader, map feed) - these block a release
+        working-directory: id7/native
+        run: make -C bcs-nav-map -j2 test-cpp
       - name: Tests of the forked tools (bcs-nav-render, bcs-nav-map)
         # collect_logs_test's hanging-patchd timings fail on some machines as they do upstream: reported, not blocking
         continue-on-error: true

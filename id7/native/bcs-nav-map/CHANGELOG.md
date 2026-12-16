@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.1 (BCS NAV)
+
+- Fix: 0.19.0 did not start (no map: "Waiting for the phone", the update shown as Failed). Its new Waze settings
+  were not among the known keys, and the settings loader refuses an unknown key. They are now defined, and a
+  wrong Waze setting turns Waze turns off instead of stopping the map.
 ## 0.19.0 (BCS NAV)
 
 - Waze's turns: the CarPlay card iOS draws for Waze is read off the centre screen (the unit's winston-grabber,

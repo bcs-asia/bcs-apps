@@ -357,20 +357,21 @@ int serve(Config cfg)
      * have Waze's turns as they have Apple Maps' and Google Maps'. From JustAnotherPU's waze-hud
      * (hud_arrows.h, README.md "Waze turns"); only its native backend and the card reader are used here. */
     HudConfig hc;
-    const std::string hud_mode = cfg.str("hud_mode");
+    std::string hud_mode = cfg.str("hud_mode");
+    bool hud_bad = false;  /* a bad Waze setting turns Waze turns off; the map still runs */
     if (!parse_rect(cfg.str("hud_icon_rect"), &hc.icon) || !parse_rect(cfg.str("hud_dist_rect"), &hc.dist) ||
         !parse_rect(cfg.str("hud_roi"), &hc.roi)) {
         log_error("hud_icon_rect, hud_dist_rect and hud_roi must be WxH+X+Y");
-        return 1;
+        hud_bad = true;
     }
     if (hud_mode != "arrows" && hud_mode != "off") {
         log_error("hud_mode must be arrows or off");
-        return 1;
+        hud_bad = true;
     }
     hc.reader = cfg.str("hud_reader");
     if (hc.reader != "card" && hc.reader != "map" && hc.reader != "banner") {
         log_error("hud_reader must be card, map or banner");
-        return 1;
+        hud_bad = true;
     }
     hc.map.car_x = (unsigned)cfg.num("hud_car_x");
     hc.map.car_y = (unsigned)cfg.num("hud_car_y");
@@ -378,14 +379,14 @@ int serve(Config cfg)
     hc.card = cfg.num("hud_card") == 1;
     if (hc.reader == "card" && !hc.card) {
         log_error("hud_reader = card needs hud_card = 1");
-        return 1;
+        hud_bad = true;
     }
     if (!parse_rect(cfg.str("hud_card_icon_rect"), &hc.card_cfg.icon) ||
         !parse_rect(cfg.str("hud_card_dist_rect"), &hc.card_cfg.dist) ||
         !parse_rect(cfg.str("hud_card_plain_rect"), &hc.card_cfg.plain) ||
         !parse_rect(cfg.str("hud_card_street_rect"), &hc.card_cfg.street) || !parse_rect(cfg.str("hud_card_roi"), &hc.card_roi)) {
         log_error("hud_card_icon_rect, hud_card_dist_rect, hud_card_plain_rect, hud_card_street_rect and hud_card_roi must be WxH+X+Y");
-        return 1;
+        hud_bad = true;
     }
     {   /* the grabber converts only what the card reader and its dumps read */
         unsigned x0 = ~0u, y0 = ~0u, x1 = 0, y1 = 0;
@@ -405,7 +406,7 @@ int serve(Config cfg)
     for (const HudRange &r : hud_ranges)
         if (cfg.num(r.key) < r.lo || cfg.num(r.key) > r.hi) {
             log_error("%s must be from %ld to %ld", r.key, r.lo, r.hi);
-            return 1;
+            hud_bad = true;
         }
     hc.templates_dir = cfg.str("hud_templates");
     hc.builtin_icons = cfg.num("hud_builtin_icons") == 1;
@@ -417,7 +418,7 @@ int serve(Config cfg)
     hc.dump_max = (unsigned)cfg.num("hud_dump_max");
     if (!cfg.str("hud_route_uv").empty() && !parse_route_uv(cfg.str("hud_route_uv"), &hc.route)) {
         log_error("hud_route_uv must be umin,umax,vmin,vmax (0-255, min <= max) or empty");
-        return 1;
+        hud_bad = true;
     }
     hc.route.ymin = (int)cfg.num("hud_route_ymin");
     hc.route.min_px = (unsigned)cfg.num("hud_route_min_px");
@@ -425,11 +426,16 @@ int serve(Config cfg)
     if ((!cfg.str("hud_geo_uv").empty() && !parse_route_uv(cfg.str("hud_geo_uv"), &hc.geo.ahead)) ||
         !parse_route_uv(cfg.str("hud_label_uv"), &hc.geo.label)) {
         log_error("hud_geo_uv (or empty) and hud_label_uv must be umin,umax,vmin,vmax (0-255, min <= max)");
-        return 1;
+        hud_bad = true;
     }
     hc.geo.ahead.ymin = (int)cfg.num("hud_route_bright_ymin");
     hc.geo.car_x = (unsigned)cfg.num("hud_geo_car_x");
     hc.geo.car_y = (unsigned)cfg.num("hud_geo_car_y");
+
+    if (hud_bad) {
+        log_warn("Waze turns off: a hud_ setting above is wrong; the map runs without them");
+        hud_mode = "off";
+    }
 
     sigset_t sigs;
     sigemptyset(&sigs);
