@@ -26,7 +26,16 @@ const MAP = { w: 1088, h: 480 };   // the KOMBI's map slot (target 'map')
  * for them), drawn through the renderer's KOMBI4 dial mask (mask_mode 1) so the cluster's own dials show round it. */
 const STREAM = { w: 1632, h: 720 };
 const FULLVIEW = { x: 144, y: 76, w: 1632, h: 540 };
-const FULLVIEW_PART = { src_x: 0, src_y: 76, src_w: 1632, src_h: 540 };
+/* 1.3.1: the part in the hosted target's own pixels (the renderer's 'map' target, 1088x480 on the KOMBI; its
+ * texture may be 1632x720, but a host's src is the target's), as Cockpit+'s _fullviewHostRect: rows 76-616 of 720.
+ * 1.3.0 sent the stream's 1632x540 and the renderer refused it (outside the 1088x480 target). */
+function fullviewPart(targets) {
+    const m = /(?:^|,)map:(\d+)x(\d+)/.exec(String(targets || ''));
+    const w = m ? Number(m[1]) : MAP.w, h = m ? Number(m[2]) : MAP.h;
+    const y = Math.max(0, Math.min(h - 32, Math.floor(h * 76 / 720) & ~1));
+    return { src_x: 0, src_y: y, src_w: w, src_h: Math.max(32, Math.min(h - y, Math.floor(h * 540 / 720) & ~1)) };
+}
+const FULLVIEW_PART = fullviewPart('');
 /* the mask's fade at the edges (Cockpit+'s tight / normal / wide); 1.3.0's default tight: 1.2's 52 px looked dark
  * over the dials on the car */
 const EDGES = { tight: 36, normal: 52, wide: 84 };
@@ -316,7 +325,7 @@ function fullCard(rect, where) {
  *           video: [{target, rect}], wantVideo: bool, why: '' | a reason video is not shown }.
  */
 function plan(input) {
-    const s = clean(input.s), out = { full: null, host: null, ring: null, fullCard: null, fullEta: null, hudCard: null, hudEta: null, video: [], wantVideo: false, why: '' };
+    const s = clean(input.s), out = { full: null, host: null, ring: null, fullCard: null, fullEta: null, mapCard: null, mapEta: null, hudCard: null, hudEta: null, video: [], wantVideo: false, why: '' };
     if (input.locked) return out;
     const rect = fullRect(input.conf);
     const hud = hudSize(input.targets);
@@ -336,9 +345,18 @@ function plan(input) {
     } else if (s.cluster === 'map' && s.size === 'full') {
         // 1.3.0: Cockpit+'s full view: the 1632x720 stream hosted at FULLVIEW through the renderer's dial mask
         out.full = Object.assign({}, FULLVIEW);
-        out.host = { rect: Object.assign({}, FULLVIEW), part: Object.assign({}, FULLVIEW_PART), mask_mode: 1, mask_feather: EDGES[s.edge] };
-        const cardBox = { x: 560, y: 86, w: 800, h: 520 };   // the middle the mask keeps whole
+        out.host = { rect: Object.assign({}, FULLVIEW), part: fullviewPart(input.targets), mask_mode: 1, mask_feather: EDGES[s.edge] };
+        // 1.3.1: under the cluster's M logo (top middle; the card's top over it on the car): 36 px lower
+        const cardBox = { x: 560, y: 86 + 36, w: 800, h: 520 };   // the middle the mask keeps whole
         if (s.card !== 'off' && input.card) { out.fullCard = fullCard(cardBox, 'top'); out.fullEta = fullEta(cardBox); }
+    }
+    // 1.3.1: normal size: BCS NAV Map draws its own card on the map; when only the guide has a turn (the navigation's,
+    // read by bcs-nav-guide: full size and the HUD showed it, the normal map did not), it is drawn here, where BCS NAV
+    // Map's would be (as big, its top 50 px down the map, under the cluster's M logo), the ETA strip under it
+    if (s.cluster === 'map' && s.size === 'normal' && s.card !== 'off' && input.card && input.cardFrom === 'guide') {
+        const k = 1.35, w = even(CARD.w * k), h = even(CARD.h * k);
+        out.mapCard = { x: 544 - w / 2, y: 50, w: w, h: h, compact: false };   // centred as BCS NAV Map's (x 364 + 180)
+        out.mapEta = { x: out.mapCard.x, y: 50 + h + 6, w: w, h: even(CARD.etaH * k) };
     }
     // the HUD: BCS TUBE's picture there, or (map) the card over BCS NAV Map's HUD map / on its own
     if (s.hud === 'video' && video) out.video.push({ target: 'hud', rect: fit(input.video.w, input.video.h, hudBox(hud, s)) });
@@ -349,4 +367,4 @@ function plan(input) {
     return out;
 }
 
-module.exports = { PANEL, MAP, STREAM, FULLVIEW, FULLVIEW_PART, EDGES, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, ringAlpha, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };
+module.exports = { PANEL, MAP, STREAM, FULLVIEW, FULLVIEW_PART, fullviewPart, EDGES, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, ringAlpha, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };

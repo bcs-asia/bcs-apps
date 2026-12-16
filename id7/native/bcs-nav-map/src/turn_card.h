@@ -105,8 +105,11 @@ const int kEtaX = 364, kEtaY = 420;
  * ETA strip right under it (the bottom keeps clear of the phone's own position arrow); the y here are the unscaled
  * rects' tops, so that the scaled card's top is at about 14 and the strip 6 px under it */
 const float kCardScale = 1.35f;
-const int kCardBigY = 14 + (int)(kTurnCardH * kCardScale / 2) - (int)kTurnCardH / 2;
-const int kEtaBigY = 14 + (int)(kTurnCardH * kCardScale) + 6 + (int)(kEtaH * kCardScale / 2) - (int)kEtaH / 2;
+/* BCS NAV 1.3.1: the card's top kCardTop px down the map, clear of the cluster's M logo above the map's top middle
+ * (the card's top lay over it on the car at 14) */
+const int kCardTop = 50;
+const int kCardBigY = kCardTop + (int)(kTurnCardH * kCardScale / 2) - (int)kTurnCardH / 2;
+const int kEtaBigY = kCardTop + (int)(kTurnCardH * kCardScale) + 6 + (int)(kEtaH * kCardScale / 2) - (int)kEtaH / 2;
 void render_eta_strip(const Maneuver &m, std::vector<uint8_t> *rgba);
 
 }  // namespace woc

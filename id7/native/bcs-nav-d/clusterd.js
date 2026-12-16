@@ -102,7 +102,11 @@ class Service {
         this.cr.on('ready', () => { this.crUp = true; this.targets = this.cr.targets || ''; log('bcs-nav-render: ' + this.targets); this.apply(); });
         this.cr.on('disconnected', () => { this.crUp = false; this.push(); });
         this.cr.on('hosting', (target, ev) => { if (target === 'map') { this.hosting = { state: ev.state || '', reason: ev.reason || '' }; this.push(); } });
-        this.cr.on('refused', (op, ref, reason) => log('bcs-nav-render refused ' + op + ' ' + (ref || '') + ': ' + reason));
+        this.cr.on('refused', (op, ref, reason) => {
+            log('bcs-nav-render refused ' + op + ' ' + (ref || '') + ': ' + reason);
+            // 1.3.1: a refused host shows in the app (1.3.0's stayed 'asked')
+            if (op === 'host' && this.hosted) { this.hosting = { state: 'refused', reason: String(reason || '') }; this.push(); }
+        });
     }
 
     start() {
@@ -273,7 +277,7 @@ class Service {
     /* ---- what is drawn ---- */
     planNow() {
         return L.plan({ s: this.s, locked: this.locked, parked: this.parkedNow(), video: this.video, card: this.card,
-            targets: this.targets, conf: this.conf });
+            cardFrom: this.cardFrom, targets: this.targets, conf: this.conf });
     }
 
     /* a layer by name, made again when its key (target, kind, size) changes; null: dropped */
@@ -314,6 +318,8 @@ class Service {
         this.cardLayer('fullTop', p.fullCard && !p.fullCard.compact ? p.fullCard : null, 'panel', false);
         this.cardLayer('fullBottom', p.fullCard && p.fullCard.compact ? p.fullCard : null, 'panel', true);
         this.cardLayer('hudCard', p.hudCard, 'hud', false);
+        this.cardLayer('mapCard', p.mapCard, 'map', false);   // 1.3.1: the guide's card in normal size
+        this.etaLayer('mapEta', p.mapEta, 'map');
         this.etaLayer('fullEta', p.fullEta, 'panel');
         this.etaLayer('hudEta', p.hudEta, 'hud');
         // BCS TUBE's picture
@@ -377,7 +383,7 @@ class Service {
         const s = Math.round(this.heart.scale(Date.now()) * 1000) / 1000;
         if (s === this.beatScale) return;
         this.beatScale = s;
-        ['fullTop', 'fullBottom', 'hudCard'].forEach((n) => { const l = this.layers[n]; if (l) this.cr.set(l.ref, { sx: s, sy: s }); });
+        ['fullTop', 'fullBottom', 'hudCard', 'mapCard'].forEach((n) => { const l = this.layers[n]; if (l) this.cr.set(l.ref, { sx: s, sy: s }); });
     }
 
     /* every video tick: a new frame goes to each video layer shown; the picture stopping hides them */
