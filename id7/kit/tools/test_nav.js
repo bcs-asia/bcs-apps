@@ -93,7 +93,7 @@ function fake(sock, hello) {
         if (m.cmd === 'hud' && m.hud_x !== undefined) { rs.hud_x = Number(m.hud_x); rs.hud_y = Number(m.hud_y); render.send(rs); }
         if (m.cmd === 'turn_card') { rs.turn_card = m.mode; render.send(rs); }
     };
-    const ps = { ev: 'status', state: 'patched', panel: 'high', mode: 'avb', res: '1088x480', carplay: 'running', aa: { state: 'patched', aapd: 'running' } };
+    const ps = { ev: 'status', state: 'patched', panel: 'high', mode: 'avb', res: '1088x480', carplay: 'running', aa: { state: 'patched', aapd: 'running' }, bcs_power: 'on' };
     const patch = await fake(S('patch.sock'), () => ps);
     patch.onMsg = (m, c) => { if (m.cmd === 'status') c.write(JSON.stringify(ps) + '\n'); if (m.cmd !== 'status') c.write(JSON.stringify({ ev: 'saved', cmd: m.cmd }) + '\n'); };
     // BCS NAV Map's logs service: a send answers the relay's code
@@ -169,6 +169,23 @@ function fake(sock, hello) {
     await tap('set:edge:tight');
     await until(() => svcState.settings.edge === 'tight', 2000, 'and back');
     shot('3-main-full-both');
+    // 1.3.3: BCS NAV off as a whole: two presses, patchd told; its off page; on again (the fake patchd's status follows)
+    const prevOnMsg = patch.onMsg;
+    patch.onMsg = (m, c) => { if (m.cmd === 'bcs-power') ps.bcs_power = m.on ? 'on' : 'off'; if (prevOnMsg) prevOnMsg(m, c); };
+    await tap('act:poweroff');
+    assert.ok(!patch.cmds('bcs-power').length, 'one press: not yet (press again)');
+    await tap('act:poweroff');
+    await until(() => patch.cmds('bcs-power').some((m) => m.on === 0), 2000, 'patchd told: off');
+    patch.send({ ev: 'bcs-power-reply', ok: true, on: false });
+    let fo = '';
+    for (let i = 0; i < 60 && !(/BCS NAV is turned off/.test(fo) && disp.pageTargets.some((x) => x.key === 'act:poweron')); i++) { await sleep(50); fo = await frame(); }
+    assert.ok(/BCS NAV is turned off/.test(fo), 'the off page: ' + fo.slice(0, 300));
+    await tap('act:poweron');
+    await until(() => patch.cmds('bcs-power').some((m) => m.on === 1), 2000, 'patchd told: on');
+    patch.send({ ev: 'bcs-power-reply', ok: true, on: true });
+    for (let i = 0; i < 60 && /BCS NAV is turned off/.test(fo); i++) { await sleep(50); fo = await frame(); }
+    assert.ok(!/BCS NAV is turned off/.test(fo), 'the main page again');
+    console.log('ok   app: BCS NAV turned off (two presses) and on again through patchd');
     // the turn card below the arrow: BCS NAV Map's own card moves (normal size)
     // 1.0.2: the card is a switch (always at the top): off, then on again
     await tap('set:card');

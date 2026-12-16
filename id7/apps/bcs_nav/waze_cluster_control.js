@@ -1388,7 +1388,25 @@ class WazeClusterControl extends EventEmitter {
         }
     }
 
+    /* BCS NAV 1.3.3: BCS NAV on or off as a whole (patchd's bcs-power): 'on', 'off', or null (a patchd without it,
+     * or none yet) */
+    bcsPower() {
+        return this.patchStatus && (this.patchStatus.bcs_power === 'on' || this.patchStatus.bcs_power === 'off') ? this.patchStatus.bcs_power : null;
+    }
+    setBcsPower(on) {
+        this.bcsPowerAsked = on ? 'on' : 'off';
+        this.patch.send({ cmd: 'bcs-power', on: on ? 1 : 0 });
+        this.emit('change');
+    }
+
     _onPatch(msg) {
+        if (msg.ev === 'bcs-power-reply') {
+            this.bcsPowerAsked = null;
+            if (!msg.ok) this._log.info(`patchd did not turn BCS NAV ${msg.on ? 'off' : 'on'}: ${msg.reason || 'refused'}`);
+            if (this.patchStatus) this.patchStatus = Object.assign({}, this.patchStatus, { bcs_power: msg.on ? 'on' : 'off' });
+            this.emit('change');
+            return;
+        }
         if (msg.ev === 'capture') {
             this.captureState = msg.capture;
             this.emit('change');

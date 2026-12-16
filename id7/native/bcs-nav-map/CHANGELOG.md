@@ -1,5 +1,13 @@
 # Changelog
 
+## BCS NAV 1.3.3
+
+- Turn BCS NAV off (and on) from its app: patchd's bcs-power stops and disables all BCS NAV services (not patchd,
+  its recovery, journal or logs), with the boot units that patch CarPlay and Android Auto (both as they ship after the
+  next head-unit start), and enables and starts cluster-render again where installed, so other developers' cluster
+  themes can use the cluster. Kept across starts (/var/opt/bcs-nav-map/power-off; applied again at patchd's start).
+  Also from SSH: node /var/opt/bcs-nav-map/current/patchd.js bcs-power off|on. The app: "Turn off" (a second press
+  within 4 s), and an off page with "Turn on BCS NAV".
 ## BCS NAV 1.3.2
 
 - Normal size: the turn card and ETA drawn by bcs-nav-d from whichever source has the turn (BCS NAV Map's
