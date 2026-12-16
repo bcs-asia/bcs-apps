@@ -27,7 +27,7 @@ function fakeRender(sock) {
                 if (t === 0x4a) {
                     const m = JSON.parse(body.toString('utf8'));
                     r.msgs.push(m);
-                    if (m.op === 'hello') c.write(ev({ ev: 'hello', proto: 1, backend: 'id7', targets: 'map:1088x480,panel:1920x720,hud:800x480', host_layers: 1, host_hide: 1 }));
+                    if (m.op === 'hello') c.write(ev({ ev: 'hello', proto: 1, backend: 'id7', targets: 'map:1088x480,panel:1920x720,hud:800x480', host_layers: 1, host_hide: 1, render_state: 1 }));
                 } else if (t === 0x46) r.frames.push({ ref: body.readUInt32LE(0), bytes: body.length - 14 - body.readUInt16LE(12) * 8 });
             }
         });
@@ -52,14 +52,28 @@ function mgvf(file, w, h, seq, format) {
     let p = L.plan({ s: s, parked: true, video: null, card: null });
     assert.ok(!p.full && !p.host && !p.video.length, 'normal map: Maps on cluster draws it, nothing of ours');
     p = L.plan({ s: L.clean({ size: 'full' }), card: { kind: 'left' } });
-    assert.deepStrictEqual(p.full, L.FULL, 'full: the middle of the panel');
-    assert.deepStrictEqual(p.host.part, { src_x: 100, src_y: 0, src_w: 888, src_h: 480 }, 'the map\'s middle, cut to the rect\'s shape');
+    assert.deepStrictEqual(p.full, L.RING_RECT, 'full: inside the meter rings');
+    assert.deepStrictEqual(p.ring, L.RING_RECT, 'with the ring erase over it');
+    assert.deepStrictEqual(p.host.part, { src_x: 0, src_y: 94, src_w: 1088, src_h: 378 }, 'the map\'s low band (its car), cut to the rect\'s shape');
     assert.ok(p.fullCard && p.hudCard, 'cards on the full map and the HUD');
-    p = L.plan({ s: L.clean({ size: 'full', show: 'hud' }) });
+    p = L.plan({ s: L.clean({ size: 'full', cluster: 'off', hud: 'map' }) });
     assert.ok(!p.full, 'HUD only: no full size on the cluster');
-    p = L.plan({ s: L.clean({ source: 'video', show: 'both' }), parked: false, video: { w: 1600, h: 520 } });
+    p = L.plan({ s: L.clean({ cluster: 'video', hud: 'video' }), parked: false, video: { w: 1600, h: 520 } });
     assert.ok(!p.video.length && p.why === 'parked' && !p.wantVideo, 'moving: no picture, none asked for');
-    p = L.plan({ s: L.clean({ source: 'video', show: 'both' }), parked: true, video: { w: 1600, h: 520 }, targets: 'hud:480x240' });
+    // 1.1.0: each display its own source
+    p = L.plan({ s: L.clean({ cluster: 'map', hud: 'video' }), parked: true, video: { w: 1600, h: 520 }, card: { kind: 'left' } });
+    assert.deepStrictEqual(p.video.map((v) => v.target), ['hud'], 'the map on the cluster, BCS TUBE on the HUD');
+    assert.ok(!p.hudCard, 'no card over the HUD\'s video');
+    p = L.plan({ s: L.clean({ cluster: 'video', hud: 'map' }), parked: true, video: { w: 1600, h: 520 }, card: { kind: 'left' } });
+    assert.deepStrictEqual(p.video.map((v) => v.target), ['map'], 'BCS TUBE on the cluster');
+    assert.ok(p.hudCard, 'the turn card with the HUD\'s map');
+    assert.deepStrictEqual(L.clean({ source: 'video', show: 'both' }).cluster + L.clean({ source: 'video', show: 'both' }).hud, 'videovideo', '1.0.x settings read');
+    assert.strictEqual(L.clean({ source: 'map', show: 'cluster' }).hud, 'off', '1.0.x: cluster only');
+    // the ring: the middle in, the dials' numbers out, the digital speed window out
+    assert.ok(L.inRing(960, 400) && L.inRing(1500, 300) && !L.inRing(150, 347) && !L.inRing(1800, 347) && !L.inRing(560, 350) && !L.inRing(960, 680), 'the ring');
+    const ru = L.ringUniforms(L.RING_RECT, 0);
+    assert.strictEqual(ru.u_poly.v.length, 48, '24 vec2 for the shader');
+    p = L.plan({ s: L.clean({ cluster: 'video', hud: 'video' }), parked: true, video: { w: 1600, h: 520 }, targets: 'hud:480x240' });
     assert.deepStrictEqual(p.video.map((v) => v.target), ['map', 'hud'], 'parked: on the map slot and the HUD');
     assert.ok(p.video[1].rect.w <= 480 && p.video[1].rect.h <= 240, 'fitted into the F Series HUD');
     assert.ok(p.wantVideo, 'the picture asked of BCS TUBE');
@@ -78,12 +92,10 @@ function mgvf(file, w, h, seq, format) {
     assert.ok(c1.x === c0.x - 30 && c1.y === c0.y + 20, 'the HUD card moves with the HUD');
     assert.strictEqual(L.hudCard(hud, { hud_y: -400 }).y, 0, 'the card kept inside');
     assert.ok(L.hudCard(hud, {}).y >= 96, 'the card in the part of the HUD that shows (y 96 and below seen on the car)');
-    const pv = L.plan({ s: { source: 'video', show: 'hud', hud_pct: 50 }, parked: true, video: { w: 1280, h: 720 }, targets: 'hud:800x480' });
+    const pv = L.plan({ s: { cluster: 'off', hud: 'video', hud_pct: 50 }, parked: true, video: { w: 1280, h: 720 }, targets: 'hud:800x480' });
     assert.deepStrictEqual(pv.video[0].rect, { x: 200, y: 128, w: 400, h: 226 }, 'BCS TUBE on the HUD at its size');
     // 1.0.3: full size inside the meter, above the bottom bar, its edges fading
     assert.ok(L.FULL.y >= 60 && L.FULL.y + L.FULL.h <= 640 && L.FULL.x >= 430 && L.FULL.x + L.FULL.w <= 1490, 'inside the meter');
-    const vg = L.vignette(L.FULL.w, L.FULL.h), va = (x, y) => vg.px[(y * vg.w + x) * 4 + 3];
-    assert.ok(va(0, 0) === 255 && va(vg.w >> 1, vg.h >> 1) === 0 && va(2, vg.h >> 1) > va(8, vg.h >> 1), 'the vignette: black edges, clear middle, a smooth fade');
     console.log('ok   layout');
     /* mgvf */
     {
@@ -132,7 +144,12 @@ function mgvf(file, w, h, seq, format) {
     // full size: the backdrop, the host, the card on the panel
     say({ cmd: 'set', size: 'full' });
     await until(() => r.ops('host').length, 2000, 'the map hosted');
-    assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: 440, y: 70, w: 1040, h: 560, src_x: 100, src_y: 0, src_w: 888, src_h: 480, shown: 1 });
+    const RR = L.RING_RECT;
+    assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: RR.x, y: RR.y, w: RR.w, h: RR.h, src_x: 0, src_y: 94, src_w: 1088, src_h: 378, shown: 1 });
+    await until(() => r.layer((m) => m.target === 'panel' && m.kind === 'effect'), 2000, 'the ring erase');
+    const ring = r.layer((m) => m.target === 'panel' && m.kind === 'effect');
+    assert.deepStrictEqual([ring.blend_src, ring.blend_dst, ring.blend_src_alpha, ring.blend_dst_alpha, ring.z], ['zero', 'one_minus_src_alpha', 'zero', 'one_minus_src_alpha', 15], 'destination out, over the map');
+    await until(() => r.msgs.some((m) => m.op === 'uniform' && m.ref === ring.ref && m.name === 'u_poly'), 2000, 'its ring');
     const bg = r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.iw === 8);
     assert.ok(bg, 'the black backdrop');
     const bgPx = r.msgs.find((m) => m.op === 'pixels' && m.ref === bg.ref);
@@ -154,7 +171,7 @@ function mgvf(file, w, h, seq, format) {
     await until(() => r.ops('unhost').length, 2000, 'normal: unhosted');
     assert.strictEqual(r.lastSet(bg.ref).visible, 0, 'the backdrop hidden');
     // video: parked, frames moving -> a video layer on the map slot, frames sent, BCS TUBE asked for the picture
-    say({ cmd: 'set', source: 'video' }); say({ cmd: 'drive', parked: true });
+    say({ cmd: 'set', cluster: 'video' }); say({ cmd: 'drive', parked: true });
     let seq = 1; mgvf(F('video'), 1600, 520, seq);
     const pump = setInterval(() => { say({ cmd: 'drive', parked: true }); mgvf(F('video'), 1600, 520, ++seq); }, 70);
     await until(() => r.layer((m) => m.kind === 'video' && m.target === 'map'), 3000, 'a video layer on the map slot');
@@ -175,7 +192,7 @@ function mgvf(file, w, h, seq, format) {
     await sleep(2800);
     assert.ok(!svc.parkedNow(), 'a stale heartbeat counts as moving');
     // the lock: everything hidden
-    say({ cmd: 'set', source: 'map', size: 'full' });
+    say({ cmd: 'set', cluster: 'map', size: 'full' });
     await until(() => r.ops('host').length >= 2, 2000, 'hosted again');
     say({ cmd: 'lock', on: true });
     await until(() => r.ops('unhost').length >= 2, 2000, 'locked: unhosted');

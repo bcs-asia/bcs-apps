@@ -46,22 +46,26 @@ function fake(sock, hello) {
     {
         const get = (o) => (k) => o[k];
         assert.deepStrictEqual(M.clean(get({})), M.DEFAULTS, 'nothing saved: the defaults');
-        assert.deepStrictEqual(M.clean(get({ source: 'video', show: 'x', size: 'full', card: 'off', hud_card: false })),
-            { source: 'video', show: 'cluster', size: 'full', card: 'off', hud_card: false, hud_pct: 0, hud_x: 0, hud_y: 0 }, 'an unknown value: its default');
+        assert.deepStrictEqual(M.clean(get({ cluster: 'video', hud: 'x', size: 'full', card: 'off', hud_card: false })),
+            { cluster: 'video', hud: 'off', size: 'full', card: 'off', hud_card: false, ring_inset: 0, hud_pct: 0, hud_x: 0, hud_y: 0 }, 'an unknown value: its default');
+        // 1.0.x settings: one source, where it showed
+        const old = M.clean(get({ source: 'video', show: 'both' }));
+        assert.ok(old.cluster === 'video' && old.hud === 'video', '1.0.x both: each display');
+        assert.strictEqual(M.clean(get({ source: 'map', show: 'hud' })).cluster, 'off', '1.0.x HUD only');
         assert.strictEqual(M.clean(get({ hud_pct: 12, hud_x: 999 })).hud_pct, 0, 'a size out of range: Standard');
         assert.strictEqual(M.hudPctStep(0, 1), 60, 'Standard and bigger: 60 %');
         assert.strictEqual(M.hudPctStep(0, -1), 55, 'smaller: 55 %');
         assert.deepStrictEqual(M.hudMove(395, 0, 'right'), [400, 0], 'kept within 400 px');
-        assert.strictEqual(M.next('source', 'map'), 'video');
-        assert.strictEqual(M.next('source', 'off'), 'map', 'round again');
-        assert.strictEqual(M.wocShow({ source: 'map', show: 'both' }, false), 'both');
-        assert.strictEqual(M.wocShow({ source: 'video', show: 'hud' }, false), 'hud', 'video: the map stays under it (the fallback while moving)');
-        assert.strictEqual(M.wocShow({ source: 'map', show: 'both' }, true), 'off', 'locked: BCS NAV Map off too');
-        assert.strictEqual(M.wocShow({ source: 'off', show: 'both' }, false), 'off');
+        assert.strictEqual(M.next('cluster', 'map'), 'video');
+        assert.strictEqual(M.next('cluster', 'off'), 'map', 'round again');
+        assert.strictEqual(M.wocShow({ cluster: 'map', hud: 'map' }, false), 'both');
+        assert.strictEqual(M.wocShow({ cluster: 'video', hud: 'map' }, false), 'hud', 'BCS TUBE on the cluster, the map on the HUD');
+        assert.strictEqual(M.wocShow({ cluster: 'map', hud: 'map' }, true), 'off', 'locked: BCS NAV Map off too');
+        assert.strictEqual(M.wocShow({ cluster: 'off', hud: 'video' }, false), 'off');
         assert.strictEqual(M.headline({ locked: true })[0], 'Locked by BCS');
-        assert.strictEqual(M.headline({ agreed: true, service: { video: 'parked' }, s: { source: 'video', show: 'cluster' } })[0], 'Video: parked only');
-        assert.strictEqual(M.headline({ agreed: true, service: {}, s: { source: 'map', show: 'both', size: 'full' }, map: 'Showing map' })[0], 'Map on cluster + HUD, full');
-        assert.ok(/parked/.test(M.videoLine({ settings: { source: 'video' }, video: 'parked' })));
+        assert.strictEqual(M.headline({ agreed: true, service: { video: 'parked' }, s: { cluster: 'video', hud: 'off' } })[0], 'Video: parked only');
+        assert.strictEqual(M.headline({ agreed: true, service: {}, s: { cluster: 'map', hud: 'map', size: 'full' }, map: 'Showing map' })[0], 'Map on cluster + HUD, full');
+        assert.ok(/parked/.test(M.videoLine({ settings: { cluster: 'video' }, video: 'parked' })));
         assert.strictEqual(M.guideLine({ guide_running: true, guide: { distance: '200 m', road: 'Jalan Ampang', arrival: '18:42', remaining: '12 min', dist_left: '18 km' } }),
             'Next: 200 m · Jalan Ampang   ETA 18:42 · 12 min · 18 km');
         assert.strictEqual(M.clean((k) => ({ card: 'bottom' })[k]).card, 'top', '1.0.1\'s Below reads as the top');
@@ -99,7 +103,7 @@ function fake(sock, hello) {
     const svcState = { ev: 'status', version: '0.1.0', settings: Object.assign({}, M.DEFAULTS), locked: false, render: 'up', parked: true, video: 'off', full: 'off', guide: { kind: 'left', distance: '200 m', road: 'Jalan Ampang', arrival: '18:42', remaining: '12 min' }, guide_running: true };
     const svc = await fake(S('svc.sock'), () => svcState);
     svc.onMsg = (m) => {
-        if (m.cmd === 'set') { Object.keys(m).forEach((k) => { if (k !== 'cmd') svcState.settings[k] = m[k]; }); svcState.video = svcState.settings.source === 'video' ? 'parked' : 'off'; svcState.full = svcState.settings.size === 'full' ? 'live' : 'off'; svc.send(svcState); }
+        if (m.cmd === 'set') { Object.keys(m).forEach((k) => { if (k !== 'cmd') svcState.settings[k] = m[k]; }); svcState.video = svcState.settings.cluster === 'video' || svcState.settings.hud === 'video' ? 'parked' : 'off'; svcState.full = svcState.settings.size === 'full' ? 'live' : 'off'; svc.send(svcState); }
         if (m.cmd === 'lock') { svcState.locked = m.on; svc.send(svcState); }
     };
     const updater = await fake(S('updater.sock'));
@@ -151,14 +155,19 @@ function fake(sock, hello) {
     assert.ok(/Map on cluster/.test(f), 'the chip: the map shows on the cluster');
     shot('2-main-map');
     // Where: Both -> BCS NAV Map asked to show on the HUD too; bcs-nav-d told
-    await tap('set:show:both');
+    // 1.1.0: the HUD its own choice: the map there too
+    await tap('set:hud:map');
     await until(() => render.cmds('hud').some((m) => m.on === '1'), 2000, 'BCS NAV Map: the HUD on');
-    await until(() => svcState.settings.show === 'both', 2000, 'bcs-nav-d told: both');
+    await until(() => svcState.settings.hud === 'map', 2000, 'bcs-nav-d told: the HUD the map');
     // full size
     await tap('set:size:full');
     await until(() => svcState.settings.size === 'full', 2000, 'full size');
     f = await frame();
-    assert.ok(/Full size: the map fills the middle/.test(f), 'the full-size note');
+    assert.ok(/Full size: the map fills the meter rings/.test(f) && /Fit to the rings/.test(f), 'the full-size note and the fit');
+    await tap('ring:in');
+    await until(() => svcState.settings.ring_inset === 6, 2000, 'bcs-nav-d told: the map 6 px inside the rings');
+    await tap('ring:out');
+    await until(() => svcState.settings.ring_inset === 0, 2000, 'and back');
     shot('3-main-full-both');
     // the turn card below the arrow: BCS NAV Map's own card moves (normal size)
     // 1.0.2: the card is a switch (always at the top): off, then on again
@@ -167,8 +176,9 @@ function fake(sock, hello) {
     await tap('set:card');
     await until(() => svcState.settings.card === 'top', 2000, 'card on again, at the top');
     // BCS TUBE: the video note; moving -> the drive heartbeat says so
-    await tap('set:source:video');
-    await until(() => svcState.settings.source === 'video', 2000, 'source video');
+    await tap('set:cluster:video');
+    await until(() => svcState.settings.cluster === 'video', 2000, 'the cluster: BCS TUBE');
+    await until(() => render.cmds('cluster').some((m) => m.on === '0'), 2000, 'BCS NAV Map off the cluster (the HUD keeps the map)');
     f = await frame();
     assert.ok(/parked/.test(f), 'video: parked only, said');
     shot('4-main-video');
@@ -176,9 +186,9 @@ function fake(sock, hello) {
     await until(() => svc.cmds('drive').slice(-1)[0] && svc.cmds('drive').slice(-1)[0].parked === false, 2500, 'moving said to bcs-nav-d');
     speedH({ speedVehicleCentreOfGravity: 0 });
     // Off: BCS NAV Map off too
-    await tap('set:source:off');
+    await tap('set:cluster:off'); await tap('set:hud:off');
     await until(() => rs.cluster === 0 && rs.hud === 0, 2000, 'Off: BCS NAV Map shows BMW\'s own content');
-    await tap('set:source:map');
+    await tap('set:cluster:map'); await tap('set:hud:map');
     await until(() => rs.cluster === 1 && rs.hud === 1, 2000, 'back on: both');
     // no bar of buttons any more: everything on the page
     assert.ok(!JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'bcs_nav', 'app.json'), 'utf8')).screens.some((x) => x.buttons), 'no bar buttons');
