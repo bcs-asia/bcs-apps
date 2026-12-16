@@ -178,9 +178,9 @@ Maneuver::Kind kind_of_event(uint32_t kind, uint32_t direction)
     }
     if (kind == kRouteBoxFork)
         return direction == 1 ? Maneuver::KeepLeft : direction == 2 ? Maneuver::KeepRight : Maneuver::Other;
-    /* drawn anticlockwise: where traffic keeps right only */
+    /* direction 2 anticlockwise; BCS NAV: 1 clockwise (traffic on the left), drawn mirrored (event_maneuver) */
     if (kind == kRouteBoxRoundabout)
-        return direction == 2 ? Maneuver::Roundabout : Maneuver::Other;
+        return direction == 1 || direction == 2 ? Maneuver::Roundabout : Maneuver::Other;
     if (kind == kRouteBoxDestination)
         return direction == 1 ? Maneuver::ArriveLeft : direction == 3 ? Maneuver::ArriveRight : Maneuver::Arrive;
     return Maneuver::Other;
@@ -227,6 +227,7 @@ Maneuver event_maneuver(const RouteBoxEvent &e)
     Maneuver m;
     m.kind = kind_of_event(e.kind, e.direction);
     if (m.kind == Maneuver::Roundabout) {
+        m.clockwise = e.direction == 1;
         if (e.exit_angle >= 1 && e.exit_angle <= 360)
             m.exit_deg = e.exit_angle > 180 ? e.exit_angle - 360 : e.exit_angle;
         else

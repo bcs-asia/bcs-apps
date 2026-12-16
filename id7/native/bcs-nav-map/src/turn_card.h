@@ -65,6 +65,11 @@ struct Maneuver {
      * ahead (-90 left, 0 straight on, 90 right, 180 back), driven round
      * anticlockwise as where traffic keeps right */
     int exit_deg = 0;
+    /* BCS NAV: a roundabout driven round clockwise (where traffic keeps left: Malaysia, Singapore, the UK),
+     * drawn mirrored, its exit still at exit_deg; and which exit (1 the first; 0 not known), shown before
+     * the road as "2nd exit" */
+    bool clockwise = false;
+    int exit_no = 0;
     std::string distance;   /* as shown: "200 m" */
     std::string road;       /* the road after the manoeuvre, or its description */
     std::string arrival;    /* the arrival time at the destination, "HH:MM"; "" none */
@@ -73,7 +78,7 @@ struct Maneuver {
 
     bool operator==(const Maneuver &o) const
     {
-        return kind == o.kind && exit_deg == o.exit_deg && distance == o.distance && road == o.road &&
+        return kind == o.kind && exit_deg == o.exit_deg && clockwise == o.clockwise && exit_no == o.exit_no && distance == o.distance && road == o.road &&
                arrival == o.arrival && remaining == o.remaining && dist_left == o.dist_left;
     }
     bool operator!=(const Maneuver &o) const { return !(*this == o); }

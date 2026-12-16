@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.20.0 (BCS NAV 1.2.0)
+
+- Waze's card found wherever it is: right-hand-drive cars have it on the right of the centre screen (by the dock),
+  where 0.19 never looked; it read arrows off Waze's map on the left instead (a turn card without a route). The
+  card is located by its black top band; no such band, no reading.
+- Distance and street read with templates shipped in the package (hud-templates/, rendered from Inter Display
+  Bold, OFL): they read the test images of real SF Pro cards exactly. No Apple font needed.
+- Waze's arrival box (its time and time left) read under the card: our turn card's ETA.
+- Waze's card is our own cluster card's manoeuvre (it was BMW's guidance box's only), unless Apple Maps' or
+  Google Maps' own guidance is on.
+- Roundabouts where traffic keeps left (Malaysia, Singapore): drawn clockwise with their exit, and the exit's
+  number before the road ("2nd exit, Jalan Ipoh"); they were a plain mark.
 ## 0.19.1 (BCS NAV)
 
 - Fix: 0.19.0 did not start (no map: "Waiting for the phone", the update shown as Failed). Its new Waze settings

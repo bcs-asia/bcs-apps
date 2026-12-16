@@ -167,6 +167,11 @@ public:
     /* The next frame's atlas to the dump folder (run map-dump), for the route's colour. */
     void arm_map_dump() { map_dump_ = true; }
     HudBackend *backend() { return backend_.get(); }
+    /* BCS NAV: what the card shows now (debounced, its street held), for our own cluster card;
+     * no manoeuvre when Waze shows no card. */
+    Reading shown() const;
+    /* BCS NAV: Waze's arrival box (read every 2 s while a card shows; kept 10 s) */
+    const EtaReading &eta() const { return eta_; }
     std::string report() const;
 
 private:
@@ -183,6 +188,10 @@ private:
     int near_arc_ = 0;
     Templates card_tpl_, street_tpl_;
     std::unique_ptr<CardReader> card_;
+    CardPlace place_;
+    EtaReading eta_;
+    int64_t eta_read_ms_ = -1000000, eta_seen_ms_ = -1000000;             /* where card_ reads (BCS NAV: either side) */
+    Rect roi_;                    /* the card's dump crop there */
     std::unique_ptr<ScreenGrab> grab_;
     std::vector<uint8_t> scr_;
     bool scr_ok_ = false, from_card_ = false;

@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <regex>
 #include <vector>
 
 namespace woc {
@@ -205,6 +207,59 @@ Reading MapArrowReader::read(const uint8_t *y, unsigned w, unsigned h)
     return r;
 }
 
+static bool dark_run(const uint8_t *row, unsigned w, int *l, int *r)
+{
+    int best_l = -1, best_r = -1, cur_l = -1, last = -100;
+    for (unsigned x = 0; x < w; x++) {
+        if (row[x] > 24)
+            continue;
+        if ((int)x - last > 9)
+            cur_l = (int)x;
+        last = (int)x;
+        if (last - cur_l > best_r - best_l)
+            best_l = cur_l, best_r = last;
+    }
+    if (best_l < 0)
+        return false;
+    *l = best_l, *r = best_r;
+    return true;
+}
+
+CardPlace locate_card(const uint8_t *y, unsigned w, unsigned h)
+{
+    CardPlace p;
+    int l1, r1, l2, r2;
+    if (!y || h <= 26 || !dark_run(y + (size_t)22 * w, w, &l1, &r1) || !dark_run(y + (size_t)26 * w, w, &l2, &r2))
+        return p;
+    const int wd = r2 - l2 + 1;
+    if (wd < 380 || wd > 900 || std::abs(l1 - l2) > 12 || std::abs(r1 - r2) > 12)
+        return p;
+    p.left = l2, p.width = wd;
+    return p;
+}
+
+Rect place_rect(const Rect &r, const CardPlace &p)
+{
+    const float s = p.width / 522.0f;
+    Rect o;
+    const long x = std::lround(p.left + ((long)r.x - 141) * s);
+    o.x = (unsigned)std::max(0L, x);
+    o.y = (unsigned)std::lround(r.y * s);
+    o.w = (unsigned)std::max(1L, std::lround(r.w * s));
+    o.h = (unsigned)std::max(1L, std::lround(r.h * s));
+    return o;
+}
+
+CardConfig place_card(const CardConfig &base, const CardPlace &p)
+{
+    CardConfig c;
+    c.icon = place_rect(base.icon, p);
+    c.dist = place_rect(base.dist, p);
+    c.plain = place_rect(base.plain, p);
+    c.street = place_rect(base.street, p);
+    return c;
+}
+
 Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
 {
     angle_ = 0;
@@ -300,6 +355,84 @@ bool write_map_dump(const std::string &base, const uint8_t *atlas, unsigned w, u
     }
     if (f) ok = std::fclose(f) == 0 && ok;
     return ok;
+}
+
+}  // namespace woc
+
+namespace woc {
+
+std::string parse_arrival(const std::string &text)
+{
+    static const std::regex re("^\\s*([0-9]{1,2})[^0-9]{1,2}([0-9]{2})(?:\\s*([AaPp])\\.?[Mm])?");
+    std::smatch m;
+    if (!std::regex_search(text, m, re))
+        return "";
+    int h = std::atoi(m[1].str().c_str());
+    const int mi = std::atoi(m[2].str().c_str());
+    if (m[3].matched) {
+        const bool pm = m[3].str() == "P" || m[3].str() == "p";
+        if (h < 1 || h > 12) return "";
+        h = h % 12 + (pm ? 12 : 0);
+    }
+    if (h < 0 || h > 23 || mi < 0 || mi > 59)
+        return "";
+    char b[32];
+    std::snprintf(b, sizeof b, "%02d:%02d", h, mi);
+    return b;
+}
+
+std::string parse_remaining(const std::string &text)
+{
+    static const std::regex hm("([0-9]{1,2})\\s*h[a-z]*[^0-9]{0,3}([0-9]{1,2})\\s*m");
+    static const std::regex h_only("^\\s*([0-9]{1,2})\\s*h(?:r|rs|our|ours)?\\b");
+    static const std::regex m_only("^\\s*([0-9]{1,3})\\s*min");
+    std::smatch m;
+    if (std::regex_search(text, m, hm)) {
+        const int h = std::atoi(m[1].str().c_str()), mi = std::atoi(m[2].str().c_str());
+        if (mi > 59) return "";
+        char b[32];
+        std::snprintf(b, sizeof b, "%d h %02d", h, mi);
+        return b;
+    }
+    if (std::regex_search(text, m, h_only))
+        return m[1].str() + " h 00";
+    if (std::regex_search(text, m, m_only))
+        return m[1].str() + " min";
+    return "";
+}
+
+EtaReading read_eta(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p, const Templates *street)
+{
+    EtaReading e;
+    if (!y || !street || !street->ref_h() || !p.found())
+        return e;
+    const float s = p.width / 522.0f;
+    const unsigned lh = (unsigned)std::lround(40 * s), step = 6;
+    Rect r;
+    r.x = (unsigned)std::max(0, p.left + 6);
+    r.w = (unsigned)std::lround(p.width * 0.8f);
+    if (r.x + r.w > w) r.w = w - r.x;
+    const Recogniser rec(street, Rect(), Rect());
+    for (unsigned top = 400; top + 2 * lh <= h; top += step) {
+        r.y = top, r.h = lh;
+        Gray g;
+        if (!crop(y, w, h, r, &g))
+            break;
+        const std::string a = parse_arrival(rec.read_text(g));
+        if (a.empty())
+            continue;
+        e.arrival = a;
+        for (unsigned d = lh * 3 / 4; d <= lh * 3 / 2 && top + d + lh <= h; d += step) {
+            r.y = top + d;
+            if (crop(y, w, h, r, &g)) {
+                e.remaining = parse_remaining(rec.read_text(g));
+                if (!e.remaining.empty())
+                    break;
+            }
+        }
+        break;
+    }
+    return e;
 }
 
 }  // namespace woc

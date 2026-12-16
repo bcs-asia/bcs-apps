@@ -26,29 +26,49 @@ const MAP = { w: 1088, h: 480 };
 // (time, road, drive mode), which 1.0.2's 416,40 1088x640 covered; its edges fade into the meter (vignette)
 const FULL = { x: 440, y: 70, w: 1040, h: 560 };
 /*
- * 1.1.0, full size inside the meter rings (the M cluster's layout, measured from photos of an M5 F90's cluster, BCS
- * NAV 1.0.2 and 1.0.4 on it): the map fills the inside of both rings and the middle between them; the rings with
- * their numbers and needles, the digital speed, the speed limit, the rev counter's number and the bottom bar stay
- * BMW's. The map is drawn on the panel over all of it, then an effect layer erases (alpha 0, "destination out") what
- * lies outside RING and inside WINDOWS, so the cluster's own drawing shows there: the way Cockpit+ (Hyperionism/
- * idrive7-cockpit-plus, GPL-3.0) keeps the KOMBI4 dials, with our own shape. RING runs clockwise, panel pixels.
+ * Full size (1.2.0): the map over the middle of the cluster between the two dials, its edges fading into BMW's
+ * dials along the KOMBI4 shape Cockpit+ (Hyperionism/idrive7-cockpit-plus, GPL-3.0, native/fullview-patch.js, its
+ * "mask mode 1": checked on cars) fits there. The map is hosted on the panel in RING_RECT; an effect layer over it
+ * erases ("destination out") by one minus that shape's alpha, so the cluster's own dials show outside it. The
+ * shape: panel pixels, symmetric about x 960; half its width 808 px at y 360 narrowing above and below (Cockpit+'s
+ * polynomials), its top 86 px (112 at the sides), its bottom 606; feathered RING_FEATHER px (their default 52).
+ * 1.1.0's own polygon (measured from photos) and its window over the digital speed are gone: on the car the
+ * window showed as a black box (the cluster draws nothing there in map view) and the polygon reached into the
+ * speedometer.
  */
-const RING = [
-    [430, 150], [470, 135], [760, 122], [960, 100], [1160, 122], [1450, 135], [1515, 168], [1645, 222],
-    [1715, 330], [1678, 445], [1605, 535], [1430, 548], [1420, 602], [640, 605], [630, 535], [345, 535],
-    [282, 460], [258, 347], [335, 240],
-];
-const RING_MAX = 24;   // the shader's array (RING padded with its first point)
-const WINDOWS = [[495, 308, 180, 88]];   // x, y, w, h: the digital speed in the left ring
-const RING_FEATHER = 14;   // px of soft edge, inside the ring line
-/* The rect the ring's map is drawn in: RING's bounds, even. */
-const RING_RECT = (function () {
-    const xs = RING.map((p) => p[0]), ys = RING.map((p) => p[1]);
-    const x = Math.min.apply(null, xs) & ~1, y = Math.min.apply(null, ys) & ~1;
-    return { x: x, y: y, w: even(Math.max.apply(null, xs) - x), h: even(Math.max.apply(null, ys) - y) };
-})();
-/* The erasing effect's fragment shader: alpha 1 (erase) outside RING (signed distance, feathered) and inside a
- * window; drawn with "destination out" blending (zero, one minus source alpha). */
+const RING_FEATHER = 52;
+const RING_RECT = { x: 152, y: 86, w: 1616, h: 520 };
+const WINDOWS = [];
+const RING = [];   // 1.1.0's polygon: none now (kept for the exports)
+/* Cockpit+'s mask alpha at panel pixel (x, y) (feather f, the shape grown by -inset px): 1 the map, 0 the dials.
+ * The same as RING_FS (for the tests and the mockups); without Cockpit+'s day boost (it reads the map's colour,
+ * which an effect layer cannot). */
+function ringAlpha(x, y, f, inset) {
+    f = Math.min(160, Math.max(28, f || RING_FEATHER));
+    inset = inset || 0;
+    const smin = (a, b, k) => { const h = Math.min(1, Math.max(0, 0.5 + 0.5 * (b - a) / k)); return b + (a - b) * h - k * h * (1 - h); };
+    const ss = (e0, e1, v) => { const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+    const ax = Math.abs(x - 960);
+    let halfW, inv;
+    if (y <= 360) {
+        const u = Math.min(1.4, Math.max(0, (360 - y) / 237));
+        halfW = 808 + u * (-42.11 + u * (-230.84 + u * (172.68 - 157.64 * u)));
+        inv = Math.min(1, Math.max(0.25, 0.9935 + u * (-0.4654 - 0.1617 * u)));
+    } else {
+        const v = Math.min(1.4, Math.max(0, (y - 360) / 239));
+        halfW = 808 + v * (-30.44 + v * (-144.06 + 18.44 * v));
+        inv = Math.min(1, Math.max(0.6, 1.0045 + v * (-0.3488 + 0.0061 * v)));
+    }
+    const sdSide = (ax - halfW + inset) * inv;
+    const tTop = Math.min(1.4, ax / 560), sdTop = 86 + 26 * tTop * tTop - y + inset;
+    const tBot = Math.min(1, ax / 560), sdBot = y - (606 - 8 * tBot * tBot) + inset;
+    const fTop = Math.min(92, Math.max(24, f * 0.85)), fBot = Math.min(64, Math.max(28, f * 0.85));
+    let nd = -smin(-(sdSide / f), -(sdTop / fTop), 0.45);
+    nd = -smin(-nd, -(sdBot / fBot), 0.45);
+    return 1 - ss(-1, 0, nd);
+}
+/* The erasing effect's fragment shader: alpha one minus ringAlpha; drawn with "destination out" blending (zero,
+ * one minus source alpha). */
 const RING_FS = [
     'precision highp float;',
     'varying vec2 v_uv;',
@@ -56,59 +76,45 @@ const RING_FS = [
     'uniform vec2 u_size;',
     'uniform float u_feather;',
     'uniform float u_inset;',
-    'uniform vec2 u_poly[' + RING_MAX + '];',
-    'uniform vec4 u_win[4];',
+    'float smin_m(float a, float b, float k) {',
+    '    float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);',
+    '    return mix(b, a, h) - k * h * (1.0 - h);',
+    '}',
     'void main() {',
     '    vec2 p = u_org + v_uv * u_size;',
-    '    float d = 1e9;',
-    '    float sgn = 1.0;',
-    '    for (int i = 1; i < ' + RING_MAX + '; i++) {',
-    '        vec2 a = u_poly[i - 1];',
-    '        vec2 b = u_poly[i];',
-    '        vec2 e = b - a;',
-    '        vec2 w = p - a;',
-    '        float ee = max(dot(e, e), 1e-6);',
-    '        vec2 q = w - e * clamp(dot(w, e) / ee, 0.0, 1.0);',
-    '        d = min(d, dot(q, q));',
-    '        bool c1 = p.y >= a.y, c2 = p.y < b.y, c3 = e.x * w.y > e.y * w.x;',
-    '        if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) sgn = -sgn;',
+    '    float f = clamp(u_feather, 28.0, 160.0);',
+    '    float ax = abs(p.x - 960.0);',
+    '    float halfW;',
+    '    float inv;',
+    '    if (p.y <= 360.0) {',
+    '        float u = clamp((360.0 - p.y) * (1.0 / 237.0), 0.0, 1.4);',
+    '        halfW = 808.0 + u * (-42.11 + u * (-230.84 + u * (172.68 - 157.64 * u)));',
+    '        inv = clamp(0.9935 + u * (-0.4654 - 0.1617 * u), 0.25, 1.0);',
+    '    } else {',
+    '        float v = clamp((p.y - 360.0) * (1.0 / 239.0), 0.0, 1.4);',
+    '        halfW = 808.0 + v * (-30.44 + v * (-144.06 + 18.44 * v));',
+    '        inv = clamp(1.0045 + v * (-0.3488 + 0.0061 * v), 0.60, 1.0);',
     '    }',
-    '    float sd = sgn * sqrt(d) + u_inset;',   // < 0 inside the ring
-    '    float keep = 1.0 - smoothstep(-u_feather, 0.0, sd);',
-    '    for (int k = 0; k < 4; k++) {',
-    '        vec4 r = u_win[k];',
-    '        if (r.z > 0.0) {',
-    '            vec2 dd = max(r.xy - p, p - (r.xy + r.zw));',
-    '            float wd = max(dd.x, dd.y);',   // < 0 inside the window
-    '            keep *= smoothstep(-4.0, 4.0, wd);',
-    '        }',
-    '    }',
+    '    float sdSide = (ax - halfW + u_inset) * inv;',
+    '    float tTop = clamp(ax * (1.0 / 560.0), 0.0, 1.4);',
+    '    float sdTop = 86.0 + 26.0 * tTop * tTop - p.y + u_inset;',
+    '    float tBot = clamp(ax * (1.0 / 560.0), 0.0, 1.0);',
+    '    float sdBot = p.y - (606.0 - 8.0 * tBot * tBot) + u_inset;',
+    '    float fTop = clamp(f * 0.85, 24.0, 92.0);',
+    '    float fBot = clamp(f * 0.85, 28.0, 64.0);',
+    '    float nd = -smin_m(-(sdSide / f), -(sdTop / fTop), 0.45);',
+    '    nd = -smin_m(-nd, -(sdBot / fBot), 0.45);',
+    '    float keep = 1.0 - smoothstep(-1.0, 0.0, nd);',
     '    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0 - keep);',
     '}',
 ].join('\n');
-/* The uniforms for RING_FS over a rect. */
+/* The uniforms for RING_FS over a rect; inset: px the shape is shrunk by (negative: grown). */
 function ringUniforms(rect, inset) {
-    const poly = [];
-    for (let i = 0; i < RING_MAX; i++) {
-        const pt = i < RING.length ? RING[i] : RING[0];
-        poly.push(pt[0], pt[1]);
-    }
-    const win = [];
-    for (let k = 0; k < 4; k++) win.push.apply(win, WINDOWS[k] || [0, 0, 0, 0]);
-    return {
-        u_org: [rect.x, rect.y], u_size: [rect.w, rect.h], u_feather: [RING_FEATHER], u_inset: [clampInt(inset, -60, 60, 0)],
-        u_poly: { type: 'vec2', v: poly }, u_win: { type: 'vec4', v: win },
-    };
+    return { u_org: [rect.x, rect.y], u_size: [rect.w, rect.h], u_feather: [RING_FEATHER], u_inset: [clampInt(inset, -60, 60, 0)] };
 }
-/* Inside RING (pure: for the tests and the mockups), with the windows cut out. */
-function inRing(x, y) {
-    let inside = false;
-    for (let i = 0, j = RING.length - 1; i < RING.length; j = i++) {
-        const a = RING[i], b = RING[j];
-        if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
-    }
-    if (!inside) return false;
-    return !WINDOWS.some((w) => x >= w[0] && x < w[0] + w[2] && y >= w[1] && y < w[1] + w[3]);
+/* The map shows there (more than half). */
+function inRing(x, y, inset) {
+    return ringAlpha(x, y, RING_FEATHER, inset) > 0.5;
 }
 // the vignette over the full-size map: its edges fade to the meter's black over FADE px, corners rounded RADIUS
 const VIGNETTE = { scale: 4, fade: 44, radius: 56, rgb: [6, 6, 8] };
@@ -303,4 +309,4 @@ function plan(input) {
     return out;
 }
 
-module.exports = { PANEL, MAP, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };
+module.exports = { PANEL, MAP, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, ringAlpha, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };

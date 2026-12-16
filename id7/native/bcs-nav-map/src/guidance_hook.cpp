@@ -167,19 +167,21 @@ Maneuver carplay_maneuver(const CarPlayManeuver &c)
     case kArriveRight: m.kind = Maneuver::ArriveRight; break;
     default:
         if (c.type == kUTurnAtRoundabout || (c.type >= kRoundaboutExit1 && c.type <= kRoundaboutExit19)) {
-            /* drawn anticlockwise: where traffic keeps right only */
-            if (left_traffic) {
-                m.kind = Maneuver::Other;
-            } else if (c.fields & kHasExitAngle) {
+            /* BCS NAV: either way round (clockwise where traffic keeps left), with its exit's number */
+            m.kind = Maneuver::Roundabout;
+            m.clockwise = left_traffic;
+            m.exit_no = c.type == kUTurnAtRoundabout ? 0 : (int)(c.type - kRoundaboutExit1) + 1;
+            if (c.fields & kHasExitAngle) {
                 int a = c.exit_angle % 360;
                 a = a > 180 ? a - 360 : a <= -180 ? a + 360 : a;
-                m.kind = Maneuver::Roundabout;
                 m.exit_deg = a;
             } else if (c.type == kUTurnAtRoundabout) {
-                m.kind = Maneuver::Roundabout;
                 m.exit_deg = 180;
             } else {
-                m.kind = Maneuver::Other;
+                /* no angle: the usual four-arm one, the first exit the near side's */
+                static const int keep_right[] = {90, 0, -90, 180}, keep_left[] = {-90, 0, 90, 180};
+                const int i = (m.exit_no - 1) % 4;
+                m.exit_deg = left_traffic ? keep_left[i] : keep_right[i];
             }
         } else {
             m.kind = Maneuver::Other;   /* on and off ferries, motorway entries, a change of motorway */

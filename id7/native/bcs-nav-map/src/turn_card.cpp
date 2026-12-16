@@ -167,6 +167,17 @@ void roundabout(Icon *ic, int exit_deg)
                          {b.x + u.y * (kHeadHalf - 1), b.y - u.x * (kHeadHalf - 1)}});
 }
 
+/* BCS NAV: the road line, a roundabout's exit first ("2nd exit, Jalan Ipoh") */
+std::string road_of(const Maneuver &m)
+{
+    if (m.kind != Maneuver::Roundabout || m.exit_no <= 0)
+        return m.road;
+    const int n = m.exit_no, t = n % 100;
+    const char *suf = (t >= 11 && t <= 13) ? "th" : n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th";
+    const std::string e = std::to_string(n) + suf + " exit";
+    return m.road.empty() ? e : e + ", " + m.road;
+}
+
 /* The destination: a chequered flag on its pole, the pole at x. */
 void flag(Icon *ic, float x)
 {
@@ -218,7 +229,11 @@ Icon icon_of(const Maneuver &m, bool *mirror)
         ic.strokes.push_back({{{19, 47}, {19, 3}}, kHalf, true});
         arrow(&ic, {{19, 47}, {19, 30}, {29, 20}}, 9);
         break;
-    case Maneuver::Roundabout: roundabout(&ic, m.exit_deg); break;
+    case Maneuver::Roundabout:
+        /* clockwise (traffic on the left): the anticlockwise one mirrored, its exit mirrored back */
+        *mirror = m.clockwise;
+        roundabout(&ic, m.clockwise ? -m.exit_deg : m.exit_deg);
+        break;
     case Maneuver::Arrive: flag(&ic, 15); break;
     /* the flag at the road's side: mirrored, on the left */
     case Maneuver::ArriveLeft:
@@ -501,7 +516,7 @@ void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compac
         const int tx = 44, base = 24;
         int dw = 0, rw = 0;
         card_line(df, m.distance, 999, &dw);
-        card_line(rf, m.road, 999, &rw);
+        card_line(rf, road_of(m), 999, &rw);
         /* the time left only where the distance and some of the road (60 px,
          * or the whole of a shorter one) still fit */
         int seg_x = text_end - arrival_w - (left.empty() ? 0 : 8 + left_w);
@@ -514,7 +529,7 @@ void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compac
         draw_line(&c, dist, tx, base, dr, dg, db);
         const int rx = dist.empty() ? tx : tx + dw + gap;
         if (arrival.empty() || room_end - rx >= 16) {   /* room for a letter and the ellipsis */
-            const std::vector<CardRun> road = card_line(rf, m.road, room_end - rx, nullptr);
+            const std::vector<CardRun> road = card_line(rf, road_of(m), room_end - rx, nullptr);
             draw_line(&c, road, rx, base, 200, 208, 220);
         }
         if (!arrival.empty()) {
@@ -534,7 +549,7 @@ void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compac
     glass(&c, (int)kTurnCardW, (int)kTurnCardH, 14, ac);
     draw_icon(&c, m, 8, 4, 48);
     const int tx = 66, end_x = (int)kTurnCardW - 14;
-    const std::vector<CardRun> road = card_line(rf, m.road, end_x - tx, nullptr);
+    const std::vector<CardRun> road = card_line(rf, road_of(m), end_x - tx, nullptr);
     const int base = road.empty() ? 37 : 27;
     const std::vector<CardRun> dist = card_line(df, m.distance, end_x - tx, nullptr);
     shadowed(&c, dist, tx, base, dr, dg, db);

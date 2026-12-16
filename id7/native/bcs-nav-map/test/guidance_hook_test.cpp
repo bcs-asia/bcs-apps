@@ -175,8 +175,12 @@ int main()
         const bool wrap = kind_of(46, 0, 270, &deg) == Maneuver::Roundabout && deg == -90;
         ok("a roundabout: its exit angle, a U-turn round it at 180, angles past 180 the other way",
            third && left && back && wrap);
-        ok("a roundabout without an angle, or where traffic keeps left: a plain mark",
-           kind_of(30) == Maneuver::Other && kind_of(30, 1, 90) == Maneuver::Other);
+        /* BCS NAV: where traffic keeps left (Malaysia) a roundabout too, clockwise; without an angle by its number */
+        int d1 = 0, d2 = 0, d3 = 0;
+        ok("a roundabout where traffic keeps left: a roundabout (clockwise), its angle kept",
+           kind_of(30, 1, 90, &d1) == Maneuver::Roundabout && d1 == 90);
+        ok("without an angle: by its exit's number (the 3rd straight-ish right where traffic keeps right, left first where it keeps left)",
+           kind_of(30, 0, 0x7FFF, &d2) == Maneuver::Roundabout && d2 == -90 && kind_of(28, 1, 0x7FFF, &d3) == Maneuver::Roundabout && d3 == -90);
     }
     ok("ferries, motorway entries, a change of motorway, a type not known: a plain mark",
        kind_of(15) == Maneuver::Other && kind_of(9) == Maneuver::Other && kind_of(51) == Maneuver::Other &&

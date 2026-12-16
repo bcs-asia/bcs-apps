@@ -66,7 +66,7 @@ void define_keys(cld::Config *cfg)
     cfg->define("hud_roi", "1088x480+0+0");
     cfg->define("hud_icon_rect", "88x88+294+80");
     cfg->define("hud_dist_rect", "200x56+390+96");
-    cfg->define("hud_templates", "/var/opt/bcs-nav-map/hud-templates");
+    cfg->define("hud_templates", "/var/opt/bcs-nav-map/current/hud-templates");
     cfg->define("hud_builtin_icons", "0");
     cfg->define("hud_min_score", "60");
     cfg->define("hud_sample_ms", "250");
