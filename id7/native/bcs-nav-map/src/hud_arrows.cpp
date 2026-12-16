@@ -3,6 +3,8 @@
 // Modified 2026-12 by BCS Automotive Solutions: runs on a frame or none (the card alone), for bcs-nav-map.
 #include "hud_arrows.h"
 
+#include <cstdlib>
+
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <cmath>
@@ -226,6 +228,7 @@ HudArrows::HudArrows(const HudConfig &cfg, std::unique_ptr<HudBackend> backend)
     if (cfg_.card) {
         load_card_templates();
         card_.reset(new CardReader(cfg_.card_cfg, &card_tpl_, &street_tpl_));
+        roi_ = cfg_.card_roi;
         grab_.reset(new ScreenGrab(cfg_.grab));
     }
     if (cfg_.reader == "card") {
@@ -341,8 +344,26 @@ void HudArrows::sample(const uint8_t *y, unsigned w, unsigned h, int64_t now_ms)
         }
         scr_ok_ = grab_->latest(&scr_, now_ms, 1500);
         if (scr_ok_) {
-            last_read_ = card_->read(scr_.data(), cfg_.grab.w, cfg_.grab.h);
+            /* BCS NAV: the card where it is (left- or right-hand drive); none, no reading */
+            const CardPlace p = locate_card(scr_.data(), cfg_.grab.w, cfg_.grab.h);
+            if (p.found() && (std::abs(p.left - place_.left) > 4 || std::abs(p.width - place_.width) > 4)) {
+                place_ = p;
+                card_.reset(new CardReader(place_card(cfg_.card_cfg, p), &card_tpl_, &street_tpl_));
+                roi_ = place_rect(cfg_.card_roi, p);
+                log_info("hud: CarPlay's card at x %d, %d wide", p.left, p.width);
+            }
+            last_read_ = p.found() ? card_->read(scr_.data(), cfg_.grab.w, cfg_.grab.h) : Reading();
             from_card_ = !last_read_.maneuver.empty();
+            if (from_card_ && now_ms - eta_read_ms_ >= 2000) {
+                eta_read_ms_ = now_ms;
+                const EtaReading e = read_eta(scr_.data(), cfg_.grab.w, cfg_.grab.h, p, &street_tpl_);
+                if (!e.arrival.empty()) {
+                    if (!(e == eta_)) log_info("hud: Waze's arrival %s, %s", e.arrival.c_str(), e.remaining.c_str());
+                    eta_ = e, eta_seen_ms_ = now_ms;
+                }
+            }
+            if (now_ms - eta_seen_ms_ > 10000)
+                eta_ = EtaReading();
         }
     }
     /* fresh card reads only: the hold's replay would count as a second read */
@@ -426,7 +447,7 @@ void HudArrows::dump(const uint8_t *y, unsigned w, unsigned h, const Reading &r,
     if (scr_ok_) {
         Gray c;
         const std::string tag = safe(from_card_ ? r.maneuver : std::string()) + "_" + safe(card_->text());
-        if (crop(scr_.data(), cfg_.grab.w, cfg_.grab.h, cfg_.card_roi, &c))
+        if (crop(scr_.data(), cfg_.grab.w, cfg_.grab.h, roi_, &c))
             write_png(base + "-card-" + tag + ".png", c);
     }
     if (cfg_.reader == "card")
@@ -446,6 +467,13 @@ void HudArrows::dump(const uint8_t *y, unsigned w, unsigned h, const Reading &r,
         log_warn("hud: dump to %s failed: %s", cfg_.dump_dir.c_str(), strerror(errno));
     if (dumped_ == cfg_.dump_max)
         log_info("hud: %u dumps written to %s, the most for one run", dumped_, cfg_.dump_dir.c_str());
+}
+
+Reading HudArrows::shown() const
+{
+    Reading r = debounce_.current();
+    r.street = r.maneuver.empty() ? "" : street_.street();
+    return r;
 }
 
 std::string HudArrows::report() const

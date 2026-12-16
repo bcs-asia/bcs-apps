@@ -142,6 +142,43 @@ int main()
         ok("card without street templates: no street", CardReader(cc, &tpl).read(card.px.data(), card.w, card.h).street.empty());
         ok("card on the cluster map frame: none", CardReader(cc, &tpl).read(real.px.data(), real.w, real.h).maneuver.empty());
     }
+    {   /* BCS NAV: the card found on either side of a 1920x720 screen (a light day map round it) */
+        Templates tpl;
+        const unsigned W = 1920, H = 720;
+        for (int side = 0; side < 2; side++) {
+            const unsigned at = side ? W - 120 - card.w - 40 : 120;   /* right-hand drive: by the dock on the right */
+            std::vector<uint8_t> scr((size_t)W * H, 228);
+            for (unsigned y = 0; y < card.h; y++)
+                std::copy(card.px.begin() + (size_t)y * card.w, card.px.begin() + (size_t)(y + 1) * card.w, scr.begin() + (size_t)y * W + at);
+            const CardPlace p = locate_card(scr.data(), W, H);
+            const std::string name = side ? "right-hand drive" : "left-hand drive";
+            ok(name + ": card found (x " + std::to_string(p.left) + ", " + std::to_string(p.width) + " wide)",
+               p.found() && std::abs(p.left - (int)(at + 21)) <= 6 && std::abs(p.width - 522) <= 6);
+            const Reading r = CardReader(place_card(CardConfig(), p), &tpl).read(scr.data(), W, H);
+            ok(name + ": card reads right (" + r.maneuver + ")", r.maneuver == "right");
+        }
+        /* Waze's arrival box under the card, day and night (rendered in Inter: the plumbing, not SF Pro) */
+        Templates st;
+        std::string lg;
+        st.load_dir("hud-templates", &lg, "str");
+        for (const char *n : {"day", "night"}) {
+            Gray eg;
+            if (!read_pgm(std::string("test/data/waze-eta-") + n + ".pgm", &eg)) { ok(std::string("eta ") + n + ": read", false); continue; }
+            const CardPlace ep = locate_card(eg.px.data(), eg.w, eg.h);
+            const EtaReading e = read_eta(eg.px.data(), eg.w, eg.h, ep, &st);
+            ok(std::string("eta ") + n + ": 11:25, 31 min (" + e.arrival + ", " + e.remaining + ")", e.arrival == "11:25" && e.remaining == "31 min");
+        }
+        ok("arrival: 11?25 arrival", parse_arrival("11?25 arrival") == "11:25");
+        ok("arrival: 9.05 pm", parse_arrival("9.05 pm") == "21:05");
+        ok("arrival: no time in a street", parse_arrival("Jalan SBC 7").empty());
+        ok("remaining: 1 h 5 min", parse_remaining("1 h 5 min ? 80 km") == "1 h 05");
+        ok("remaining: 31 min", parse_remaining("31 min ? 24 km") == "31 min");
+        std::vector<uint8_t> map((size_t)W * H, 228);
+        for (size_t i = 0; i < map.size(); i += 7) map[i] = 140;   /* Waze's day map, no card */
+        ok("no card on the map: none found", !locate_card(map.data(), W, H).found());
+        std::vector<uint8_t> night((size_t)W * H, 40);
+        ok("night map (navy, luma 40): none found", !locate_card(night.data(), W, H).found());
+    }
 
     /* plain arrows like Waze's: a thick polyline from below, a triangle head,
      * at the turn angle (screen, right positive) */

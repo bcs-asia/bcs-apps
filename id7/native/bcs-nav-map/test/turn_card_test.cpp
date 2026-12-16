@@ -473,6 +473,22 @@ int main()
     render_turn_card(m, &rb_back);
     ok("roundabout, back: all but round, the head down on the left of the way in",
        white(rb_back, 6, 36, 22, 52) > 15 && rb_back != rb_left);
+    {   /* BCS NAV: clockwise (traffic on the left): the first exit left is the anticlockwise first-right mirrored */
+        std::vector<uint8_t> cw_left;
+        m.exit_deg = -90;
+        m.clockwise = true;
+        render_turn_card(m, &cw_left);
+        ok("clockwise roundabout, the first exit left: the arm and head left, the ring's right grey",
+           grey(cw_left, 30, 14, 54, 44) > 20 && white(cw_left, 6, 22, 16, 36) > 15 && white(cw_left, 44, 22, 54, 36) == 0);
+        std::vector<uint8_t> numbered;
+        m.exit_no = 2;
+        m.road = "Jalan Ipoh";
+        render_turn_card(m, &numbered);
+        ok("a roundabout's exit number in the road line: the card differs", numbered != cw_left);
+        m.clockwise = false;
+        m.exit_no = 0;
+        m.road.clear();
+    }
     m.exit_deg = 0;
     m.kind = Maneuver::Arrive;
     render_turn_card(m, &flag);

@@ -248,12 +248,13 @@ mgu.run({
             y += 98;
             const sw = 400;
             label(x0, y, 'Map size on the cluster'); segment(cv, 'size', x0, y + 12, sw, s.size, s.cluster === 'map');
-            // full size: its fit to the meter rings, smaller (-) or bigger (+)
-            if (s.cluster === 'map' && s.size === 'full') {
-                const kx = x0 + sw + 20, ky = y + 12;
-                key(cv, kx, ky, 56, 'minus', 'ring:in', () => set('ring_inset', Math.min(M.RING.max, s.ring_inset + M.RING.step)), s.ring_inset < M.RING.max);
-                key(cv, kx + 64, ky, 56, 'plus', 'ring:out', () => set('ring_inset', Math.max(-M.RING.max, s.ring_inset - M.RING.step)), s.ring_inset > -M.RING.max);
-                label(kx, y, 'Fit to the rings' + (s.ring_inset ? ' (' + (s.ring_inset > 0 ? '-' : '+') + Math.abs(s.ring_inset) + ')' : ''));
+            // full size: smaller (-) or bigger (+); 1.2.0: always shown with the cluster's map (greyed until Full),
+            // bigger keys, its own label ("I don't see the option" on 1.1.0: it showed only once Full was on)
+            if (s.cluster === 'map') {
+                const full = s.size === 'full', kx = x0 + sw + 20, ky = y + 12;
+                key(cv, kx, ky, 72, 'minus', 'ring:in', () => set('ring_inset', Math.min(M.RING.max, s.ring_inset + M.RING.step)), full && s.ring_inset < M.RING.max);
+                key(cv, kx + 84, ky, 72, 'plus', 'ring:out', () => set('ring_inset', Math.max(-M.RING.max, s.ring_inset - M.RING.step)), full && s.ring_inset > -M.RING.max);
+                label(kx, y, 'Full size: smaller / bigger' + (s.ring_inset ? ' (' + (s.ring_inset > 0 ? '-' : '+') + Math.abs(s.ring_inset) + ')' : ''));
             }
             // the HUD page, and the logs
             y += 86;
@@ -299,7 +300,7 @@ mgu.run({
             // the bottom line: what to know about the choice made
             const room = footer(cv, x0, bottom) - x0;
             const note = M.anyVideo(s) && M.videoLine(svc.status) ? M.videoLine(svc.status)
-                : s.cluster === 'map' && s.size === 'full' ? 'Full size: the map fills the meter rings; the rings, needles and speed stay. The cluster hides its own media list meanwhile.'
+                : s.cluster === 'map' && s.size === 'full' ? 'Full size: the map fills the middle and fades into the dials; - and + make it smaller or bigger. The cluster hides its own media list meanwhile.'
                     : on ? 'Set Instrument cluster › Central display area to Map view for the map.' : 'BCS NAV is off: the cluster and the HUD show BMW\'s own content.';
             if (note) cv.text(fit(cv, note, 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
         }

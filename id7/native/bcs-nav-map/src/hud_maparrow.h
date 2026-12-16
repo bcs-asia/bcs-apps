@@ -70,6 +70,20 @@ struct CardConfig {
     Rect icon{150, 26, 85, 90}, dist{236, 40, 320, 60}, plain{580, 30, 80, 80}, street{150, 114, 510, 60};
 };
 
+/* BCS NAV: where the card is. The card's top band (rows 22 and 26) is a long
+ * black run (luma 24 or less; gaps of up to 8 px for its anti-aliasing),
+ * 380-900 px, the same on both rows within 12 px: left-hand-drive cars have
+ * it at x 141-662 (the test images), right-hand-drive cars on the right of
+ * the screen, by the dock. No such run: no card (Waze's map is never that). */
+struct CardPlace {
+    int left = 0, width = 0;
+    bool found() const { return width > 0; }
+};
+CardPlace locate_card(const uint8_t *y, unsigned w, unsigned h);
+/* base's rects (measured on a card at x 141, 522 wide: the test images, rows 22 and 26) moved and scaled to p. */
+CardConfig place_card(const CardConfig &base, const CardPlace &p);
+Rect place_rect(const Rect &r, const CardPlace &p);
+
 class CardReader {
 public:
     CardReader(const CardConfig &c, const Templates *t, const Templates *street = nullptr)
@@ -85,6 +99,21 @@ private:
     float angle_ = 0;
     std::string text_;
 };
+
+/* BCS NAV: Waze's arrival box under the card (CarPlay, the screen's lower
+ * part, the card's columns): its first line "11:25 arrival", its second
+ * "31 min · 24 km", read with the street set (letters and digits) on lines
+ * tried every 6 px from y 400. arrival "HH:MM" and remaining ("31 min",
+ * "1 h 05") empty when not read. */
+struct EtaReading {
+    std::string arrival, remaining;
+    bool operator==(const EtaReading &o) const { return arrival == o.arrival && remaining == o.remaining; }
+};
+EtaReading read_eta(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p, const Templates *street);
+/* "11?25 arrival" (the colon reads as a mark) into "11:25"; "" when not a time */
+std::string parse_arrival(const std::string &text);
+/* "31 min . 24 km", "1 h 5 min" into "31 min", "1 h 05"; "" when no time */
+std::string parse_remaining(const std::string &text);
 
 /* Waze's route line on the cluster map (light blue, drawn only while it
  * navigates): the chroma samples of the 4:2:0 atlas (yuv_atlas.h) within

@@ -248,6 +248,24 @@ private:
     std::string last_;
 };
 
+/* BCS NAV: the Waze card's reading as our card's manoeuvre */
+static Maneuver maneuver_from_card(const Reading &r, const std::string &arrival, const std::string &remaining)
+{
+    static const struct { const char *label; Maneuver::Kind kind; } kinds[] = {
+        {"straight", Maneuver::Straight},       {"slight_left", Maneuver::SlightLeft}, {"left", Maneuver::Left},
+        {"sharp_left", Maneuver::SharpLeft},    {"slight_right", Maneuver::SlightRight}, {"right", Maneuver::Right},
+        {"sharp_right", Maneuver::SharpRight},  {"uturn_left", Maneuver::UTurn},      {"uturn_right", Maneuver::UTurnRight}};
+    Maneuver m;
+    m.kind = Maneuver::Other;
+    for (const auto &k : kinds)
+        if (r.maneuver == k.label) m.kind = k.kind;
+    m.distance = r.distance;
+    m.road = r.street;
+    m.arrival = arrival;
+    m.remaining = arrival.empty() ? "" : remaining;
+    return m;
+}
+
 int serve(Config cfg)
 {
     if (cfg.has("log_file"))
@@ -394,7 +412,10 @@ int serve(Config cfg)
             x0 = std::min(x0, r.x), y0 = std::min(y0, r.y);
             x1 = std::max(x1, r.x + r.w), y1 = std::max(y1, r.y + r.h);
         }
-        hc.grab.crop_x = x0, hc.grab.crop_y = y0, hc.grab.crop_w = x1 - x0, hc.grab.crop_h = y1 - y0;
+        (void)x0, (void)y0, (void)x1, (void)y1;
+        /* BCS NAV: the card is found along the screen's top (left- or right-hand drive, hud_maparrow.h
+         * locate_card), so the whole top band is converted: 1920 x 260 luma, 4 times a second */
+        hc.grab.crop_x = 0, hc.grab.crop_y = 0, hc.grab.crop_w = hc.grab.w, hc.grab.crop_h = 260;
         hc.grab.fifo = "/run/bcs-nav-map/screen.fifo";
     }
     struct HudRange { const char *key; long lo, hi; } hud_ranges[] = {
@@ -493,7 +514,9 @@ int serve(Config cfg)
     int64_t alt_read_ms = 0;
     bool map_aa = false;   /* the map is Android Auto's, as far as can be told */
     Maneuver card_file_m;   /* BCS NAV: card.json as last written */
-    int64_t waze_sampled_ms = -1000000;   /* BCS NAV: the last whole frame the Waze reader had */
+    int64_t waze_sampled_ms = -1000000;
+    Maneuver guided_m, waze_m;   /* BCS NAV: the route box's last, and the Waze card's as shown */
+    bool waze_owns = false;   /* BCS NAV: the last whole frame the Waze reader had */
     std::string guidance_err = cfg.num("guidance") != 1 ? "guidance = 0 in the conf" : "";
     int64_t card_file_ms = -1000000;
     unsigned long long card_file_seq = 0;
@@ -542,8 +565,29 @@ int serve(Config cfg)
             control_ev = true;
         }
         Maneuver next;
-        if (guided && guidance.take(&next))   /* each pass: it also subscribes once due */
-            server.set_guided(next);
+        if (guided && guidance.take(&next)) {   /* each pass: it also subscribes once due */
+            guided_m = next;
+            if (!waze_owns)
+                server.set_guided(next);
+        }
+        /* BCS NAV: Waze sends CarPlay no guidance; its card read off the centre screen (hud_arrows.h) is our
+         * card's manoeuvre while it shows, unless the phone's own guidance (Apple Maps, Google Maps) is on.
+         * Its arrival box gives the ETA. */
+        {
+            const Reading wr = hud_mode == "arrows" ? waze.shown() : Reading();
+            if (!wr.maneuver.empty() && !(guided && guidance.on_hook())) {
+                const Maneuver m = maneuver_from_card(wr, waze.eta().arrival, waze.eta().remaining);
+                if (!waze_owns || m != waze_m) {
+                    waze_m = m;
+                    server.set_guided(m);
+                }
+                waze_owns = true;
+            } else if (waze_owns) {
+                waze_owns = false;
+                waze_m = Maneuver();
+                server.set_guided(guided_m);   /* back to the route box's (none when it has none) */
+            }
+        }
         const int64_t now = now_ms();
         server.tick(now);
         feed.beat(now);

@@ -54,7 +54,7 @@ function mgvf(file, w, h, seq, format) {
     p = L.plan({ s: L.clean({ size: 'full' }), card: { kind: 'left' } });
     assert.deepStrictEqual(p.full, L.RING_RECT, 'full: inside the meter rings');
     assert.deepStrictEqual(p.ring, L.RING_RECT, 'with the ring erase over it');
-    assert.deepStrictEqual(p.host.part, { src_x: 0, src_y: 94, src_w: 1088, src_h: 378 }, 'the map\'s low band (its car), cut to the rect\'s shape');
+    assert.deepStrictEqual(p.host.part, { src_x: 0, src_y: 122, src_w: 1088, src_h: 350 }, 'the map\'s low band (its car), cut to the rect\'s shape');
     assert.ok(p.fullCard && p.hudCard, 'cards on the full map and the HUD');
     p = L.plan({ s: L.clean({ size: 'full', cluster: 'off', hud: 'map' }) });
     assert.ok(!p.full, 'HUD only: no full size on the cluster');
@@ -69,10 +69,11 @@ function mgvf(file, w, h, seq, format) {
     assert.ok(p.hudCard, 'the turn card with the HUD\'s map');
     assert.deepStrictEqual(L.clean({ source: 'video', show: 'both' }).cluster + L.clean({ source: 'video', show: 'both' }).hud, 'videovideo', '1.0.x settings read');
     assert.strictEqual(L.clean({ source: 'map', show: 'cluster' }).hud, 'off', '1.0.x: cluster only');
-    // the ring: the middle in, the dials' numbers out, the digital speed window out
-    assert.ok(L.inRing(960, 400) && L.inRing(1500, 300) && !L.inRing(150, 347) && !L.inRing(1800, 347) && !L.inRing(560, 350) && !L.inRing(960, 680), 'the ring');
+    // 1.2.0: Cockpit+'s shape: the middle in, the panel's far sides, top and bottom out; an inset shrinks it
+    assert.ok(L.inRing(960, 400) && L.inRing(1500, 300) && !L.inRing(120, 360) && !L.inRing(1800, 360) && !L.inRing(960, 60) && !L.inRing(960, 680), 'the shape');
+    assert.ok(L.inRing(200, 360) && !L.inRing(200, 360, 60), 'an inset of 60 px takes its edge in');
     const ru = L.ringUniforms(L.RING_RECT, 0);
-    assert.strictEqual(ru.u_poly.v.length, 48, '24 vec2 for the shader');
+    assert.deepStrictEqual(ru.u_feather, [52], 'Cockpit+\'s feather');
     p = L.plan({ s: L.clean({ cluster: 'video', hud: 'video' }), parked: true, video: { w: 1600, h: 520 }, targets: 'hud:480x240' });
     assert.deepStrictEqual(p.video.map((v) => v.target), ['map', 'hud'], 'parked: on the map slot and the HUD');
     assert.ok(p.video[1].rect.w <= 480 && p.video[1].rect.h <= 240, 'fitted into the F Series HUD');
@@ -145,11 +146,11 @@ function mgvf(file, w, h, seq, format) {
     say({ cmd: 'set', size: 'full' });
     await until(() => r.ops('host').length, 2000, 'the map hosted');
     const RR = L.RING_RECT;
-    assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: RR.x, y: RR.y, w: RR.w, h: RR.h, src_x: 0, src_y: 94, src_w: 1088, src_h: 378, shown: 1 });
+    assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: RR.x, y: RR.y, w: RR.w, h: RR.h, src_x: 0, src_y: 122, src_w: 1088, src_h: 350, shown: 1 });
     await until(() => r.layer((m) => m.target === 'panel' && m.kind === 'effect'), 2000, 'the ring erase');
     const ring = r.layer((m) => m.target === 'panel' && m.kind === 'effect');
     assert.deepStrictEqual([ring.blend_src, ring.blend_dst, ring.blend_src_alpha, ring.blend_dst_alpha, ring.z], ['zero', 'one_minus_src_alpha', 'zero', 'one_minus_src_alpha', 15], 'destination out, over the map');
-    await until(() => r.msgs.some((m) => m.op === 'uniform' && m.ref === ring.ref && m.name === 'u_poly'), 2000, 'its ring');
+    await until(() => r.msgs.some((m) => m.op === 'uniform' && m.ref === ring.ref && m.name === 'u_feather'), 2000, 'its ring');
     const bg = r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.iw === 8);
     assert.ok(bg, 'the black backdrop');
     const bgPx = r.msgs.find((m) => m.op === 'pixels' && m.ref === bg.ref);

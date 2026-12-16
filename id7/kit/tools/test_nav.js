@@ -163,7 +163,7 @@ function fake(sock, hello) {
     await tap('set:size:full');
     await until(() => svcState.settings.size === 'full', 2000, 'full size');
     f = await frame();
-    assert.ok(/Full size: the map fills the meter rings/.test(f) && /Fit to the rings/.test(f), 'the full-size note and the fit');
+    assert.ok(/Full size: the map fills the middle/.test(f) && /Full size: smaller \/ bigger/.test(f), 'the full-size note and its smaller \/ bigger keys');
     await tap('ring:in');
     await until(() => svcState.settings.ring_inset === 6, 2000, 'bcs-nav-d told: the map 6 px inside the rings');
     await tap('ring:out');

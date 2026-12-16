@@ -164,8 +164,8 @@ int main()
         Payload p;
         p.u32(0).screen(kClusterRouteBox, {roundabout("50", 4, "Rua Exemplo", 270, 3, 1)});
         parse(p, kClusterRouteBox, &e);
-        ok("a roundabout not as where traffic keeps right: the plain mark, not known",
-           route_box_maneuver(e, &m) && m.kind == Maneuver::Other && !event_known(kRouteBoxRoundabout, 1));
+        ok("BCS NAV: a roundabout driven clockwise (traffic on the left): a roundabout, clockwise, its exit kept",
+           route_box_maneuver(e, &m) && m.kind == Maneuver::Roundabout && m.clockwise && m.exit_deg == -90);
         Payload z;
         z.u32(0).screen(kClusterRouteBox, {roundabout("50", 4, "Rua Exemplo", 0, 1)});
         parse(z, kClusterRouteBox, &e);
