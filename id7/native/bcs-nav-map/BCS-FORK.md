@@ -15,3 +15,13 @@ What BCS changed:
 - Tests: the earlier releases the patcher's tests upgrade from are Robert's releases renamed
   (`tools/fork_history.py`, a local repository; `patch/test/release_tags.js`).
 - Versions continue from the forked ones; BCS's own releases from here on.
+
+## Waze turns (0.19.0)
+
+The Waze card reader and the guidance service come from JustAnotherPU's waze-hud
+(https://github.com/JustAnotherPU/waze-hud, GPL-3.0-or-later): `src/screen_grab.*`, `src/hud_arrows.*`,
+`src/hud_banner.*`, `src/hud_maparrow.*`, `src/hud_route.*`, `src/hud_draw.*`, `patch/hudguide.js`,
+`patch/pmg_schema.js`, `patch/speedd.js`, their tests and `tools/hud_*.py`, `tools/route_calibrate.py`, with
+their paths renamed to bcs-nav-map's. Their files keep their copyright and licence headers. Changed by BCS:
+`hud_arrows.cpp` reads the card without a frame; `main.cpp` drives it (native backend only, `hud_mode` arrows
+or off); `patchd.js` takes over the Waze HUD tool as it does Maps on cluster.

@@ -49,6 +49,7 @@
 #include "map_feed.h"
 #include "map_feeds.h"
 #include "bcs_card_file.h"
+#include "hud_arrows.h"
 #include "map_geometry.h"
 #include "map_state.h"
 #include "refused.h"
@@ -351,6 +352,85 @@ int serve(Config cfg)
      * stall takes it down if the stream's connection outlives its frames. */
     fc.video.stall_ms = (unsigned)cfg.num("idle_ms");
 
+    /* BCS NAV 1.2.0: Waze's next turn read from the CarPlay card on the centre screen and passed to the
+     * navigation (ProjectedModeGuiding, by the bcs-nav-map-hudguide service), so BMW's HUD and our turn card
+     * have Waze's turns as they have Apple Maps' and Google Maps'. From JustAnotherPU's waze-hud
+     * (hud_arrows.h, README.md "Waze turns"); only its native backend and the card reader are used here. */
+    HudConfig hc;
+    const std::string hud_mode = cfg.str("hud_mode");
+    if (!parse_rect(cfg.str("hud_icon_rect"), &hc.icon) || !parse_rect(cfg.str("hud_dist_rect"), &hc.dist) ||
+        !parse_rect(cfg.str("hud_roi"), &hc.roi)) {
+        log_error("hud_icon_rect, hud_dist_rect and hud_roi must be WxH+X+Y");
+        return 1;
+    }
+    if (hud_mode != "arrows" && hud_mode != "off") {
+        log_error("hud_mode must be arrows or off");
+        return 1;
+    }
+    hc.reader = cfg.str("hud_reader");
+    if (hc.reader != "card" && hc.reader != "map" && hc.reader != "banner") {
+        log_error("hud_reader must be card, map or banner");
+        return 1;
+    }
+    hc.map.car_x = (unsigned)cfg.num("hud_car_x");
+    hc.map.car_y = (unsigned)cfg.num("hud_car_y");
+    hc.map.min_luma = (unsigned)cfg.num("hud_min_luma");
+    hc.card = cfg.num("hud_card") == 1;
+    if (hc.reader == "card" && !hc.card) {
+        log_error("hud_reader = card needs hud_card = 1");
+        return 1;
+    }
+    if (!parse_rect(cfg.str("hud_card_icon_rect"), &hc.card_cfg.icon) ||
+        !parse_rect(cfg.str("hud_card_dist_rect"), &hc.card_cfg.dist) ||
+        !parse_rect(cfg.str("hud_card_plain_rect"), &hc.card_cfg.plain) ||
+        !parse_rect(cfg.str("hud_card_street_rect"), &hc.card_cfg.street) || !parse_rect(cfg.str("hud_card_roi"), &hc.card_roi)) {
+        log_error("hud_card_icon_rect, hud_card_dist_rect, hud_card_plain_rect, hud_card_street_rect and hud_card_roi must be WxH+X+Y");
+        return 1;
+    }
+    {   /* the grabber converts only what the card reader and its dumps read */
+        unsigned x0 = ~0u, y0 = ~0u, x1 = 0, y1 = 0;
+        for (const Rect &r : {hc.card_cfg.icon, hc.card_cfg.dist, hc.card_cfg.plain, hc.card_cfg.street, hc.card_roi}) {
+            x0 = std::min(x0, r.x), y0 = std::min(y0, r.y);
+            x1 = std::max(x1, r.x + r.w), y1 = std::max(y1, r.y + r.h);
+        }
+        hc.grab.crop_x = x0, hc.grab.crop_y = y0, hc.grab.crop_w = x1 - x0, hc.grab.crop_h = y1 - y0;
+        hc.grab.fifo = "/run/bcs-nav-map/screen.fifo";
+    }
+    struct HudRange { const char *key; long lo, hi; } hud_ranges[] = {
+        {"hud_min_score", 1, 100}, {"hud_sample_ms", 200, 5000}, {"hud_stable", 1, 10},
+        {"hud_dump_max", 0, 10000}, {"hud_builtin_icons", 0, 1},
+        {"hud_car_x", 0, 4096}, {"hud_car_y", 0, 4096}, {"hud_min_luma", 128, 255}, {"hud_card", 0, 1},
+        {"hud_route_ymin", 0, 255}, {"hud_route_min_px", 1, 100000}, {"hud_bg_hold_s", 0, 3600},
+        {"hud_route_bright_ymin", 0, 255}, {"hud_geo_car_x", 0, 4096}, {"hud_geo_car_y", 0, 4096}, {"hud_geo_next", 0, 1}};
+    for (const HudRange &r : hud_ranges)
+        if (cfg.num(r.key) < r.lo || cfg.num(r.key) > r.hi) {
+            log_error("%s must be from %ld to %ld", r.key, r.lo, r.hi);
+            return 1;
+        }
+    hc.templates_dir = cfg.str("hud_templates");
+    hc.builtin_icons = cfg.num("hud_builtin_icons") == 1;
+    hc.min_score = cfg.num("hud_min_score") / 100.0f;
+    hc.sample_ms = (unsigned)cfg.num("hud_sample_ms");
+    hc.stable = (unsigned)cfg.num("hud_stable");
+    hc.dump_flag = cfg.str("hud_dump_flag");
+    hc.dump_dir = cfg.str("hud_dump_dir");
+    hc.dump_max = (unsigned)cfg.num("hud_dump_max");
+    if (!cfg.str("hud_route_uv").empty() && !parse_route_uv(cfg.str("hud_route_uv"), &hc.route)) {
+        log_error("hud_route_uv must be umin,umax,vmin,vmax (0-255, min <= max) or empty");
+        return 1;
+    }
+    hc.route.ymin = (int)cfg.num("hud_route_ymin");
+    hc.route.min_px = (unsigned)cfg.num("hud_route_min_px");
+    hc.geo.ahead = RouteBounds();
+    if ((!cfg.str("hud_geo_uv").empty() && !parse_route_uv(cfg.str("hud_geo_uv"), &hc.geo.ahead)) ||
+        !parse_route_uv(cfg.str("hud_label_uv"), &hc.geo.label)) {
+        log_error("hud_geo_uv (or empty) and hud_label_uv must be umin,umax,vmin,vmax (0-255, min <= max)");
+        return 1;
+    }
+    hc.geo.ahead.ymin = (int)cfg.num("hud_route_bright_ymin");
+    hc.geo.car_x = (unsigned)cfg.num("hud_geo_car_x");
+    hc.geo.car_y = (unsigned)cfg.num("hud_geo_car_y");
+
     sigset_t sigs;
     sigemptyset(&sigs);
     sigaddset(&sigs, SIGINT);
@@ -368,6 +448,7 @@ int serve(Config cfg)
     TurnCardSetting card(cfg.str("turn_card"), cfg.str("turn_card_state_file"));
     feed.set_turn_card(card.mode() != TurnCardSetting::Off, card.mode() == TurnCardSetting::Top);
     Server server(&feed, &guide, &card);
+    HudArrows waze(hc, std::unique_ptr<HudBackend>(new NativeGuidanceHud("/run/bcs-nav-map/hud.json")));
     Control control(&server);
     server.set_control(&control);
     if (!control.listen(cfg.str("socket_path"), (unsigned)std::strtoul(cfg.str("socket_mode").c_str(), nullptr, 8),
@@ -406,6 +487,7 @@ int serve(Config cfg)
     int64_t alt_read_ms = 0;
     bool map_aa = false;   /* the map is Android Auto's, as far as can be told */
     Maneuver card_file_m;   /* BCS NAV: card.json as last written */
+    int64_t waze_sampled_ms = -1000000;   /* BCS NAV: the last whole frame the Waze reader had */
     std::string guidance_err = cfg.num("guidance") != 1 ? "guidance = 0 in the conf" : "";
     int64_t card_file_ms = -1000000;
     unsigned long long card_file_seq = 0;
@@ -472,6 +554,12 @@ int serve(Config cfg)
         bool same = false;
         OutputPart part;
         if (producer.take(&frame, &id, &same, &part)) {
+            /* BCS NAV: the Waze card is read (from the centre screen) as the frames come; the frame itself only
+             * for the map's own arrow and route, when it is the whole tex_size atlas */
+            if (!part.set() && frame.size() >= (size_t)vc.tex_width * vc.tex_height) {
+                waze.sample(frame.data(), vc.tex_width, vc.tex_height, now);
+                waze_sampled_ms = now;
+            }
             if (same)
                 feed.repeat(id, now);
             else if (part.set())
@@ -507,6 +595,13 @@ int serve(Config cfg)
         const VideoProducer::StreamState st = producer.update_live(live, now);
         producer.set_pictures(feed.wants_frames());
         feed.set_stream(live, st.frozen, st.picture);
+        /* BCS NAV: Waze's card while CarPlay's cluster stream is live (its card is read off the centre screen,
+         * hud_arrows.h); with no whole frame lately, the card alone, every hud_sample_ms */
+        waze.set_stream(live && !st.frozen, now);
+        waze.set_active(hud_mode == "arrows" && live && !st.frozen, now);
+        if (now - waze_sampled_ms >= (int64_t)hc.sample_ms)
+            waze.sample(nullptr, 0, 0, now);
+        waze.backend()->poll(now);
         feed.set_picture_coming(producer.picture_pending());
         const bool renderer_ev = feed.poll(now, p, feed_fds_from);
         if (feed.fps_cap() != fps_cap) {

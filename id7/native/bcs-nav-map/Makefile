@@ -64,13 +64,14 @@ WOC_SRC = src/main.cpp src/refused.cpp src/video_producer.cpp src/freeze_watch.c
           src/keys.cpp src/map_state.cpp src/opt_in.cpp \
           src/udp_source.cpp src/avb_source.cpp src/framing_probe.cpp src/rtp_h264.cpp src/sps_info.cpp \
           src/decoder_msdk.cpp src/nal_reader.cpp src/stream_health.cpp $(KIT)/map_geometry.cpp $(KIT)/yuv_atlas.cpp \
+          src/hud_draw.cpp src/hud_banner.cpp src/hud_maparrow.cpp src/hud_route.cpp src/screen_grab.cpp src/hud_arrows.cpp \
           $(KIT)/block_pack.cpp
 CR_SRC  = $(CR)/client/client.cpp $(CR)/client/protocol.cpp
 SRC     = $(WOC_SRC) $(CR_SRC) $(CR)/src/config.cpp $(CR)/src/log.cpp $(CR)/src/head_unit.cpp
 
 .PHONY: all test test-bin test-cpp test-node test-x86 test-x86-in-docker test-firmware target target-in-docker daemons-target test-daemon test-preload test-preload-in-docker clean
 
-CPP_TESTS = $(BUILD)/host/nal_reader_test $(BUILD)/host/rtp_h264_test $(BUILD)/host/udp_probe_test \
+CPP_TESTS = $(BUILD)/host/hud_banner_test $(BUILD)/host/hud_maparrow_test $(BUILD)/host/hud_route_test $(BUILD)/host/nal_reader_test $(BUILD)/host/rtp_h264_test $(BUILD)/host/udp_probe_test \
 		$(BUILD)/host/map_feed_test $(BUILD)/host/keyframe_wait_test $(BUILD)/host/freeze_watch_test \
 		$(BUILD)/host/alt_screen_test $(BUILD)/host/packet_queue_test \
 		$(BUILD)/host/stream_health_test $(BUILD)/host/source_crop_test \
@@ -103,7 +104,7 @@ test-bin: $(CPP_TESTS)
 
 # The patchers, patchd and boot recovery under the umask an installer may
 # set (077): every file they replace keeps the mode its service needs.
-NODE_TESTS = bcs_takeover bcs_send_logs locate permissions file_mode mutation undo rollback_conf patch patchd_patch patchd_activate \
+NODE_TESTS = bcs_takeover bcs_send_logs hudguide speedd locate permissions file_mode mutation undo rollback_conf patch patchd_patch patchd_activate \
 	patchd_hud patchd_profile patchd_profile_write patchd_dlt patchd_reboot patchd_wifi wifi_band projection dlt_capture capture_host recovery recovery_watcher recovery_boot \
 	recovery_lock recmgr_list inmem journal_keep journal_keep_native logs collect_logs logs_fw units x86_flow aapd_locate aapd head_unit coding patch_report
 NODE_RUNS = $(addprefix node-,$(NODE_TESTS)) $(addprefix node-rollback.,$(ROLLBACK_PART_IDS))
@@ -279,6 +280,18 @@ CARD_FONTS = -DWOC_FONTS='"$(abspath fonts)"'
 $(BUILD)/host/heartbeat_test: test/heartbeat_test.cpp src/heartbeat.h
 	mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ test/heartbeat_test.cpp
+
+# BCS NAV 1.2.0: the Waze card reader (from JustAnotherPU's waze-hud)
+HUD_SRC = src/hud_draw.cpp src/hud_banner.cpp
+$(BUILD)/host/hud_maparrow_test: test/hud_maparrow_test.cpp src/hud_maparrow.cpp src/hud_maparrow.h $(HUD_SRC) src/hud_draw.h src/hud_banner.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ test/hud_maparrow_test.cpp src/hud_maparrow.cpp $(HUD_SRC)
+$(BUILD)/host/hud_route_test: test/hud_route_test.cpp src/hud_route.cpp src/hud_route.h src/hud_maparrow.h src/hud_banner.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ test/hud_route_test.cpp src/hud_route.cpp
+$(BUILD)/host/hud_banner_test: test/hud_banner_test.cpp $(HUD_SRC) src/hud_draw.h src/hud_banner.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ test/hud_banner_test.cpp $(HUD_SRC)
 
 $(BUILD)/host/turn_card_test: test/turn_card_test.cpp $(CARD_SRC) src/turn_card.h src/card_font.h src/card_pack.h src/card_choice.h src/turn_card_setting.cpp src/turn_card_setting.h $(CR)/src/log.cpp $(wildcard fonts/*.font)
 	mkdir -p $(@D)
