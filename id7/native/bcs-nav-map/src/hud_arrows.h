@@ -172,6 +172,8 @@ public:
     Reading shown() const;
     /* BCS NAV: Waze's arrival box (read every 2 s while a card shows; kept 10 s) */
     const EtaReading &eta() const { return eta_; }
+    /* BCS NAV 1.2.2: the white arrow Waze draws on the cluster map, read once a second while no card shows ("" none) */
+    const std::string &map_hint() const { return map_hint_; }
     /* BCS NAV: the card was last found in the screen's right half: a right-hand-drive car, so traffic keeps left
      * (Malaysia, Singapore, the UK): Waze's roundabouts go clockwise */
     bool card_on_right() const { return place_.found() && place_.left + place_.width / 2 > (int)cfg_.grab.w / 2; }

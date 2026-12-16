@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.2 (BCS NAV 1.2.2)
+
+- With CarPlay off the centre screen: after the held turn is passed, the next turn's side from the white arrow Waze
+  draws on the cluster map (read once a second), once steady for 3 s, only inside that hold (waze_hold.h).
+- A probe: CarPlay's screen streams' rates in the log every 10 s with the Waze card's state (carplay_streams.h,
+  one sock_diag query; carplay_stream_log = 0 turns it off), to learn whether the phone keeps sending the centre
+  screen's picture while CarPlay is hidden.
 ## 0.20.1 (BCS NAV 1.2.1)
 
 - Waze's ETA: the whole centre screen is converted for the reader (0.20.0 converted only its top 260 rows, so the
