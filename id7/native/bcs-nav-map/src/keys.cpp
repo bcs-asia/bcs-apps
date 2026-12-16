@@ -51,6 +51,39 @@ void define_keys(cld::Config *cfg)
     cfg->define("hud_scale_down", "1");
     cfg->define("hud_round_corners", "1");
     cfg->define("hud_black_background", "1");
+    /* Waze turns (BCS NAV 1.2.0, from waze-hud): the CarPlay card reader, hud_arrows.h */
+    cfg->define("hud_mode", "arrows");
+    cfg->define("hud_reader", "card");
+    cfg->define("hud_card", "1");
+    cfg->define("hud_card_icon_rect", "85x90+150+26");
+    cfg->define("hud_card_dist_rect", "320x60+236+40");
+    cfg->define("hud_card_plain_rect", "80x80+580+30");
+    cfg->define("hud_card_street_rect", "510x60+150+114");
+    cfg->define("hud_card_roi", "580x220+120+0");
+    cfg->define("hud_car_x", "544");
+    cfg->define("hud_car_y", "360");
+    cfg->define("hud_min_luma", "235");
+    cfg->define("hud_roi", "1088x480+0+0");
+    cfg->define("hud_icon_rect", "88x88+294+80");
+    cfg->define("hud_dist_rect", "200x56+390+96");
+    cfg->define("hud_templates", "/var/opt/bcs-nav-map/hud-templates");
+    cfg->define("hud_builtin_icons", "0");
+    cfg->define("hud_min_score", "60");
+    cfg->define("hud_sample_ms", "250");
+    cfg->define("hud_stable", "2");
+    cfg->define("hud_dump_flag", "/tmp/bcs-nav-hud-dump");
+    cfg->define("hud_dump_dir", "/tmp/bcs-nav-hud");
+    cfg->define("hud_dump_max", "200");
+    cfg->define("hud_bg_hold_s", "600");  /* hudguide's: the reckoned turn's safety cap */
+    cfg->define("hud_route_uv", "");      /* unset: route -1, hudguide never reckons */
+    cfg->define("hud_route_ymin", "0");
+    cfg->define("hud_route_min_px", "40");
+    cfg->define("hud_geo_uv", "152,190,28,90");   /* measured on the car's night frames, 2026-11-08 */
+    cfg->define("hud_route_bright_ymin", "150");
+    cfg->define("hud_label_uv", "156,168,76,90");
+    cfg->define("hud_geo_car_x", "541");
+    cfg->define("hud_geo_car_y", "250");
+    cfg->define("hud_geo_next", "0");   /* read by hudguide.js only */
     cfg->define("render_socket", "/dev/shm/bcs-nav-render/render.sock");
     cfg->define("log_file", "/var/opt/bcs-nav-map/log/bcs-nav-map.log");
     cfg->define("log_file_kb", "512");
