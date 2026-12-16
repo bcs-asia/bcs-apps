@@ -82,6 +82,9 @@ public:
      * for a cluster feed made later. */
     void set_turn_card(bool on, bool top);
     void set_maneuver(const Maneuver &m);
+    /* BCS NAV 1.3.2: whether this tool draws the card on the map itself (turn_card_draw); off, bcs-nav-d draws
+     * it from card.json (the manoeuvre, the guidance and card.json go on as before) */
+    void set_draw_card(bool on) { draw_card_ = on; send_card(); }
     /* BCS NAV: the card's heartbeat (heartbeat.h), each pass of the main loop; wake_beat_ms: how soon the next
      * pass is due while it beats (-1: not beating). */
     void beat(int64_t now);
@@ -125,6 +128,7 @@ public:
     MapFeed *cluster() { return cluster_.get(); }
     /* A map on the cluster for the turn card to go over: the cluster's feed,
      * the phone's stream live and its picture shown. */
+    bool draw_card_ = true;
     bool card_has_map() const { return cluster_ && live_ && !frozen_ && picture_ == Picture::Shown; }
     /* The HUD's feed while there is one, else null. */
     MapFeed *hud_feed() { return hud_.get(); }

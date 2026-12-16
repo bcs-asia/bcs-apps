@@ -1,5 +1,12 @@
 # Changelog
 
+## BCS NAV 1.3.2
+
+- Normal size: the turn card and ETA drawn by bcs-nav-d from whichever source has the turn (BCS NAV Map's
+  card.json or the guide); BCS NAV Map's own card on the map did not show on the car, and it no longer draws one
+  (turn_card_draw = 0; its manoeuvre, guidance and card.json unchanged).
+- HUD: the turn card and ETA at the bottom right, as big as before (the top middle distracted the driver).
+- The app's HUD size & position keys work with the HUD set to Off while the turn card shows there (greyed before).
 ## BCS NAV 1.3.1
 
 - Full size works: the host's part is in the map target's own pixels (1088x480: rows 50-410), as Cockpit+'s; 1.3.0

@@ -516,6 +516,7 @@ int serve(Config cfg)
     MapFeeds feed(fc, cfg.num("cluster") == 1, cfg.num("hud") == 1, (unsigned)cfg.num("hud_fps"));
     TurnCardSetting card(cfg.str("turn_card"), cfg.str("turn_card_state_file"));
     feed.set_turn_card(card.mode() != TurnCardSetting::Off, card.mode() == TurnCardSetting::Top);
+    feed.set_draw_card(cfg.num("turn_card_draw") != 0);   /* BCS NAV 1.3.2 */
     Server server(&feed, &guide, &card);
     HudArrows waze(hc, std::unique_ptr<HudBackend>(new NativeGuidanceHud("/run/bcs-nav-map/hud.json")));
     Control control(&server);

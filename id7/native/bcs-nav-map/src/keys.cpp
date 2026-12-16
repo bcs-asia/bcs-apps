@@ -68,6 +68,8 @@ void define_keys(cld::Config *cfg)
     cfg->define("hud_dist_rect", "200x56+390+96");
     /* BCS NAV 1.2.2: CarPlay's screen streams' rates in the log every 10 s (carplay_streams.h); 0 off */
     cfg->define("carplay_stream_log", "1");
+    /* BCS NAV 1.3.2: 0: the card on the normal map is bcs-nav-d's (from card.json), not drawn here */
+    cfg->define("turn_card_draw", "0");
     cfg->define("hud_templates", "/var/opt/bcs-nav-map/current/hud-templates");
     cfg->define("hud_builtin_icons", "0");
     cfg->define("hud_min_score", "60");
