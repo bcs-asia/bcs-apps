@@ -14,7 +14,7 @@
  * Inputs
  *   the app       /run/bcs-nav-d/ctl.sock (0660, group tm_oap_app), newline-delimited JSON:
  *                   {"cmd":"hello","app":"1.0.0"}
- *                   {"cmd":"set","source":"map|video|off","show":"cluster|hud|both","size":"normal|full",
+ *                   {"cmd":"set","cluster":"map|video|off","hud":"map|video|off","size":"normal|full","ring_inset":-60..60,
  *                    "card":"top|bottom|off","hud_card":true|false,
  *                    "hud_pct":0|30..85,"hud_x":-400..400,"hud_y":-400..400}   (saved; any subset)
  *                   {"cmd":"drive","parked":true|false}   the app's heartbeat, at least once every 2 s; video only
@@ -161,7 +161,7 @@ class Service {
         switch (m && m.cmd) {
         case 'hello': log('app ' + String(m.app || '?')); this.send(c, this.statusOf()); return;
         case 'set': {
-            const next = L.clean(Object.assign({}, this.s, pick(m, ['source', 'show', 'size', 'card', 'hud_card', 'hud_pct', 'hud_x', 'hud_y'])));
+            const next = L.clean(Object.assign({}, this.s, pick(m, ['cluster', 'hud', 'size', 'card', 'hud_card', 'hud_pct', 'hud_x', 'hud_y', 'ring_inset'])));
             if (JSON.stringify(next) !== JSON.stringify(this.s)) {
                 this.s = next;
                 writeJson(this.settingsFile, this.s);
@@ -202,7 +202,7 @@ class Service {
         return {
             ev: 'status', version: VERSION, settings: this.s, locked: this.locked, render: this.crUp ? 'up' : 'down',
             targets: this.targets, parked: this.parkedNow(),
-            video: this.s.source !== 'video' ? 'off' : p.video.length ? 'showing' : p.why || 'waiting',
+            video: this.s.cluster !== 'video' && this.s.hud !== 'video' ? 'off' : p.video.length ? 'showing' : p.why || 'waiting',
             full: p.host ? (this.hosting.state || 'asked') : p.full ? 'video' : 'off', full_reason: p.host ? this.hosting.reason : '',
             guide: c ? { kind: c.kind, distance: c.distance, road: c.road, arrival: c.arrival, remaining: c.remaining, dist_left: c.dist_left } : null,
             guide_running: this.cardMtime > 0, guide_from: this.cardFrom,
@@ -299,14 +299,9 @@ class Service {
             const ref = this.layer('bg', 'bg2', () => this.cr.image({ target: 'panel', klass: 'content', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: 8, ih: 8, sampling: 'nearest', visible: 1 }));
             if (ref) { this.cr.set(ref, { x: r.x, y: r.y, w: r.w, h: r.h, visible: 1 }); if (!this.layers.bg.sent) { this.cr.pixels(ref, null, CLEAR); this.layers.bg.sent = true; } }
         } else this.hide('bg');
-        // 1.0.3: the vignette over it: the map's edges fade into the meter's black, its corners rounded
-        if (p.full) {
-            const r = p.full, key = r.w + 'x' + r.h;
-            if (!this.vig || this.vig.key !== key) this.vig = Object.assign({ key: key }, L.vignette(r.w, r.h));
-            const v = this.vig;
-            const ref = this.layer('vig', 'vig:' + key, () => this.cr.image({ target: 'panel', klass: 'content', z: 5, x: r.x, y: r.y, w: r.w, h: r.h, iw: v.w, ih: v.h, sampling: 'bilinear', visible: 1 }));
-            if (ref) { this.cr.set(ref, { x: r.x, y: r.y, w: r.w, h: r.h, visible: 1 }); if (this.layers.vig.px !== v.px) { this.cr.pixels(ref, null, v.px); this.layers.vig.px = v.px; } }
-        } else this.hide('vig');
+        // 1.1.0: the map inside the meter rings: an effect over it erases (alpha 0) what lies outside the rings and
+        // in the windows, so the cluster's own rings, needles and readouts show there (layout.js RING)
+        this.ringLayer(p.ring);
         // the map hosted there
         if (p.host) {
             const r = p.host.rect, q = p.host.part;
@@ -330,6 +325,28 @@ class Service {
         });
         this.touchWant();
         this.push();
+    }
+
+    /* The erasing effect of full size (layout.js RING_FS), over the map and BCS TUBE's picture (z 15), under the
+     * cards (19, 20). "Destination out": the colour and alpha below it kept at one minus its alpha. On a renderer
+     * without render state (an older hello) it would draw black there instead: not drawn then. */
+    ringLayer(rect) {
+        if (!rect || !this.cr.renderState) { this.hide('ring'); return; }
+        const key = 'ring:' + rect.x + ',' + rect.y + ',' + rect.w + 'x' + rect.h + ':' + this.s.ring_inset;
+        const ref = this.layer('ring', key, () => this.cr.effect({ target: 'panel', klass: 'overlay', z: 15, x: rect.x, y: rect.y, w: rect.w, h: rect.h,
+            fs: L.RING_FS, blend_src: 'zero', blend_dst: 'one_minus_src_alpha', blend_src_alpha: 'zero', blend_dst_alpha: 'one_minus_src_alpha',
+            visible: 1 }));
+        if (!ref) return;
+        if (this.layers.ring.sent !== key) {
+            const u = L.ringUniforms(rect, this.s.ring_inset);
+            Object.keys(u).forEach((n) => {
+                const v = u[n];
+                if (Array.isArray(v)) this.cr.uniform(ref, n, v);
+                else this.cr.uniform(ref, n, v.v, { type: v.type });
+            });
+            this.layers.ring.sent = key;
+        }
+        this.cr.set(ref, { visible: 1 });
     }
 
     /* the ETA strip (BCS NAV 1.0.2): as a card layer, never beating */
@@ -364,7 +381,7 @@ class Service {
     /* every video tick: a new frame goes to each video layer shown; the picture stopping hides them */
     tick() {
         const now = Date.now();
-        const want = this.s.source === 'video' && !this.locked;
+        const want = (this.s.cluster === 'video' || this.s.hud === 'video') && !this.locked;
         if (!want) { if (this.video) { this.video = null; this.apply(); } return; }
         const f = this.frames.next(now);
         const moving = this.frames.moving(now);

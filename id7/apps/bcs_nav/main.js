@@ -39,6 +39,8 @@ mgu.run({
     async start(ctx) {
         const { ui, settings, log } = ctx;
         let s = M.clean((k) => settings.get(k));
+        // 1.1.0: 1.0.x's one source and where it showed, kept as each display's from now on
+        if (settings.get('cluster') === undefined || settings.get('hud') === undefined) { settings.set('cluster', s.cluster); settings.set('hud', s.hud); }
         const agreed = () => settings.get('agreed') === M.AGREED;
         let mode = agreed() ? 'main' : 'risk', dirty = true, focusKey = null, viewLoop = null;
         const kick = () => { dirty = true; if (viewLoop && viewLoop.kick) viewLoop.kick(); };
@@ -235,16 +237,24 @@ mgu.run({
 
         function drawMain(cv, x0, top, bottom) {
             header(cv, x0, top);
-            const on = s.source !== 'off', video = s.source === 'video';
+            const on = M.anyOn(s), mapOn = M.anyMap(s), video = !mapOn && M.anyVideo(s);
             const colW = 620, gap = 60, rx = x0 + colW + gap, rw = W - 40 - rx;
             let y = top + 76;
             const label = (x, yy, t) => cv.text(t, x, yy, 22, C.dim, LIT);
-            // left: what, where, how big
-            label(x0, y, 'Show'); segment(cv, 'source', x0, y + 12, colW, s.source, true);
+            // left: what each display shows (1.1.0), how big the cluster's map
+            label(x0, y, 'Cluster'); segment(cv, 'cluster', x0, y + 12, colW, s.cluster, true);
             y += 98;
-            label(x0, y, 'On'); segment(cv, 'show', x0, y + 12, colW, s.show, on);
+            label(x0, y, 'HUD'); segment(cv, 'hud', x0, y + 12, colW, s.hud, true);
             y += 98;
-            label(x0, y, 'Map size on the cluster'); segment(cv, 'size', x0, y + 12, Math.round(colW * 2 / 3), s.size, on && s.show !== 'hud');
+            const sw = 400;
+            label(x0, y, 'Map size on the cluster'); segment(cv, 'size', x0, y + 12, sw, s.size, s.cluster === 'map');
+            // full size: its fit to the meter rings, smaller (-) or bigger (+)
+            if (s.cluster === 'map' && s.size === 'full') {
+                const kx = x0 + sw + 20, ky = y + 12;
+                key(cv, kx, ky, 56, 'minus', 'ring:in', () => set('ring_inset', Math.min(M.RING.max, s.ring_inset + M.RING.step)), s.ring_inset < M.RING.max);
+                key(cv, kx + 64, ky, 56, 'plus', 'ring:out', () => set('ring_inset', Math.max(-M.RING.max, s.ring_inset - M.RING.step)), s.ring_inset > -M.RING.max);
+                label(kx, y, 'Fit to the rings' + (s.ring_inset ? ' (' + (s.ring_inset > 0 ? '-' : '+') + Math.abs(s.ring_inset) + ')' : ''));
+            }
             // the HUD page, and the logs
             y += 86;
             if (y + 52 < bottom - 44) {
@@ -254,11 +264,11 @@ mgu.run({
             // right: the turn card, the status
             // BCS NAV 1.0.2: the turn card always at the top while a route runs, the ETA strip at the bottom: on or off
             let ry = top + 84;
-            toggle(cv, 'card', rx, ry, 'Turn card & ETA on the cluster', s.card !== 'off', on && !video, () => set('card', s.card === 'off' ? 'top' : 'off'));
+            toggle(cv, 'card', rx, ry, 'Turn card & ETA on the cluster', s.card !== 'off', s.cluster === 'map', () => set('card', s.card === 'off' ? 'top' : 'off'));
             // an example card for 10 s, to see where it lands (BCS NAV Map's on the map; ours on the HUD / full size)
             if (on && !video) button(cv, W - 40 - 200, ry - 4, 200, 52, 'Example', 'act:example', () => { svc.send({ cmd: 'example' }); woc.showTurnCardExample(); });
             ry += 70;
-            toggle(cv, 'hud_card', rx, ry, 'Turn card & ETA on the HUD', s.hud_card, on && !video, () => set('hud_card', !s.hud_card));
+            toggle(cv, 'hud_card', rx, ry, 'Turn card & ETA on the HUD', s.hud_card, s.hud !== 'video' && mapOn, () => set('hud_card', !s.hud_card));
             ry += 70;
             const lines = [];
             lines.push(['CarPlay map: ' + woc.statusText().replace(/^Status: /, ''), C.text]);
@@ -288,8 +298,8 @@ mgu.run({
             if (act && ay + 56 < bottom - 50) button(cv, rx, ay, Math.min(rw, 420), 56, act[0], act[1], act[2], true);
             // the bottom line: what to know about the choice made
             const room = footer(cv, x0, bottom) - x0;
-            const note = video ? M.videoLine(svc.status)
-                : on && s.size === 'full' && s.show !== 'hud' ? 'Full size: the map fills the middle of the cluster; the speed stays. The cluster hides its own media list meanwhile.'
+            const note = M.anyVideo(s) && M.videoLine(svc.status) ? M.videoLine(svc.status)
+                : s.cluster === 'map' && s.size === 'full' ? 'Full size: the map fills the meter rings; the rings, needles and speed stay. The cluster hides its own media list meanwhile.'
                     : on ? 'Set Instrument cluster › Central display area to Map view for the map.' : 'BCS NAV is off: the cluster and the HUD show BMW\'s own content.';
             if (note) cv.text(fit(cv, note, 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
         }
@@ -313,7 +323,7 @@ mgu.run({
             cv.text('NAV · HUD', x0 + BCS_LOGO.w + 14, top + 30, 34, '#ffffff', LITB);
             button(cv, W - 40 - 180, top - 6, 180, 52, 'Done', 'hud:done', () => { mode = 'main'; }, true);
             const label = (x, yy, t) => cv.text(t, x, yy, 22, C.dim, LIT);
-            const ok = !blocked() && s.source !== 'off';
+            const ok = !blocked() && s.hud !== 'off';
             // left: the size
             let y = top + 92;
             const lx = x0, sz = 72;
@@ -342,7 +352,7 @@ mgu.run({
             // what it changes
             const room = footer(cv, x0, bottom) - x0;
             const note = !ok ? 'BCS NAV is off: turn on Phone map or BCS TUBE to see the HUD change.'
-                : s.show === 'cluster' ? 'Set On to HUD or Both to see it. Changes the phone map, BCS TUBE and the turn card on the HUD.'
+                : s.hud === 'off' ? 'Set HUD to Phone map or BCS TUBE to see it. Changes the phone map, BCS TUBE and the turn card on the HUD.'
                     : 'Changes the phone map, BCS TUBE and the turn card on the HUD, at once.';
             cv.text(fit(cv, note, 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
         }

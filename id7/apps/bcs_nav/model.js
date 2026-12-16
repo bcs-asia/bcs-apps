@@ -4,12 +4,14 @@
 /* BCS NAV's choices and the words on its page, as pure functions (tools/test_nav.js checks them). */
 
 const CHOICES = {
-    source: [['map', 'Phone map'], ['video', 'BCS TUBE'], ['off', 'Off']],
-    show: [['cluster', 'Cluster'], ['hud', 'HUD'], ['both', 'Both']],
+    // 1.1.0: each display its own: the phone's map, BCS TUBE's picture (parked only) or nothing
+    cluster: [['map', 'Phone map'], ['video', 'BCS TUBE'], ['off', 'Off']],
+    hud: [['map', 'Phone map'], ['video', 'BCS TUBE'], ['off', 'Off']],
     size: [['normal', 'Normal'], ['full', 'Full']],
     card: [['top', 'On'], ['off', 'Off']],   // 1.0.2: always at the top (1.0.1's 'bottom' reads as 'top')
 };
-const DEFAULTS = { source: 'map', show: 'cluster', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0 };
+const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0 };
+const RING = { step: 6, max: 60 };   // full size's fit to the meter rings: px a press, +-
 // the HUD's size (0: Standard, else 30..85 % in steps of 5) and place (from the centre, 10 px a press, +-400):
 // the same numbers BCS NAV Map keeps for its HUD map, so the map, BCS TUBE's picture and the turn card agree
 const HUD = { min: 30, max: 85, step: 5, standard: 57, move: 10, moveMax: 400 };
@@ -27,7 +29,16 @@ function clean(get) {
     const hc = get('hud_card');
     const int = (k, lo, hi) => { const v = get(k); return Number.isInteger(v) ? Math.max(lo, Math.min(hi, v)) : DEFAULTS[k]; };
     const pct = get('hud_pct');
-    return { source: pick('source'), show: pick('show'), size: pick('size'), card: pick('card'), hud_card: typeof hc === 'boolean' ? hc : DEFAULTS.hud_card,
+    // 1.0.x kept one source and where it showed: read as each display's
+    let cluster = pick('cluster'), hud = pick('hud');
+    if (get('cluster') === undefined && get('hud') === undefined && (get('source') !== undefined || get('show') !== undefined)) {
+        const src = ['map', 'video', 'off'].indexOf(get('source')) >= 0 ? get('source') : 'map';
+        const show = ['cluster', 'hud', 'both'].indexOf(get('show')) >= 0 ? get('show') : 'cluster';
+        cluster = show === 'hud' ? 'off' : src;
+        hud = show === 'cluster' ? 'off' : src;
+    }
+    return { cluster: cluster, hud: hud, size: pick('size'), card: pick('card'), hud_card: typeof hc === 'boolean' ? hc : DEFAULTS.hud_card,
+        ring_inset: int('ring_inset', -RING.max, RING.max),
         hud_pct: Number.isInteger(pct) && pct >= HUD.min && pct <= HUD.max ? pct : 0,
         hud_x: int('hud_x', -HUD.moveMax, HUD.moveMax), hud_y: int('hud_y', -HUD.moveMax, HUD.moveMax) };
 }
@@ -60,22 +71,33 @@ function next(key, cur) {
 
 /* where BCS NAV Map shows the phone's map: nowhere while locked, not agreed or Off; else where asked (the
  * picture of BCS TUBE goes over it, so the map stays the fallback while the car moves) */
-function wocShow(s, blocked) { return blocked || s.source === 'off' ? 'off' : s.show; }
+/* where BCS NAV Map shows the phone's map: on each display set to the map */
+function wocShow(s, blocked) {
+    if (blocked) return 'off';
+    const c = s.cluster === 'map', h = s.hud === 'map';
+    return c && h ? 'both' : c ? 'cluster' : h ? 'hud' : 'off';
+}
+/* anything of ours on: a display not off */
+function anyOn(s) { return s.cluster !== 'off' || s.hud !== 'off'; }
+/* the map on some display (the turn card's switches matter then) */
+function anyMap(s) { return s.cluster === 'map' || s.hud === 'map'; }
+function anyVideo(s) { return s.cluster === 'video' || s.hud === 'video'; }
 
 /* the chip at the top right: [text, colour] */
 function headline(m) {
     if (m.locked) return ['Locked by BCS', '#ffb020'];
     if (!m.agreed) return ['Not set up', '#ffb020'];
     if (!m.service) return ['Service not running', '#ff5a4f'];
-    if (m.s.source === 'off') return ['Off', '#8a8a8a'];
-    if (m.s.source === 'video') {
+    if (!anyOn(m.s)) return ['Off', '#8a8a8a'];
+    if (anyVideo(m.s) && !anyMap(m.s)) {
         const v = m.service.video;
-        if (v === 'showing') return ['BCS TUBE on ' + where(m.s.show), '#39d353'];
+        if (v === 'showing') return ['BCS TUBE on ' + where(m.s.cluster === 'video' ? (m.s.hud === 'video' ? 'both' : 'cluster') : 'hud'), '#39d353'];
         if (v === 'parked') return ['Video: parked only', '#ffb020'];
         return ['Play a video in BCS TUBE', '#ffb020'];
     }
     const map = m.map || '';
-    if (/^Showing/.test(map)) return ['Map on ' + where(m.s.show) + (m.s.size === 'full' && m.s.show !== 'hud' ? ', full' : ''), '#39d353'];
+    const ws = wocShow(m.s, false);
+    if (/^Showing/.test(map)) return ['Map on ' + where(ws) + (m.s.size === 'full' && m.s.cluster === 'map' ? ', full' : ''), '#39d353'];
     if (/^Error/.test(map)) return ['Map error', '#ff5a4f'];
     if (/Waiting/.test(map)) return [map.replace(/^Waiting for the /, 'Waiting for ').replace(/^./, (c) => c.toUpperCase()), '#ffb020'];
     return ['Map: ' + (map || 'connecting'), '#ffb020'];
@@ -105,7 +127,7 @@ function where(show) { return show === 'both' ? 'cluster + HUD' : show === 'hud'
 
 /* the line about BCS TUBE's picture */
 function videoLine(svc) {
-    if (!svc || svc.settings.source !== 'video') return '';
+    if (!svc || !svc.settings || (svc.settings.cluster !== 'video' && svc.settings.hud !== 'video')) return '';
     switch (svc.video) {
     case 'showing': return 'BCS TUBE\'s picture is on. It goes when the car moves; the map comes back.';
     case 'parked': return 'BCS TUBE\'s picture shows only while the car is parked. The map shows meanwhile.';
@@ -124,4 +146,4 @@ function guideLine(svc) {
     return 'Next: ' + [g.distance, g.road].filter(Boolean).join(' · ') + (eta ? '   ' + eta : '');
 }
 
-module.exports = { CHOICES, DEFAULTS, AGREED, DISCLAIMER, HUD, clean, next, wocShow, headline, videoLine, guideLine, where, hudPctStep, hudMove, hudSizeText, hudPosText, mapAdvice, directionsLine };
+module.exports = { CHOICES, DEFAULTS, AGREED, DISCLAIMER, HUD, clean, next, wocShow, headline, videoLine, guideLine, where, hudPctStep, hudMove, hudSizeText, hudPosText, mapAdvice, directionsLine, anyOn, anyMap, anyVideo, RING };
