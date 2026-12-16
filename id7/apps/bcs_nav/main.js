@@ -268,6 +268,15 @@ mgu.run({
             if (on && !video) button(cv, W - 40 - 200, ry - 4, 200, 52, 'Example', 'act:example', () => { svc.send({ cmd: 'example' }); woc.showTurnCardExample(); });
             ry += 70;
             toggle(cv, 'hud_card', rx, ry, 'Turn card & ETA on the HUD', s.hud_card, s.hud !== 'video' && mapOn, () => set('hud_card', !s.hud_card));
+            // 1.3.3: BCS NAV off as a whole (other developers' cluster themes can use the cluster); a second press within
+            // 4 s turns it off
+            if (woc.bcsPower() === 'on') {
+                const sure = Date.now() < powerSureUntil;
+                button(cv, W - 40 - 200, ry - 4, 200, 52, sure ? 'Press again' : 'Turn off', 'act:poweroff', () => {
+                    if (Date.now() < powerSureUntil) { powerSureUntil = 0; woc.setBcsPower(false); }
+                    else { powerSureUntil = Date.now() + 4000; setTimeout(kick, 4100); }
+                }, sure);
+            }
             ry += 70;
 
             const lines = [];
@@ -318,6 +327,21 @@ mgu.run({
             if (tri) cv.quad(tri.concat([tri[0]]), col);   // a triangle: the recorder draws quads
             if (enabled) cv.target(x, y, sz, sz, () => { fn(); kick(); }, k, sz / 2);
         }
+        // 1.3.3: BCS NAV turned off as a whole: what that means, and the way back
+        let powerSureUntil = 0;
+        function drawOff(cv, x0, top, bottom) {
+            header(cv, x0, top);
+            let y = top + 120;
+            cv.text(woc.bcsPowerAsked === 'off' ? 'Turning BCS NAV off…' : 'BCS NAV is turned off', x0, y, 40, '#ffffff', LITB);
+            y += 60;
+            ['Its map, turn card, HUD card and BCS TUBE picture on the cluster are off, and its services are stopped,',
+                'so other cluster themes can use the cluster. CarPlay and Android Auto are as BMW ships them after',
+                'the next head-unit restart. It stays off until you turn it on here.'].forEach((t, i) => cv.text(t, x0, y + i * 34, 24, C.dim, LIT));
+            y += 3 * 34 + 40;
+            button(cv, x0, y, 360, 60, woc.bcsPowerAsked === 'on' ? 'Turning on…' : 'Turn on BCS NAV', 'act:poweron', () => woc.setBcsPower(true), true);
+            footer(cv, x0, bottom);
+        }
+
         function drawHud(cv, x0, top, bottom) {
             logo(cv, x0, top);
             cv.text('NAV · HUD', x0 + BCS_LOGO.w + 14, top + 30, 34, '#ffffff', LITB);
@@ -400,6 +424,7 @@ mgu.run({
             const top = cv.own ? 24 : 48, bottom = H + (cv.own ? cv.extra || 0 : 0);
             if (mode === 'lock') drawLock(cv, x0, top, bottom);
             else if (mode === 'risk') drawRisk(cv, x0, top, bottom);
+            else if (woc.bcsPower() === 'off' || woc.bcsPowerAsked === 'on') drawOff(cv, x0, top, bottom);   // 1.3.3
             else if (mode === 'hud') drawHud(cv, x0, top, bottom);
             else drawMain(cv, x0, top, bottom);
             last = cv;

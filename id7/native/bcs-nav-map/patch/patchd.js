@@ -1259,6 +1259,7 @@ function status(extra, aaExtra, opts) {
         if (!cpBusy && st.conflict) msg.conflict = st.conflict;
         if (!cpBusy && st.recovered) msg.recovered = st.recovered;
         if (!cpBusy && st.removed) msg.removed = st.removed;
+        msg.bcs_power = bcsPowerOff() ? 'off' : 'on';   /* BCS NAV 1.3.3 */
         if (extra) Object.keys(extra).forEach(function (k) { msg[k] = extra[k]; });
         msg.aa = aaMsg(aa);
         if (aaExtra) Object.keys(aaExtra).forEach(function (k) { msg.aa[k] = aaExtra[k]; });
@@ -2805,6 +2806,7 @@ function handle(line, sock) {
     /* The driver profile and its own settings: not operations on carplay either. */
     if (msg.cmd === 'profile' || msg.cmd === 'profile-own') { profileCmd(msg, sock); return; }
     if (msg.cmd === 'reboot') { rebootCmd(sock); return; }
+    if (msg.cmd === 'bcs-power') { bcsPowerCmd(msg, sock); return; }
 
     /* A command not taken changes no state: only the asker hears why. */
     function refuse(why) { reply(sock, { ev: 'refused', cmd: msg.cmd, reason: why }); }
@@ -3011,6 +3013,58 @@ var FOREIGN_UNITS = process.env.BCS_FOREIGN_UNITS || '/etc/systemd/system';
 /* BCS NAV 1.2.0: JustAnotherPU's Waze HUD tool patches carplay too: taken over the same way */
 var FOREIGN_JAP = process.env.BCS_FOREIGN_JAP || ['/var/opt/jap', 'waze', 'on', 'cluster'].join('-');
 var SYSTEMCTL = process.env.BCS_SYSTEMCTL || 'systemctl';
+/*
+ * BCS NAV 1.3.3: BCS NAV turned off from its app, wholly, so other developers' cluster themes can draw: its services
+ * are stopped and disabled (all but this one, which turns it back on, and its recovery, journal and logs), with the
+ * two boot units that patch CarPlay and Android Auto at each start: after the next head-unit start both are as they
+ * ship (the patch now in memory stays until then; nothing is reverted live). cluster-render (Robert Nisipeanu's, which
+ * other themes draw with), stopped and disabled by the takeover, is enabled and started again where installed. The
+ * choice is kept in POWER_OFF; at each start of this daemon an "off" is applied again (an update may have started
+ * them). On: the reverse (cluster-render stopped and disabled again, ours enabled and started); the CarPlay patch comes
+ * back at the next start, or at once from the app's own "turn on the CarPlay map".
+ */
+var POWER_OFF = process.env.BCS_POWER_OFF || '/var/opt/bcs-nav-map/power-off';
+var OUR_UNITS = ['bcs-nav-render.socket', 'bcs-nav-render.service', 'bcs-nav-d.service', 'bcs-nav-guide.service',
+    'bcs-nav-map.socket', 'bcs-nav-map.service', 'bcs-nav-map-boot.service', 'bcs-nav-map-aa-boot.service',
+    'bcs-nav-map-hudguide.service', 'bcs-nav-map-speedd.service'];
+function bcsPowerOff() { try { return fs.existsSync(POWER_OFF); } catch (e) { return false; } }
+function foreignRenderUnits() {
+    var renderName = path.basename(FOREIGN_RENDER);
+    if (!fs.existsSync(FOREIGN_RENDER)) return [];
+    try {
+        return fs.readdirSync(FOREIGN_UNITS).filter(function (n) { return /\.(service|socket)$/.test(n) && n.indexOf(renderName + '.') === 0; });
+    } catch (e) { return []; }
+}
+function bcsPower(on, why) {
+    var r = { on: on, steps: [] };
+    function run(args) {
+        var x = cp.spawnSync(SYSTEMCTL, args, { encoding: 'utf8', timeout: 60000 });
+        r.steps.push(args.join(' ') + ': ' + x.status);
+        return x.status === 0;
+    }
+    if (!on) {
+        try { fs.writeFileSync(POWER_OFF, new Date().toISOString() + ' ' + why + '\n'); } catch (e) { r.error = 'cannot keep the choice: ' + e.message; }
+        run(['disable', '--now'].concat(OUR_UNITS));
+        var fr = foreignRenderUnits();
+        if (fr.length) run(['enable', '--now'].concat(fr));
+    } else {
+        try { fs.unlinkSync(POWER_OFF); } catch (e) {}
+        var fr2 = foreignRenderUnits();
+        if (fr2.length) run(['disable', '--now'].concat(fr2));
+        run(['enable'].concat(OUR_UNITS));
+        run(['start', 'bcs-nav-render.socket', 'bcs-nav-render.service', 'bcs-nav-map.socket', 'bcs-nav-map.service',
+            'bcs-nav-map-hudguide.service', 'bcs-nav-map-speedd.service', 'bcs-nav-guide.service', 'bcs-nav-d.service']);
+    }
+    log('bcs-power ' + (on ? 'on' : 'off') + ' (' + why + '): ' + r.steps.join('; '));
+    return r;
+}
+function bcsPowerCmd(msg, sock) {
+    if (msg.on !== 0 && msg.on !== 1) { reply(sock, { ev: 'bcs-power-reply', ok: false, on: !bcsPowerOff(), reason: 'on must be 0 or 1' }); return; }
+    var r = bcsPower(msg.on === 1, 'the app');
+    reply(sock, { ev: 'bcs-power-reply', ok: !r.error, on: !bcsPowerOff(), reason: r.error || '' });
+    status();
+}
+
 function takeOver() {
     var done = [];
     [[FOREIGN_MAP, 'Maps on cluster'], [FOREIGN_JAP, 'Waze HUD']].forEach(function (f) {
@@ -3134,6 +3188,7 @@ function main() {
         }
         try { fs.chmodSync(SOCK, 0o660); } catch (e) {}
         log('patchd listening on ' + SOCK);
+        if (bcsPowerOff()) bcsPower(false, 'start');   /* BCS NAV 1.3.3: kept off (an update may have started them) */
         listenLogs();
         followCarplayJournal();
         projection = new (require('./projection.js').Watch)({ proc: process.env.WOC_PROJECTION_PROC || '/proc',
@@ -3155,5 +3210,7 @@ function main() {
     process.on('SIGINT', quit);
 }
 
+/* BCS NAV 1.3.3: node patchd.js bcs-power on|off (also over SSH) */
+if (process.argv[2] === 'bcs-power') { process.stdout.write(JSON.stringify(bcsPower(process.argv[3] === 'on', 'the command line')) + '\n'); process.exit(0); }
 if (process.argv[2] === 'activate' || process.argv[2] === 'deactivate') oneShot(process.argv[2]);
 else main();
