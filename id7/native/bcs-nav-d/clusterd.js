@@ -14,7 +14,7 @@
  * Inputs
  *   the app       /run/bcs-nav-d/ctl.sock (0660, group tm_oap_app), newline-delimited JSON:
  *                   {"cmd":"hello","app":"1.0.0"}
- *                   {"cmd":"set","cluster":"map|video|off","hud":"map|video|off","size":"normal|full","ring_inset":-60..60,
+ *                   {"cmd":"set","cluster":"map|video|off","hud":"map|video|off","size":"normal|full","ring_inset":-60..60,"sides":true|false,
  *                    "card":"top|bottom|off","hud_card":true|false,
  *                    "hud_pct":0|30..85,"hud_x":-400..400,"hud_y":-400..400}   (saved; any subset)
  *                   {"cmd":"drive","parked":true|false}   the app's heartbeat, at least once every 2 s; video only
@@ -161,7 +161,7 @@ class Service {
         switch (m && m.cmd) {
         case 'hello': log('app ' + String(m.app || '?')); this.send(c, this.statusOf()); return;
         case 'set': {
-            const next = L.clean(Object.assign({}, this.s, pick(m, ['cluster', 'hud', 'size', 'card', 'hud_card', 'hud_pct', 'hud_x', 'hud_y', 'ring_inset'])));
+            const next = L.clean(Object.assign({}, this.s, pick(m, ['cluster', 'hud', 'size', 'card', 'hud_card', 'hud_pct', 'hud_x', 'hud_y', 'ring_inset', 'sides'])));
             if (JSON.stringify(next) !== JSON.stringify(this.s)) {
                 this.s = next;
                 writeJson(this.settingsFile, this.s);
@@ -332,13 +332,13 @@ class Service {
      * without render state (an older hello) it would draw black there instead: not drawn then. */
     ringLayer(rect) {
         if (!rect || !this.cr.renderState) { this.hide('ring'); return; }
-        const key = 'ring:' + rect.x + ',' + rect.y + ',' + rect.w + 'x' + rect.h + ':' + this.s.ring_inset;
+        const key = 'ring:' + rect.x + ',' + rect.y + ',' + rect.w + 'x' + rect.h + ':' + this.s.ring_inset + ':' + this.s.sides;
         const ref = this.layer('ring', key, () => this.cr.effect({ target: 'panel', klass: 'overlay', z: 15, x: rect.x, y: rect.y, w: rect.w, h: rect.h,
             fs: L.RING_FS, blend_src: 'zero', blend_dst: 'one_minus_src_alpha', blend_src_alpha: 'zero', blend_dst_alpha: 'one_minus_src_alpha',
             visible: 1 }));
         if (!ref) return;
         if (this.layers.ring.sent !== key) {
-            const u = L.ringUniforms(rect, this.s.ring_inset);
+            const u = L.ringUniforms(rect, this.s.ring_inset, this.s.sides);
             Object.keys(u).forEach((n) => {
                 const v = u[n];
                 if (Array.isArray(v)) this.cr.uniform(ref, n, v);

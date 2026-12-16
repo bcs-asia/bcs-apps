@@ -172,6 +172,9 @@ public:
     Reading shown() const;
     /* BCS NAV: Waze's arrival box (read every 2 s while a card shows; kept 10 s) */
     const EtaReading &eta() const { return eta_; }
+    /* BCS NAV: the card was last found in the screen's right half: a right-hand-drive car, so traffic keeps left
+     * (Malaysia, Singapore, the UK): Waze's roundabouts go clockwise */
+    bool card_on_right() const { return place_.found() && place_.left + place_.width / 2 > (int)cfg_.grab.w / 2; }
     std::string report() const;
 
 private:

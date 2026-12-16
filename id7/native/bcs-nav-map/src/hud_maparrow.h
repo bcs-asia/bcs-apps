@@ -79,6 +79,12 @@ struct CardPlace {
     int left = 0, width = 0;
     bool found() const { return width > 0; }
 };
+/* BCS NAV: a roundabout in a card's icon (fg: 1 the icon's ink, w x h): a hole of background the ink closes round
+ * (2% of the icon or more, not touching its edge). Its exit: the mean direction, from the hole's centre, of the ink
+ * beyond 1.9 times the hole's radius, leaving out the entry (within 35 degrees of straight down); 0 ahead, + right.
+ * *hole: the hole's bounding box (the exit's number is drawn there). */
+bool find_roundabout(const std::vector<uint8_t> &fg, unsigned w, unsigned h, int *exit_deg, Rect *hole);
+
 CardPlace locate_card(const uint8_t *y, unsigned w, unsigned h);
 /* base's rects (measured on a card at x 141, 522 wide: the test images, rows 22 and 26) moved and scaled to p. */
 CardConfig place_card(const CardConfig &base, const CardPlace &p);

@@ -26,6 +26,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <sys/stat.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
@@ -50,6 +52,7 @@
 #include "map_feeds.h"
 #include "bcs_card_file.h"
 #include "hud_arrows.h"
+#include "waze_hold.h"
 #include "map_geometry.h"
 #include "map_state.h"
 #include "refused.h"
@@ -248,8 +251,29 @@ private:
     std::string last_;
 };
 
+/* BCS NAV 1.2.1: the car's speed speedd.js writes ({"kmh": 36.5}); -1 when the file is missing, stale (over 3 s)
+ * or not a speed */
+static double read_speed_json(const char *path)
+{
+    struct stat st;
+    if (stat(path, &st) != 0 || st.st_size > 256 || std::labs((long)(time(nullptr) - st.st_mtime)) > 3)
+        return -1;
+    FILE *f = std::fopen(path, "r");
+    if (!f)
+        return -1;
+    char b[260] = {0};
+    const size_t n = std::fread(b, 1, sizeof b - 1, f);
+    std::fclose(f);
+    b[n] = 0;
+    const char *k = std::strstr(b, "\"kmh\"");
+    if (!k || !(k = std::strchr(k, ':')))
+        return -1;
+    const double v = std::atof(k + 1);
+    return v >= 0 && v < 400 ? v : -1;
+}
+
 /* BCS NAV: the Waze card's reading as our card's manoeuvre */
-static Maneuver maneuver_from_card(const Reading &r, const std::string &arrival, const std::string &remaining)
+static Maneuver maneuver_from_card(const Reading &r, const std::string &arrival, const std::string &remaining, bool keep_left)
 {
     static const struct { const char *label; Maneuver::Kind kind; } kinds[] = {
         {"straight", Maneuver::Straight},       {"slight_left", Maneuver::SlightLeft}, {"left", Maneuver::Left},
@@ -259,6 +283,12 @@ static Maneuver maneuver_from_card(const Reading &r, const std::string &arrival,
     m.kind = Maneuver::Other;
     for (const auto &k : kinds)
         if (r.maneuver == k.label) m.kind = k.kind;
+    if (r.roundabout) {   /* 1.2.1: Waze's roundabout: its exit and number, clockwise where traffic keeps left */
+        m.kind = Maneuver::Roundabout;
+        m.exit_deg = r.exit_deg;
+        m.exit_no = r.exit_no;
+        m.clockwise = keep_left;
+    }
     m.distance = r.distance;
     m.road = r.street;
     m.arrival = arrival;
@@ -414,8 +444,9 @@ int serve(Config cfg)
         }
         (void)x0, (void)y0, (void)x1, (void)y1;
         /* BCS NAV: the card is found along the screen's top (left- or right-hand drive, hud_maparrow.h
-         * locate_card), so the whole top band is converted: 1920 x 260 luma, 4 times a second */
-        hc.grab.crop_x = 0, hc.grab.crop_y = 0, hc.grab.crop_w = hc.grab.w, hc.grab.crop_h = 260;
+         * locate_card) and Waze's arrival box under it (1.2.1: 1.2.0 converted only the top 260 rows, so the
+         * arrival box, lower down, was never read): the whole screen's luma, 4 times a second */
+        hc.grab.crop_x = 0, hc.grab.crop_y = 0, hc.grab.crop_w = hc.grab.w, hc.grab.crop_h = hc.grab.h;
         hc.grab.fifo = "/run/bcs-nav-map/screen.fifo";
     }
     struct HudRange { const char *key; long lo, hi; } hud_ranges[] = {
@@ -516,6 +547,11 @@ int serve(Config cfg)
     Maneuver card_file_m;   /* BCS NAV: card.json as last written */
     int64_t waze_sampled_ms = -1000000;
     Maneuver guided_m, waze_m;   /* BCS NAV: the route box's last, and the Waze card's as shown */
+    bcs::WazeHold<Reading> waze_hold;
+    EtaReading waze_eta;
+    double car_kmh = -1;
+    int64_t speed_read_ms = -1000000;
+    const int hud_hold_s = (int)cfg.num("hud_bg_hold_s");
     bool waze_owns = false;   /* BCS NAV: the last whole frame the Waze reader had */
     std::string guidance_err = cfg.num("guidance") != 1 ? "guidance = 0 in the conf" : "";
     int64_t card_file_ms = -1000000;
@@ -574,9 +610,21 @@ int serve(Config cfg)
          * card's manoeuvre while it shows, unless the phone's own guidance (Apple Maps, Google Maps) is on.
          * Its arrival box gives the ETA. */
         {
-            const Reading wr = hud_mode == "arrows" ? waze.shown() : Reading();
+            /* 1.2.1: the turn held, counted down by the car's speed, while CarPlay is off the centre screen
+             * (waze_hold.h); the arrival box's last reading kept with it */
+            const int64_t hold_now = now_ms();
+            if (hold_now - speed_read_ms >= 1000) {
+                speed_read_ms = hold_now;
+                car_kmh = read_speed_json("/run/bcs-nav-map/speed.json");
+            }
+            const Reading live = hud_mode == "arrows" ? waze.shown() : Reading();
+            const Reading wr = waze_hold.out(live, hold_now, car_kmh, hud_hold_s);
+            if (!live.maneuver.empty() && !waze.eta().arrival.empty())
+                waze_eta = waze.eta();
+            else if (wr.maneuver.empty())
+                waze_eta = EtaReading();
             if (!wr.maneuver.empty() && !(guided && guidance.on_hook())) {
-                const Maneuver m = maneuver_from_card(wr, waze.eta().arrival, waze.eta().remaining);
+                const Maneuver m = maneuver_from_card(wr, waze_eta.arrival, waze_eta.remaining, waze.card_on_right());
                 if (!waze_owns || m != waze_m) {
                     waze_m = m;
                     server.set_guided(m);

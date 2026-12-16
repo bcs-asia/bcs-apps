@@ -271,6 +271,9 @@ mgu.run({
             ry += 70;
             toggle(cv, 'hud_card', rx, ry, 'Turn card & ETA on the HUD', s.hud_card, s.hud !== 'video' && mapOn, () => set('hud_card', !s.hud_card));
             ry += 70;
+            // 1.2.1: full size keeps the cluster's own side displays (the speed; the BC button's info) showing through
+            toggle(cv, 'sides', rx, ry, 'Full size: show speed & BC info', s.sides, s.cluster === 'map' && s.size === 'full', () => set('sides', !s.sides));
+            ry += 70;
             const lines = [];
             lines.push(['CarPlay map: ' + woc.statusText().replace(/^Status: /, ''), C.text]);
             const aa = woc.aaStatusText ? woc.aaStatusText().replace(/^Status: /, '') : '';

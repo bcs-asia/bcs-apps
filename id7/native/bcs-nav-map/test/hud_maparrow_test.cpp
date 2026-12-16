@@ -173,6 +173,32 @@ int main()
         ok("arrival: no time in a street", parse_arrival("Jalan SBC 7").empty());
         ok("remaining: 1 h 5 min", parse_remaining("1 h 5 min ? 80 km") == "1 h 05");
         ok("remaining: 31 min", parse_remaining("31 min ? 24 km") == "31 min");
+        /* BCS NAV: a roundabout icon (a ring 10 px thick, the entry from below, an exit arm): found, its exit's way */
+        for (int want : {90, -90, 0, 45}) {
+            const unsigned iw = 85, ih = 90;
+            std::vector<uint8_t> fg((size_t)iw * ih, 0);
+            const double cx = 42, cy = 45, rin = 12, rout = 21;
+            for (unsigned y = 0; y < ih; y++)
+                for (unsigned x = 0; x < iw; x++) {
+                    const double dx = x - cx, dy = cy - y, d = std::sqrt(dx * dx + dy * dy);
+                    if (d >= rin && d <= rout) fg[(size_t)y * iw + x] = 1;
+                    if (std::fabs(dx) <= 5 && y > cy + rout - 2) fg[(size_t)y * iw + x] = 1;   /* the entry */
+                    const double a = want * M_PI / 180.0, ux = std::sin(a), uy = std::cos(a);
+                    const double along = dx * ux + dy * uy, across = std::fabs(-dx * uy + dy * ux);
+                    if (along > rout - 2 && along < 40 && across <= 5) fg[(size_t)y * iw + x] = 1;   /* the exit */
+                }
+            int ed = 999;
+            Rect hole;
+            const bool f = find_roundabout(fg, iw, ih, &ed, &hole);
+            ok("roundabout icon, exit " + std::to_string(want) + ": found, exit " + std::to_string(ed), f && std::abs(ed - want) <= 12);
+        }
+        {
+            std::vector<uint8_t> arrow((size_t)85 * 90, 0);
+            for (unsigned y = 10; y < 90; y++) for (unsigned x = 38; x < 48; x++) arrow[(size_t)y * 85 + x] = 1;
+            int ed;
+            Rect hole;
+            ok("a plain arrow: no roundabout", !find_roundabout(arrow, 85, 90, &ed, &hole));
+        }
         std::vector<uint8_t> map((size_t)W * H, 228);
         for (size_t i = 0; i < map.size(); i += 7) map[i] = 140;   /* Waze's day map, no card */
         ok("no card on the map: none found", !locate_card(map.data(), W, H).found());

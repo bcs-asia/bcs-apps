@@ -47,7 +47,7 @@ function fake(sock, hello) {
         const get = (o) => (k) => o[k];
         assert.deepStrictEqual(M.clean(get({})), M.DEFAULTS, 'nothing saved: the defaults');
         assert.deepStrictEqual(M.clean(get({ cluster: 'video', hud: 'x', size: 'full', card: 'off', hud_card: false })),
-            { cluster: 'video', hud: 'off', size: 'full', card: 'off', hud_card: false, ring_inset: 0, hud_pct: 0, hud_x: 0, hud_y: 0 }, 'an unknown value: its default');
+            { cluster: 'video', hud: 'off', size: 'full', card: 'off', hud_card: false, ring_inset: 0, sides: true, hud_pct: 0, hud_x: 0, hud_y: 0 }, 'an unknown value: its default');
         // 1.0.x settings: one source, where it showed
         const old = M.clean(get({ source: 'video', show: 'both' }));
         assert.ok(old.cluster === 'video' && old.hud === 'video', '1.0.x both: each display');

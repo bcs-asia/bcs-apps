@@ -10,7 +10,7 @@ const CHOICES = {
     size: [['normal', 'Normal'], ['full', 'Full']],
     card: [['top', 'On'], ['off', 'Off']],   // 1.0.2: always at the top (1.0.1's 'bottom' reads as 'top')
 };
-const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0 };
+const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0, sides: true };
 const RING = { step: 6, max: 60 };   // full size's fit to the meter rings: px a press, +-
 // the HUD's size (0: Standard, else 30..85 % in steps of 5) and place (from the centre, 10 px a press, +-400):
 // the same numbers BCS NAV Map keeps for its HUD map, so the map, BCS TUBE's picture and the turn card agree
@@ -39,6 +39,7 @@ function clean(get) {
     }
     return { cluster: cluster, hud: hud, size: pick('size'), card: pick('card'), hud_card: typeof hc === 'boolean' ? hc : DEFAULTS.hud_card,
         ring_inset: int('ring_inset', -RING.max, RING.max),
+        sides: typeof get('sides') === 'boolean' ? get('sides') : DEFAULTS.sides,
         hud_pct: Number.isInteger(pct) && pct >= HUD.min && pct <= HUD.max ? pct : 0,
         hud_x: int('hud_x', -HUD.moveMax, HUD.moveMax), hud_y: int('hud_y', -HUD.moveMax, HUD.moveMax) };
 }
