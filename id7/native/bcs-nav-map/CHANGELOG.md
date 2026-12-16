@@ -1,5 +1,13 @@
 # Changelog
 
+## BCS NAV 1.3.1
+
+- Full size works: the host's part is in the map target's own pixels (1088x480: rows 50-410), as Cockpit+'s; 1.3.0
+  sent the stream's 1632x540 and the renderer refused it (the app said "asked"). A refused host now shows in the
+  app with its reason. A service test against the real renderer covers it.
+- The turn card and ETA 36 px lower, under the cluster's M logo (normal and full size).
+- Normal size: when only the navigation's guidance (bcs-nav-guide) has a turn, bcs-nav-d draws its card on the map
+  where BCS NAV Map's would be (full size and the HUD showed it; the normal map did not).
 ## BCS NAV 1.3.0
 
 - Full size is Cockpit+'s full view (Hyperionism/idrive7-cockpit-plus, native/fullview-patch.js): the phone's

@@ -55,10 +55,15 @@ function mgvf(file, w, h, seq, format) {
     // 1.3.0: Cockpit+'s full view: the 1632x720 stream at 144,76 1632x540, its invisible rows cut, the dial mask
     assert.deepStrictEqual(p.full, { x: 144, y: 76, w: 1632, h: 540 }, 'full: Cockpit+\'s full view rect');
     assert.ok(!p.ring, 'no erase layer: the renderer masks the map itself');
-    assert.deepStrictEqual(p.host.part, { src_x: 0, src_y: 76, src_w: 1632, src_h: 540 }, 'the stream\'s rows the mask shows');
+    assert.deepStrictEqual(p.host.part, { src_x: 0, src_y: 50, src_w: 1088, src_h: 360 }, '1.3.1: rows 76-616 of 720 in the map target\'s own 1088x480 (the renderer refused the stream\'s size)');
     assert.ok(p.host.mask_mode === 1 && p.host.mask_feather === 36, 'the dial mask, a tight edge by default');
     assert.strictEqual(L.plan({ s: L.clean({ size: 'full', edge: 'wide' }) }).host.mask_feather, 84, 'a wide edge');
     assert.ok(p.fullCard && p.hudCard, 'cards on the full map and the HUD');
+    // 1.3.1: normal size: the guide's card drawn on the map when BCS NAV Map has none; its own otherwise
+    p = L.plan({ s: L.clean({}), card: { kind: 'left' }, cardFrom: 'guide' });
+    assert.ok(p.mapCard && p.mapCard.y === 50 && p.mapCard.x + p.mapCard.w / 2 === 544 && p.mapEta, 'the guide\'s card on the normal map, under the M logo');
+    assert.ok(!L.plan({ s: L.clean({}), card: { kind: 'left' }, cardFrom: 'map' }).mapCard, 'BCS NAV Map\'s own: drawn by it, not twice');
+    assert.ok(!L.plan({ s: L.clean({ card: 'off' }), card: { kind: 'left' }, cardFrom: 'guide' }).mapCard, 'card off: none');
     p = L.plan({ s: L.clean({ size: 'full', cluster: 'off', hud: 'map' }) });
     assert.ok(!p.full, 'HUD only: no full size on the cluster');
     p = L.plan({ s: L.clean({ cluster: 'video', hud: 'video' }), parked: false, video: { w: 1600, h: 520 } });
@@ -153,7 +158,7 @@ function mgvf(file, w, h, seq, format) {
     say({ cmd: 'set', size: 'full' });
     await until(() => r.ops('host').length, 2000, 'the map hosted');
     // 1.3.0: Cockpit+'s full view: the stream's band hosted through the renderer's dial mask, no erase layer
-    assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: 144, y: 76, w: 1632, h: 540, src_x: 0, src_y: 76, src_w: 1632, src_h: 540, shown: 1, mask_mode: 1, mask_feather: 36 });
+    assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: 144, y: 76, w: 1632, h: 540, src_x: 0, src_y: 50, src_w: 1088, src_h: 360, shown: 1, mask_mode: 1, mask_feather: 36 });
     await new Promise((res) => setTimeout(res, 300));
     assert.ok(!r.layer((m) => m.target === 'panel' && m.kind === 'effect'), 'no erase layer over the map');
     const bg = r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.iw === 8);

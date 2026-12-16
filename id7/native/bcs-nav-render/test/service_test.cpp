@@ -3117,6 +3117,29 @@ static void hosting_from_layers()
                b.hosts.count("map") && b.hosts["map"].x == 700 && hosting["map"] == "live");
     }
 
+    {   /* BCS NAV 1.3.1: Cockpit+'s full view host: the dial mask taken; the part in the map target's own pixels
+         * (1.3.0's 1632x540 part of a 1088x480 target refused) */
+        Raw raw(r.path);
+        raw.send("{\"op\":\"hello\",\"app\":\"bcs-nav-d\",\"proto\":1}");
+        raw.send("{\"op\":\"host\",\"into\":\"panel\",\"target\":\"map\",\"x\":144,\"y\":76,\"w\":1632,\"h\":540,"
+                 "\"src_x\":0,\"src_y\":76,\"src_w\":1632,\"src_h\":540,\"mask_mode\":1,\"mask_feather\":36}");
+        r.pump(100);
+        std::string got = raw.events();
+        ok("full view: 1.3.0's stream-sized part refused (outside the 1088x480 map target)",
+           got.find("must lie inside map") != std::string::npos);
+        raw.send("{\"op\":\"host\",\"into\":\"panel\",\"target\":\"map\",\"x\":144,\"y\":76,\"w\":1632,\"h\":540,"
+                 "\"src_x\":0,\"src_y\":50,\"src_w\":1088,\"src_h\":360,\"mask_mode\":1,\"mask_feather\":36}");
+        r.pump(100);
+        got = raw.events();
+        ok("full view: the target-sized part with the dial mask taken (hosting, no refusal)",
+           got.find("\"ev\":\"hosting\",\"target\":\"map\",\"into\":\"panel\"") != std::string::npos &&
+               got.find("\"mask_mode\"") == std::string::npos);
+        raw.send("{\"op\":\"host\",\"into\":\"panel\",\"target\":\"map\",\"x\":144,\"y\":76,\"w\":1632,\"h\":540,"
+                 "\"src_x\":0,\"src_y\":50,\"src_w\":1088,\"src_h\":360,\"mask_mode\":9}");
+        r.pump(100);
+        ok("full view: a mask_mode out of range refused", raw.events().find("mask_mode") != std::string::npos);
+    }
+
     /* Two live themes: the one drawn higher over its rect (the newer, here)
      * is live, the other waits; it hidden, the first takes over: a hidden
      * theme blocks nothing. */
