@@ -62,7 +62,7 @@ function mgvf(file, w, h, seq, format) {
     // 1.3.1: normal size: the guide's card drawn on the map when BCS NAV Map has none; its own otherwise
     p = L.plan({ s: L.clean({}), card: { kind: 'left' }, cardFrom: 'guide' });
     assert.ok(p.mapCard && p.mapCard.y === 50 && p.mapCard.x + p.mapCard.w / 2 === 544 && p.mapEta, 'the guide\'s card on the normal map, under the M logo');
-    assert.ok(!L.plan({ s: L.clean({}), card: { kind: 'left' }, cardFrom: 'map' }).mapCard, 'BCS NAV Map\'s own: drawn by it, not twice');
+    assert.ok(L.plan({ s: L.clean({}), card: { kind: 'left' }, cardFrom: 'map' }).mapCard, '1.3.2: BCS NAV Map\'s too (it no longer draws its own)');
     assert.ok(!L.plan({ s: L.clean({ card: 'off' }), card: { kind: 'left' }, cardFrom: 'guide' }).mapCard, 'card off: none');
     p = L.plan({ s: L.clean({ size: 'full', cluster: 'off', hud: 'map' }) });
     assert.ok(!p.full, 'HUD only: no full size on the cluster');

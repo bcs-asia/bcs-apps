@@ -323,7 +323,8 @@ mgu.run({
             cv.text('NAV · HUD', x0 + BCS_LOGO.w + 14, top + 30, 34, '#ffffff', LITB);
             button(cv, W - 40 - 180, top - 6, 180, 52, 'Done', 'hud:done', () => { mode = 'main'; }, true);
             const label = (x, yy, t) => cv.text(t, x, yy, 22, C.dim, LIT);
-            const ok = !blocked() && s.hud !== 'off';
+            // 1.3.2: also with the HUD set to Off while the turn card shows there (all greyed on 1.3.x: "gone")
+            const ok = !blocked() && (s.hud !== 'off' || (s.hud_card && s.cluster === 'map'));
             // left: the size
             let y = top + 92;
             const lx = x0, sz = 72;
@@ -352,7 +353,7 @@ mgu.run({
             // what it changes
             const room = footer(cv, x0, bottom) - x0;
             const note = !ok ? 'BCS NAV is off: turn on Phone map or BCS TUBE to see the HUD change.'
-                : s.hud === 'off' ? 'Set HUD to Phone map or BCS TUBE to see it. Changes the phone map, BCS TUBE and the turn card on the HUD.'
+                : s.hud === 'off' ? 'Moves the turn card and ETA on the HUD (bottom right by default). With HUD on Phone map or BCS TUBE, those too.'
                     : 'Changes the phone map, BCS TUBE and the turn card on the HUD, at once.';
             cv.text(fit(cv, note, 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
         }

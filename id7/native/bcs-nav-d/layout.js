@@ -278,15 +278,15 @@ function hudBox(hud, s) {
     return keepIn({ x: even((hud.w - w) / 2), y: even((hud.h - h) / 2), w: w, h: h }, hud, c.hud_x, c.hud_y);
 }
 
-/* The turn card on the HUD: the top middle, half as big again on the standard 800x480 HUD; moved with the HUD's
+/* The turn card on the HUD: half as big again on the standard 800x480 HUD; 1.3.2: at the bottom right, out of the
+ * driver's line of sight (the top middle was distracting on the car), the ETA strip under it; moved with the HUD's
  * place (s.hud_x / hud_y), kept inside. */
+const HUD_MARGIN = 16;
 function hudCard(hud, s) {
     const k = hud.w >= 800 ? 1.5 : 1;
-    const w = even(CARD.w * k), h = even(CARD.h * k);
+    const w = even(CARD.w * k), h = even(CARD.h * k), eh = even(CARD.etaH * k);
     const c = clean(s);
-    // 1.0.3: lower than the HUD's top edge: on the car (M5, 800x480) the strip at y 96 showed and the card at y 6
-    // did not, the top of the HUD's picture being outside what it projects
-    return keepIn({ x: even((hud.w - w) / 2), y: even(hud.h * HUD_TOP), w: w, h: h }, hud, c.hud_x, c.hud_y);
+    return keepIn({ x: even(hud.w - w - HUD_MARGIN), y: even(hud.h - h - 6 - eh - HUD_MARGIN), w: w, h: h }, hud, c.hud_x, c.hud_y);
 }
 
 /* The ETA strip (BCS NAV 1.0.2): at the bottom of the full rect, as big as the card is there. */
@@ -353,7 +353,9 @@ function plan(input) {
     // 1.3.1: normal size: BCS NAV Map draws its own card on the map; when only the guide has a turn (the navigation's,
     // read by bcs-nav-guide: full size and the HUD showed it, the normal map did not), it is drawn here, where BCS NAV
     // Map's would be (as big, its top 50 px down the map, under the cluster's M logo), the ETA strip under it
-    if (s.cluster === 'map' && s.size === 'normal' && s.card !== 'off' && input.card && input.cardFrom === 'guide') {
+    // 1.3.2: whatever its source (BCS NAV Map's own card did not show on the normal map on the car; it no longer
+    // draws one: turn_card_draw 0, its card.json read here)
+    if (s.cluster === 'map' && s.size === 'normal' && s.card !== 'off' && input.card) {
         const k = 1.35, w = even(CARD.w * k), h = even(CARD.h * k);
         out.mapCard = { x: 544 - w / 2, y: 50, w: w, h: h, compact: false };   // centred as BCS NAV Map's (x 364 + 180)
         out.mapEta = { x: out.mapCard.x, y: 50 + h + 6, w: w, h: even(CARD.etaH * k) };
