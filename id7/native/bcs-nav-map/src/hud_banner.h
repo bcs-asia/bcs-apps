@@ -59,7 +59,14 @@ struct Reading {
     std::string distance;   /* "300 m", "1.2 km"; empty when not read */
     std::string street;     /* UTF-8; empty when not read; not compared: StreetHold settles it */
     float score = 0;        /* the icon's match */
-    bool operator==(const Reading &o) const { return maneuver == o.maneuver && distance == o.distance; }
+    /* BCS NAV: the icon is a roundabout (a ring, its exit coming off it): its exit's direction (degrees, 0 ahead,
+     * + right) and the number in the ring (0: none read); maneuver stays the exit's turn (BMW's guidance box) */
+    bool roundabout = false;
+    int exit_deg = 0, exit_no = 0;
+    bool operator==(const Reading &o) const
+    {
+        return maneuver == o.maneuver && distance == o.distance && roundabout == o.roundabout && exit_no == o.exit_no;
+    }
     bool operator!=(const Reading &o) const { return !(*this == o); }
 };
 

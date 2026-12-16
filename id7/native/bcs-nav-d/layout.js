@@ -36,16 +36,24 @@ const FULL = { x: 440, y: 70, w: 1040, h: 560 };
  * window showed as a black box (the cluster draws nothing there in map view) and the polygon reached into the
  * speedometer.
  */
-const RING_FEATHER = 52;
+/* 1.2.1: a 20 px fade (Cockpit+'s 52 ran dark over the dials' numbers, the cluster black behind it) and the shape
+ * taken in RING_BASE_INSET px all round, clear of the numbers (measured on the car's photos 2026-12-16); the app's
+ * smaller / bigger keys move it from there (ring_inset). */
+const RING_FEATHER = 20;
+const RING_BASE_INSET = 64;
 const RING_RECT = { x: 152, y: 86, w: 1616, h: 520 };
-const WINDOWS = [];
+/* 1.2.1: windows where the cluster draws its own side displays (the left: the digital speed; the right: the info the
+ * BC button pages: media, range, consumption), measured from the car's photos (2026-12-16), so those show through
+ * the map ("sides": on by default). x, y, w, h on the panel; each rounded and feathered WIN_FEATHER px. */
+const WINDOWS = [[340, 296, 340, 136], [1206, 136, 340, 336]];
+const WIN_FEATHER = 14;
 const RING = [];   // 1.1.0's polygon: none now (kept for the exports)
 /* Cockpit+'s mask alpha at panel pixel (x, y) (feather f, the shape grown by -inset px): 1 the map, 0 the dials.
  * The same as RING_FS (for the tests and the mockups); without Cockpit+'s day boost (it reads the map's colour,
  * which an effect layer cannot). */
-function ringAlpha(x, y, f, inset) {
-    f = Math.min(160, Math.max(28, f || RING_FEATHER));
-    inset = inset || 0;
+function ringAlpha(x, y, f, inset, sides) {
+    f = Math.min(160, Math.max(12, f || RING_FEATHER));
+    inset = (inset || 0) + RING_BASE_INSET;
     const smin = (a, b, k) => { const h = Math.min(1, Math.max(0, 0.5 + 0.5 * (b - a) / k)); return b + (a - b) * h - k * h * (1 - h); };
     const ss = (e0, e1, v) => { const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
     const ax = Math.abs(x - 960);
@@ -62,10 +70,17 @@ function ringAlpha(x, y, f, inset) {
     const sdSide = (ax - halfW + inset) * inv;
     const tTop = Math.min(1.4, ax / 560), sdTop = 86 + 26 * tTop * tTop - y + inset;
     const tBot = Math.min(1, ax / 560), sdBot = y - (606 - 8 * tBot * tBot) + inset;
-    const fTop = Math.min(92, Math.max(24, f * 0.85)), fBot = Math.min(64, Math.max(28, f * 0.85));
+    const fTop = Math.min(92, Math.max(12, f * 0.85)), fBot = Math.min(64, Math.max(12, f * 0.85));
     let nd = -smin(-(sdSide / f), -(sdTop / fTop), 0.45);
     nd = -smin(-nd, -(sdBot / fBot), 0.45);
-    return 1 - ss(-1, 0, nd);
+    let keep = 1 - ss(-1, 0, nd);
+    if (sides !== false)
+        WINDOWS.forEach((w) => {
+            const hx = w[2] / 2, hy = w[3] / 2, qx = Math.abs(x - (w[0] + hx)) - hx + 18, qy = Math.abs(y - (w[1] + hy)) - hy + 18;
+            const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 18;   // rounded box, r 18
+            keep *= ss(-WIN_FEATHER, 0, d);
+        });
+    return keep;
 }
 /* The erasing effect's fragment shader: alpha one minus ringAlpha; drawn with "destination out" blending (zero,
  * one minus source alpha). */
@@ -76,13 +91,15 @@ const RING_FS = [
     'uniform vec2 u_size;',
     'uniform float u_feather;',
     'uniform float u_inset;',
+    'uniform vec4 u_win[2];',
+    'uniform float u_sides;',
     'float smin_m(float a, float b, float k) {',
     '    float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);',
     '    return mix(b, a, h) - k * h * (1.0 - h);',
     '}',
     'void main() {',
     '    vec2 p = u_org + v_uv * u_size;',
-    '    float f = clamp(u_feather, 28.0, 160.0);',
+    '    float f = clamp(u_feather, 12.0, 160.0);',
     '    float ax = abs(p.x - 960.0);',
     '    float halfW;',
     '    float inv;',
@@ -100,21 +117,30 @@ const RING_FS = [
     '    float sdTop = 86.0 + 26.0 * tTop * tTop - p.y + u_inset;',
     '    float tBot = clamp(ax * (1.0 / 560.0), 0.0, 1.0);',
     '    float sdBot = p.y - (606.0 - 8.0 * tBot * tBot) + u_inset;',
-    '    float fTop = clamp(f * 0.85, 24.0, 92.0);',
-    '    float fBot = clamp(f * 0.85, 28.0, 64.0);',
+    '    float fTop = clamp(f * 0.85, 12.0, 92.0);',
+    '    float fBot = clamp(f * 0.85, 12.0, 64.0);',
     '    float nd = -smin_m(-(sdSide / f), -(sdTop / fTop), 0.45);',
     '    nd = -smin_m(-nd, -(sdBot / fBot), 0.45);',
     '    float keep = 1.0 - smoothstep(-1.0, 0.0, nd);',
+    '    for (int i = 0; i < 2; i++) {',
+    '        vec2 hw = u_win[i].zw * 0.5;',
+    '        vec2 q = abs(p - (u_win[i].xy + hw)) - hw + 18.0;',
+    '        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 18.0;',
+    '        keep *= mix(1.0, smoothstep(-' + WIN_FEATHER.toFixed(1) + ', 0.0, d), u_sides);',
+    '    }',
     '    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0 - keep);',
     '}',
 ].join('\n');
 /* The uniforms for RING_FS over a rect; inset: px the shape is shrunk by (negative: grown). */
-function ringUniforms(rect, inset) {
-    return { u_org: [rect.x, rect.y], u_size: [rect.w, rect.h], u_feather: [RING_FEATHER], u_inset: [clampInt(inset, -60, 60, 0)] };
+function ringUniforms(rect, inset, sides) {
+    const win = [];
+    WINDOWS.forEach((w) => win.push(w[0], w[1], w[2], w[3]));
+    return { u_org: [rect.x, rect.y], u_size: [rect.w, rect.h], u_feather: [RING_FEATHER],
+        u_inset: [clampInt(inset, -60, 60, 0) + RING_BASE_INSET], u_win: { v: win, type: 'vec4' }, u_sides: [sides === false ? 0 : 1] };
 }
 /* The map shows there (more than half). */
-function inRing(x, y, inset) {
-    return ringAlpha(x, y, RING_FEATHER, inset) > 0.5;
+function inRing(x, y, inset, sides) {
+    return ringAlpha(x, y, RING_FEATHER, inset, sides) > 0.5;
 }
 // the vignette over the full-size map: its edges fade to the meter's black over FADE px, corners rounded RADIUS
 const VIGNETTE = { scale: 4, fade: 44, radius: 56, rgb: [6, 6, 8] };
@@ -144,7 +170,7 @@ const CARD = { w: 360, h: 56, compactH: 34, etaH: 30 };   // the card and the ET
 const SOURCES = ['map', 'video', 'off'];   // 1.1.0: each display has its own: the cluster's, the HUD's
 const SIZES = ['normal', 'full'];
 const CARDS = ['top', 'bottom', 'off'];
-const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0 };
+const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0, sides: true };
 // the HUD's size and place, as BCS NAV Map keeps its HUD map (waze_cluster_control.js): 0 = standard (the whole HUD
 // for video), else 30..85 % of the HUD's width; moved from the centre by up to 400 px
 const HUD_PCT = { min: 30, max: 85 }, HUD_MOVE_MAX = 400;
@@ -171,6 +197,7 @@ function clean(s) {
         hud_x: clampInt(o.hud_x, -HUD_MOVE_MAX, HUD_MOVE_MAX, 0),
         hud_y: clampInt(o.hud_y, -HUD_MOVE_MAX, HUD_MOVE_MAX, 0),
         ring_inset: clampInt(o.ring_inset, -60, 60, 0),
+        sides: typeof o.sides === 'boolean' ? o.sides : DEFAULTS.sides,
     };
 }
 

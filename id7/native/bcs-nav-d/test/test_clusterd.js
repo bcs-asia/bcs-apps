@@ -70,10 +70,14 @@ function mgvf(file, w, h, seq, format) {
     assert.deepStrictEqual(L.clean({ source: 'video', show: 'both' }).cluster + L.clean({ source: 'video', show: 'both' }).hud, 'videovideo', '1.0.x settings read');
     assert.strictEqual(L.clean({ source: 'map', show: 'cluster' }).hud, 'off', '1.0.x: cluster only');
     // 1.2.0: Cockpit+'s shape: the middle in, the panel's far sides, top and bottom out; an inset shrinks it
-    assert.ok(L.inRing(960, 400) && L.inRing(1500, 300) && !L.inRing(120, 360) && !L.inRing(1800, 360) && !L.inRing(960, 60) && !L.inRing(960, 680), 'the shape');
-    assert.ok(L.inRing(200, 360) && !L.inRing(200, 360, 60), 'an inset of 60 px takes its edge in');
+    // 1.2.1: taken in off the dials' numbers, a 20 px fade, windows for the cluster's side displays
+    assert.ok(L.inRing(960, 400) && L.inRing(800, 500) && !L.inRing(200, 360) && !L.inRing(1730, 360) && !L.inRing(960, 60) && !L.inRing(960, 680), 'the shape');
+    assert.ok(!L.inRing(500, 360) && !L.inRing(1370, 300) && L.inRing(500, 360, 0, false) && L.inRing(1370, 300, 0, false), 'the side displays show through (sides off: the map)');
+    assert.ok(L.inRing(200, 360, -60, false) && !L.inRing(200, 360, 0, false), 'bigger (-60) takes its edge out');
     const ru = L.ringUniforms(L.RING_RECT, 0);
-    assert.deepStrictEqual(ru.u_feather, [52], 'Cockpit+\'s feather');
+    assert.deepStrictEqual(ru.u_feather, [20], 'a 20 px fade');
+    assert.strictEqual(ru.u_win.v.length, 8, 'two windows (vec4)');
+    assert.strictEqual(L.clean({}).sides, true, 'sides on by default');
     p = L.plan({ s: L.clean({ cluster: 'video', hud: 'video' }), parked: true, video: { w: 1600, h: 520 }, targets: 'hud:480x240' });
     assert.deepStrictEqual(p.video.map((v) => v.target), ['map', 'hud'], 'parked: on the map slot and the HUD');
     assert.ok(p.video[1].rect.w <= 480 && p.video[1].rect.h <= 240, 'fitted into the F Series HUD');

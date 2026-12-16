@@ -207,6 +207,80 @@ Reading MapArrowReader::read(const uint8_t *y, unsigned w, unsigned h)
     return r;
 }
 
+bool find_roundabout(const std::vector<uint8_t> &fg, unsigned w, unsigned h, int *exit_deg, Rect *hole)
+{
+    if (w < 16 || h < 16 || fg.size() < (size_t)w * h)
+        return false;
+    /* background reached from the edge */
+    std::vector<uint8_t> seen((size_t)w * h, 0);
+    std::vector<unsigned> st;
+    auto push = [&](unsigned x, unsigned y) {
+        const size_t i = (size_t)y * w + x;
+        if (!fg[i] && !seen[i]) { seen[i] = 1; st.push_back((unsigned)i); }
+    };
+    for (unsigned x = 0; x < w; x++) push(x, 0), push(x, h - 1);
+    for (unsigned y = 0; y < h; y++) push(0, y), push(w - 1, y);
+    while (!st.empty()) {
+        const unsigned i = st.back(); st.pop_back();
+        const unsigned x = i % w, y = i / w;
+        if (x > 0) push(x - 1, y);
+        if (x + 1 < w) push(x + 1, y);
+        if (y > 0) push(x, y - 1);
+        if (y + 1 < h) push(x, y + 1);
+    }
+    /* the largest enclosed background */
+    size_t best = 0;
+    double bx = 0, by = 0;
+    unsigned x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    for (unsigned sy = 0; sy < h; sy++)
+        for (unsigned sx = 0; sx < w; sx++) {
+            const size_t si = (size_t)sy * w + sx;
+            if (fg[si] || seen[si]) continue;
+            size_t n = 0;
+            double ax = 0, ay = 0;
+            unsigned lx = sx, ly = sy, hx = sx, hy = sy;
+            seen[si] = 2;
+            st.push_back((unsigned)si);
+            while (!st.empty()) {
+                const unsigned i = st.back(); st.pop_back();
+                const unsigned x = i % w, y = i / w;
+                n++, ax += x, ay += y;
+                lx = std::min(lx, x), hx = std::max(hx, x), ly = std::min(ly, y), hy = std::max(hy, y);
+                const unsigned nb[4][2] = {{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}};
+                for (const auto &q : nb) {
+                    if (q[0] >= w || q[1] >= h) continue;
+                    const size_t j = (size_t)q[1] * w + q[0];
+                    /* a digit's ink inside the hole splits nothing: holes merge round it via the ink's box below */
+                    if (!fg[j] && !seen[j]) { seen[j] = 2; st.push_back((unsigned)j); }
+                }
+            }
+            if (n > best) best = n, bx = ax / n, by = ay / n, x0 = lx, y0 = ly, x1 = hx, y1 = hy;
+        }
+    if (best < (size_t)w * h / 50)
+        return false;
+    /* the hole's radius from its box (a digit inside takes area, not extent) */
+    const double r = 0.25 * ((x1 - x0 + 1) + (y1 - y0 + 1));
+    const double cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1);
+    (void)bx, (void)by;
+    double sx = 0, sy = 0;
+    size_t n = 0;
+    for (unsigned y = 0; y < h; y++)
+        for (unsigned x = 0; x < w; x++) {
+            if (!fg[(size_t)y * w + x]) continue;
+            const double dx = x - cx, dy = cy - y;   /* up positive */
+            const double d = std::sqrt(dx * dx + dy * dy);
+            if (d < 1.9 * r) continue;
+            const double a = std::atan2(dx, dy) * 180.0 / M_PI;   /* 0 up, +90 right */
+            if (std::fabs(std::fabs(a) - 180.0) < 35.0) continue;   /* the entry, from below */
+            sx += dx / d, sy += dy / d, n++;
+        }
+    if (n < 6)
+        return false;
+    *exit_deg = (int)std::lround(std::atan2(sx, sy) * 180.0 / M_PI);
+    hole->x = x0, hole->y = y0, hole->w = x1 - x0 + 1, hole->h = y1 - y0 + 1;
+    return true;
+}
+
 static bool dark_run(const uint8_t *row, unsigned w, int *l, int *r)
 {
     int best_l = -1, best_r = -1, cur_l = -1, last = -100;
@@ -284,6 +358,21 @@ Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
     /* the card's fork (keep, exit) reads 50 degrees, its turn 83 (the car,
      * 2026-11-04); the map's perspective flattens turns, so only here */
     r.maneuver = turn_label(angle_, 65);
+    {   /* BCS NAV: a roundabout: its exit's turn for the label, the exit's number read in its ring */
+        int ed = 0;
+        Rect hole;
+        if (find_roundabout(fg, g.w, g.h, &ed, &hole)) {
+            r.roundabout = true;
+            r.exit_deg = ed;
+            r.maneuver = std::abs(ed) > 150 ? (ed > 0 ? "uturn_right" : "uturn_left") : turn_label((float)ed, 65);
+            Gray hg;
+            if (crop(g.px.data(), g.w, g.h, hole, &hg)) {
+                const std::string t = rec_.read_text(hg);
+                for (char ch : t)
+                    if (ch >= '1' && ch <= '9') { r.exit_no = ch - '0'; break; }
+            }
+        }
+    }
     if (crop(y, w, h, c_.dist, &g)) {
         text_ = rec_.read_text(g);
         r.distance = parse_distance(text_);
@@ -377,7 +466,7 @@ std::string parse_arrival(const std::string &text)
     if (h < 0 || h > 23 || mi < 0 || mi > 59)
         return "";
     char b[32];
-    std::snprintf(b, sizeof b, "%02d:%02d", h, mi);
+    std::snprintf(b, sizeof b, m[3].matched ? "%02d:%02d" : "%d:%02d", h, mi);
     return b;
 }
 

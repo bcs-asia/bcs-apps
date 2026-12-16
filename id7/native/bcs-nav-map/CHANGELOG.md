@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.1 (BCS NAV 1.2.1)
+
+- Waze's ETA: the whole centre screen is converted for the reader (0.20.0 converted only its top 260 rows, so the
+  arrival box, lower down, was never seen). 12-hour times kept as Waze shows them ("2:29").
+- Waze's turn held while CarPlay is off the centre screen (BMW's menus open): counted down by the car's speed
+  (speedd) until the turn is passed, CarPlay shows again, or hud_bg_hold_s (src/waze_hold.h).
+- Waze's roundabouts read: a ring in the card's icon is a roundabout, its exit's direction from the arm leaving
+  the ring, its exit's number from inside the ring; drawn clockwise when the card is on the right (right-hand
+  drive: traffic keeps left).
 ## 0.20.0 (BCS NAV 1.2.0)
 
 - Waze's card found wherever it is: right-hand-drive cars have it on the right of the centre screen (by the dock),
