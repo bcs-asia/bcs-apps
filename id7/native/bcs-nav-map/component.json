@@ -1,7 +1,7 @@
 {
   "id": "bcs-nav-map",
   "kind": "tool",
-  "version": "0.18.2",
+  "version": "0.19.0",
   "license": "GPL-3.0-or-later",
   "title": "BCS NAV Map",
   "description": "BCS's own phone-map-on-cluster tool (from Robert Nisipeanu's waze-on-cluster, GPL): the CarPlay / Android Auto map and turn card on the cluster and HUD. Installed with BCS NAV, controlled from it",
@@ -179,6 +179,21 @@
       "mode": "0644"
     },
     {
+      "path": "hudguide.js",
+      "from": "patch/hudguide.js",
+      "mode": "0644"
+    },
+    {
+      "path": "pmg_schema.js",
+      "from": "patch/pmg_schema.js",
+      "mode": "0644"
+    },
+    {
+      "path": "speedd.js",
+      "from": "patch/speedd.js",
+      "mode": "0644"
+    },
+    {
       "path": "bcs_report.js",
       "from": "patch/bcs_report.js",
       "mode": "0644"
@@ -326,6 +341,14 @@
     {
       "name": "bcs-nav-map-logs-fw.service",
       "from": "systemd/bcs-nav-map-logs-fw.service"
+    },
+    {
+      "name": "bcs-nav-map-hudguide.service",
+      "from": "systemd/bcs-nav-map-hudguide.service"
+    },
+    {
+      "name": "bcs-nav-map-speedd.service",
+      "from": "systemd/bcs-nav-map-speedd.service"
     }
   ],
   "enable": [
@@ -360,6 +383,14 @@
     {
       "unit": "bcs-nav-map-logs.socket",
       "target": "sockets.target"
+    },
+    {
+      "unit": "bcs-nav-map-hudguide.service",
+      "target": "multi-user.target"
+    },
+    {
+      "unit": "bcs-nav-map-speedd.service",
+      "target": "multi-user.target"
     }
   ],
   "dropins": [
@@ -390,7 +421,9 @@
     "bcs-nav-map-capture",
     "bcs-nav-map-journal",
     "bcs-nav-map-logs",
-    "bcs-nav-map-logs-fw"
+    "bcs-nav-map-logs-fw",
+    "bcs-nav-map-hudguide",
+    "bcs-nav-map-speedd"
   ],
   "crashNames": [
     "aapd"

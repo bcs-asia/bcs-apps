@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.0 (BCS NAV)
+
+- Waze's turns: the CarPlay card iOS draws for Waze is read off the centre screen (the unit's winston-grabber,
+  4 a second) and passed to the navigation by the new bcs-nav-map-hudguide service (ProjectedModeGuiding), as
+  carplay does for Apple Maps and Google Maps; so BMW's HUD arrows and BCS NAV's turn card and ETA show Waze's
+  turns. The speed service bcs-nav-map-speedd keeps the last turn counting down while CarPlay is hidden. The
+  distance and street need templates in /var/opt/bcs-nav-map/hud-templates (tools/hud_font_templates.py);
+  without them the arrow shows alone.
+- On install, JustAnotherPU's Waze HUD tool (jap-waze-on-cluster) is taken over as Maps on cluster is.
 ## 0.18.2 (BCS NAV)
 
 - The turn card and the ETA strip on the map are 1.35 times as big, the strip right under the card at the top: at

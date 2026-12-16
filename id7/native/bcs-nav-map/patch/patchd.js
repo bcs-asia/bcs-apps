@@ -2992,19 +2992,22 @@ function incomplete(st, name) { return st.unreadable ? st.conflict : name + ' st
 var FOREIGN_MAP = process.env.BCS_FOREIGN_MAP || ['/var/opt/waze', 'on', 'cluster'].join('-');
 var FOREIGN_RENDER = process.env.BCS_FOREIGN_RENDER || ['/var/opt/cluster', 'render'].join('-');
 var FOREIGN_UNITS = process.env.BCS_FOREIGN_UNITS || '/etc/systemd/system';
+/* BCS NAV 1.2.0: JustAnotherPU's Waze HUD tool patches carplay too: taken over the same way */
+var FOREIGN_JAP = process.env.BCS_FOREIGN_JAP || ['/var/opt/jap', 'waze', 'on', 'cluster'].join('-');
 var SYSTEMCTL = process.env.BCS_SYSTEMCTL || 'systemctl';
 function takeOver() {
     var done = [];
-    var patchd = path.join(FOREIGN_MAP, 'current', 'patchd.js');
-    if (fs.existsSync(patchd)) {
+    [[FOREIGN_MAP, 'Maps on cluster'], [FOREIGN_JAP, 'Waze HUD']].forEach(function (f) {
+        var patchd = path.join(f[0], 'current', 'patchd.js');
+        if (!fs.existsSync(patchd)) return;
         var r = cp.spawnSync(process.execPath, [patchd, 'deactivate'], { encoding: 'utf8', timeout: 120000 });
-        log('takeover: Maps on cluster\'s deactivate: exit ' + r.status + ' ' + String(r.stdout || '').trim().slice(0, 300));
-        done.push('deactivate');
-    }
-    var mapName = path.basename(FOREIGN_MAP), renderName = path.basename(FOREIGN_RENDER), names = [];
+        log('takeover: ' + f[1] + '\'s deactivate: exit ' + r.status + ' ' + String(r.stdout || '').trim().slice(0, 300));
+        done.push('deactivate ' + path.basename(f[0]));
+    });
+    var mapName = path.basename(FOREIGN_MAP), japName = path.basename(FOREIGN_JAP), renderName = path.basename(FOREIGN_RENDER), names = [];
     try {
         names = fs.readdirSync(FOREIGN_UNITS).filter(function (n) {
-            return /\.(service|socket|timer)$/.test(n) && (n.indexOf(mapName) === 0 || n.indexOf(renderName + '.') === 0);
+            return /\.(service|socket|timer)$/.test(n) && (n.indexOf(mapName) === 0 || n.indexOf(japName) === 0 || n.indexOf(renderName + '.') === 0);
         });
     } catch (e) { /* none */ }
     if (names.length) {
