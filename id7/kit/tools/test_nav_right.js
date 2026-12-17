@@ -56,6 +56,31 @@ function png(n, c) {
     r.resend(); r.now(true);
     assert.strictEqual(art.length, 2, 'the service came back: again');
 
+    // 1.8.1: a cover in pieces
+    const M = require(path.join(A, 'media_tracker.js')).MediaTracker, big = png(400, [20, 60, 200, 255]);
+    const noisy = Buffer.concat([big, require('crypto').randomBytes(90000)]), parts = [];   // (bytes after the PNG's end are not read)
+    for (let o = 0; o < noisy.length; o += 32768) parts.push({ coverArtId: 5, trackId: 1, totalSize: noisy.length, offset: o, coverArt: noisy.slice(o, o + 32768) });
+    const tracker = () => { const t = new M(); t.wantCover = true; t.hmiMeta = { title: 'a', artist: 'b' }; return t; };
+    let t = tracker();
+    parts.forEach((c, i) => { t.feedHmiCoverArt(c, true); if (i === 1) t.feedHmiCoverArt(parts[0], true, true); });
+    assert.ok(t.cover && t.coverWhy === 'ok', 'asked for again meanwhile: still whole');
+    t = tracker();
+    t.feedHmiCoverArt(parts[parts.length - 1], true, true);
+    assert.ok(!t.cover && /^part of it came/.test(t.coverWhy), 'the last piece alone: no picture, and why');
+    parts.slice(0, -1).forEach((c) => t.feedHmiCoverArt(c, true));
+    assert.ok(t.cover, 'then the others: whole');
+    t = tracker();
+    const other = png(400, [200, 60, 20, 255]), n2 = Buffer.concat([other, Buffer.alloc(noisy.length - other.length)]);
+    t.feedHmiCoverArt(parts[0], true); t.feedHmiCoverArt(parts[1], true);
+    for (let o = 0; o < n2.length; o += 32768) t.feedHmiCoverArt({ coverArtId: 5, trackId: 1, totalSize: n2.length, offset: o, coverArt: n2.slice(o, o + 32768) }, true);
+    assert.ok(t.cover && t.cover.d[0] > t.cover.d[2], 'another picture under the same number: the new one, not a mix');
+    t = tracker();
+    t.feedHmiCoverArt({ totalSize: 20, offset: 0, coverArt: Buffer.from('RIFFxxxxWEBPVP8 xxxx') }, true);
+    assert.ok(/^not a JPEG or PNG: 52494646/.test(t.coverWhy));
+    t._loadCoverFile('/no/such/cover.jpg', false);
+    await new Promise((f) => setTimeout(f, 60));
+    assert.ok(/cover\.jpg: ENOENT$/.test(t.coverWhy), 'a file that cannot be read: why');
+
     sel(7);
     assert.strictEqual(r.page, 'power', 'a press: the next page');
     sel(7);

@@ -1,7 +1,8 @@
 'use strict';
 /**
  * BCS NAV 1.8.0: Cockpit+'s (Hyperionism/idrive7-cockpit-plus, GPL-3.0), changed: a cover is decoded only while it is
- * wanted (setWantCover: the media page is up), thumbnails are 112 px, 4 are kept.
+ * wanted (setWantCover: the media page is up), thumbnails are 112 px, 4 are kept. 1.8.1: a cover's pieces count in any
+ * order and a re-read never throws away those that came; coverWhy says why there is no picture.
  *
  * media_tracker.js - Live head-unit media metadata, playback position, full-color album art
  * (`HmiMediaState` + `MediaPlayer`), and left-stalk BC button page cycling (`KombiIF` + `Light`).
@@ -10,7 +11,7 @@
  */
 
 const fs = require('fs');
-const { decodeCoverThumb, MAX_BYTES } = require('./image_decode');
+const { decodeCoverThumb, imageSize, MAX_BYTES } = require('./image_decode');
 /* hud_nav_renderer.js's */
 function foldAscii(s) {
     let t = String(s || '')
@@ -579,7 +580,8 @@ class MediaTracker {
         this._hmiEmptySince = 0;
         this._hmiEmptyTimer = null;
         this._everActive = false;
-        this._chunkState = null; // { id, totalSize, buf, written }
+        this._chunkState = null; // { id, totalSize, buf, got: [[from, to]] }
+        this.coverWhy = 'nothing from the car yet';   // BCS NAV 1.8.1: 'ok' or why there is no picture
         this._decodeTimer = null;
         this._coverRefetchTimer = null;
         this._coverRefetchTimer2 = null;
@@ -622,9 +624,14 @@ class MediaTracker {
     setWantCover(on) {
         this.wantCover = on;
         const buf = this._lateCover;
-        if (!on || !buf) return;
-        this._lateCover = null;
-        this._applyCoverBytes('late', buf, false);
+        if (!on) return;
+        if (buf) {
+            this._lateCover = null;
+            this._applyCoverBytes('late', buf, false);
+        } else if (!this.cover && !this._stopped) {   // 1.8.1: none came: ask once more
+            this._queryCoverArtNow();
+            if (this.mpMeta && this.mpMeta.coverFile) this._loadCoverFile(this.mpMeta.coverFile, false);
+        }
     }
 
     _cacheGet(key) {
@@ -733,7 +740,9 @@ class MediaTracker {
     }
 
     _applyCoverBytes(_hintKey, buf, syncDecode) {
-        if (!buf || buf.length < 16 || buf.length > MAX_BYTES || !hasImageMagic(buf)) return false;
+        if (!buf || buf.length < 16) return false;
+        if (buf.length > MAX_BYTES) { this.coverWhy = 'too big: ' + Math.round(buf.length / 1024) + ' KB'; return false; }
+        if (!hasImageMagic(buf)) { this.coverWhy = 'not a JPEG or PNG: ' + buf.slice(0, 8).toString('hex'); return false; }
         // Key by FNV-1a byte hash + length so Int64 coverArtId objects or reused IDs NEVER collide!
         const key = fnv1aHex(buf);
         this._coverClearAt = 0;
@@ -745,6 +754,7 @@ class MediaTracker {
         if (cached) {
             const changed = this.cover !== cached;
             this.cover = cached;
+            this.coverWhy = 'ok';
             if (changed) {
                 this.coverRev++;
                 this._notifyMediaChange('cover');
@@ -753,6 +763,7 @@ class MediaTracker {
         }
         if (!this.wantCover) {   // BCS NAV: kept as it came until the media page shows
             this._lateCover = buf;
+            this.coverWhy = 'kept for the media page';
             this._decodeSeq++;
             if (this.cover) { this.cover = null; this.coverRev++; }
             return true;
@@ -766,7 +777,12 @@ class MediaTracker {
             this._decodeTimer = null;
             if (this._stopped || seq !== this._decodeSeq) return false;
             const thumb = decodeCoverThumb(buf, COVER_SIDE);
-            if (!thumb) return false;
+            if (!thumb) {
+                const dim = imageSize(buf);
+                this.coverWhy = 'cannot be read: ' + (dim ? dim.kind + ' ' + dim.w + 'x' + dim.h : 'no size') + ', ' + Math.round(buf.length / 1024) + ' KB';
+                return false;
+            }
+            this.coverWhy = 'ok';
             thumb.id = key;
             this._cachePut(key, thumb);
             this.cover = thumb;
@@ -907,11 +923,13 @@ class MediaTracker {
                             return;
                         }
                     }
+                    if (fseq === this._coverFileSeq && !this.cover) this.coverWhy = 'file ' + candidate.slice(-60) + ': ' + (err ? err.code : st.size + ' bytes');
                     onFail();
                     return;
                 }
                 fs.readFile(candidate, (err2, buf) => {
                     if (err2 || !buf || fseq !== this._coverFileSeq || this._stopped) {
+                        if (err2 && fseq === this._coverFileSeq && !this.cover) this.coverWhy = 'file ' + candidate.slice(-60) + ': ' + err2.code;
                         onFail();
                         return;
                     }
@@ -1112,7 +1130,10 @@ class MediaTracker {
 
     feedHmiCoverArt(v, syncDecode, fromPoll) {
         if (!isObj(v)) return false;
-        if (v.sink === 1 || v.sink === 2 || v.sink === 'FOND_LEFT' || v.sink === 'FOND_RIGHT') return false;
+        if (v.sink === 1 || v.sink === 2 || v.sink === 'FOND_LEFT' || v.sink === 'FOND_RIGHT') {
+            if (!this.cover && !this._lateCover) this.coverWhy = 'only for another screen (' + v.sink + ')';
+            return false;
+        }
         const chunk = toBytesBuffer(v.coverArt || v.data || v.image || v.bytes || v.imageData || v.binaryData || v.picture);
         const uriStr = (typeof v.filePath === 'string' && v.filePath.trim()) ||
             (typeof v.coverArtUri === 'string' && v.coverArtUri.trim()) ||
@@ -1136,6 +1157,7 @@ class MediaTracker {
             if (fromPoll) return false;
             if (totalSize === 0) {
                 this._chunkState = null;
+                if (!this.cover) this.coverWhy = 'the car says this track has none';
                 const wallNow = Date.now();
                 this._lastEmptyCoverAt = wallNow;
                 if (this._coverPending || !this.cover) {
@@ -1162,7 +1184,7 @@ class MediaTracker {
             clearTimeout(this._hmiEmptyRefetchTimer);
             this._hmiEmptyRefetchTimer = null;
         }
-        if (totalSize > MAX_BYTES) return false;
+        if (totalSize > MAX_BYTES) { this.coverWhy = 'too big: ' + Math.round(totalSize / 1024) + ' KB'; return false; }
 
         if (offset === 0 && chunk.length >= totalSize) {
             this._chunkState = null;
@@ -1170,28 +1192,34 @@ class MediaTracker {
             return this._applyCoverBytes(cid, full, Boolean(syncDecode));
         }
 
-        // Multi-chunk CoverArt reassembly: require chunk 0 to start, reject orphaned/gapped trailing chunks
-        if (offset === 0) {
-            this._chunkState = {
-                id: cid,
-                totalSize,
-                buf: Buffer.alloc(totalSize),
-                written: 0,
-            };
-        } else if (!this._chunkState || this._chunkState.id !== cid || this._chunkState.totalSize !== totalSize || offset > this._chunkState.written) {
-            return false;
+        // A cover in pieces (BCS NAV 1.8.1): they count in any order, each once. A re-read (getValue) brings back one
+        // piece, often the last, and must not start the picture over; the first piece with other bytes is a new picture.
+        let st = this._chunkState;
+        if (!st || st.id !== cid || st.totalSize !== totalSize) {
+            if (fromPoll && st) return false;   // a transfer is running: the car's own pieces go on
+            st = this._chunkState = { id: cid, totalSize, buf: Buffer.alloc(totalSize), got: [] };
         }
-        const st = this._chunkState;
-        const copyLen = Math.max(0, Math.min(chunk.length, st.totalSize - offset));
-        if (copyLen > 0) {
-            chunk.copy(st.buf, offset, 0, copyLen);
-            st.written = Math.max(st.written, offset + copyLen);
+        const end = Math.min(totalSize, offset + chunk.length);
+        if (end <= offset) return false;
+        if (st.got.some((g) => g[0] <= offset && g[1] >= end) && st.buf.compare(chunk, 0, end - offset, offset, end) !== 0) {
+            if (fromPoll) return false;
+            st.got = [];
         }
-        if (st.written >= st.totalSize) {
-            const doneBuf = st.buf;
+        chunk.copy(st.buf, offset, 0, end - offset);
+        st.got.push([offset, end]);
+        st.got.sort((p, q) => p[0] - q[0]);
+        const joined = [];
+        st.got.forEach((g) => {
+            const l = joined[joined.length - 1];
+            if (l && g[0] <= l[1]) l[1] = Math.max(l[1], g[1]);
+            else joined.push(g.slice());
+        });
+        st.got = joined;
+        if (joined.length === 1 && joined[0][0] === 0 && joined[0][1] >= totalSize) {
             this._chunkState = null;
-            return this._applyCoverBytes(cid, doneBuf, Boolean(syncDecode));
+            return this._applyCoverBytes(cid, st.buf, Boolean(syncDecode));
         }
+        if (!this.cover) this.coverWhy = 'part of it came: ' + joined.map((g) => g[0] + '-' + g[1]).join(' ') + ' of ' + totalSize;
         return false;
     }
 
