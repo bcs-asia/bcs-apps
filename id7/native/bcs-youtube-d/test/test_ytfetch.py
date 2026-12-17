@@ -534,6 +534,7 @@ class Ranged(unittest.TestCase, Pipeline):
                 return dict(i)
         buf = io.StringIO()
         old = (ytfetch._out, ytfetch.HEAD_MIN_MS, ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK, self.srv.data)
+        conns, ytfetch.AUDIO_CONNS = ytfetch.AUDIO_CONNS, 1   # in file order: four can be all done before a head is due
         ytfetch._out, ytfetch.HEAD_MIN_MS, self.srv.data = buf, 10000, data
         ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK = 250000, 60000
         snap, real = {}, os.replace
@@ -550,6 +551,7 @@ class Ranged(unittest.TestCase, Pipeline):
             src = ytfetch.audio_ranged(a, Ya(), info, {'duration_s': 60}, lambda: ytfetch.tags_udta('T', 'C'), res=res)
         finally:
             ytfetch.os.replace = real
+            ytfetch.AUDIO_CONNS = conns
             ytfetch._out, ytfetch.HEAD_MIN_MS, ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK, self.srv.data = old
         return [json.loads(x) for x in buf.getvalue().splitlines()], out, src, res, snap
 
@@ -607,6 +609,7 @@ class Ranged(unittest.TestCase, Pipeline):
                 return dict(i)
         for start, want in ((30000, 40000), (55000, 10000)):
             out = tempfile.mkdtemp(dir=self.tmp)
+            conns, ytfetch.AUDIO_CONNS = ytfetch.AUDIO_CONNS, 1   # (as in whole)
             buf, old = io.StringIO(), (ytfetch._out, ytfetch.HEAD_MIN_MS, ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK)
             ytfetch._out, ytfetch.HEAD_MIN_MS = buf, 10000
             ytfetch.AUDIO_FIRST = ytfetch.AUDIO_CHUNK = 60000
@@ -615,6 +618,7 @@ class Ranged(unittest.TestCase, Pipeline):
                 ytfetch.audio_ranged(a, Ya(), info, {'duration_s': 60})
             finally:
                 ytfetch._out, ytfetch.HEAD_MIN_MS, ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK = old
+                ytfetch.AUDIO_CONNS = conns
             heads = [json.loads(x) for x in buf.getvalue().splitlines() if '"audio_head"' in x]
             self.assertEqual(len(heads), 1, buf.getvalue())
             self.assertGreaterEqual(heads[0]['ms'], want, (start, heads))
@@ -1118,7 +1122,11 @@ class Online(unittest.TestCase, Pipeline):
             self.assertEqual(sorted(os.listdir(out)), (['audio.head.m4a'] if hd else []) + ['audio.m4a', 'index.bin', 'meta.json', 'video.h264'])
             if hd:
                 self.assertLess(kinds.index('audio_head'), kinds.index('audio_ready'))
-                self.check_head(os.path.join(out, 'audio.head.m4a'), os.path.join(out, 'audio.m4a'), hd['ms'])
+                if hd.get('whole'):   # BCS: the one file from the start, audio.m4a its second name
+                    self.assertTrue(os.path.samefile(os.path.join(out, 'audio.head.m4a'), os.path.join(out, 'audio.m4a')))
+                    self.assertIs(next(e for e in evs if e['ev'] == 'audio_ready').get('whole'), True)
+                else:
+                    self.check_head(os.path.join(out, 'audio.head.m4a'), os.path.join(out, 'audio.m4a'), hd['ms'])
             print(f"\n  online: audio_head {hd}", file=sys.stderr)
             with open(os.path.join(out, 'meta.json')) as f:
                 self.assertEqual(sorted(json.load(f)), ['channel', 'chapters', 'duration_s', 'id', 'title'])
