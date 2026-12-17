@@ -85,6 +85,7 @@ public:
         else if ((no_speed_ += dt) > 30000) return drop();
         const double left = metres_ - driven_;
         if (left < 15) {   /* passed: the next turn from the map, while CarPlay stays hidden */
+            if (last_.maneuver == "arrive") return drop();   /* 1.8.5: the destination: no turn after it */
             last_ = R(), held_ = false, session_ = true;
             return next_from_map(now_ms, hold_s);
         }
