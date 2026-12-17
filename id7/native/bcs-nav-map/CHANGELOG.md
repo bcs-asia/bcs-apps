@@ -1,5 +1,18 @@
 # Changelog
 
+## BCS NAV 1.6.0 (bcs-nav-d 0.9.0)
+
+- The map off: the cluster is all BMW's own again. 1.5.0 kept its layers on the panel whenever Full was chosen, phone
+  or no phone; any layer there makes the cluster take its right side (slot 0x200: the BC button's display) off, and
+  our readouts stood over BMW's. Full size now goes on the panel only while bcs-nav-map says the phone's map is live
+  (status.json), and leaves it 2 s after the map goes (the renderer lets the panel go 3 s later).
+- The speed drawn after BMW's own (measured from the car's photo): squared digits, a small grey unit on their base
+  line, the thin line under them; the on-board computer page its mirror image at the right.
+- The driving mode and gear are gone: the cluster's own stay in its bottom bar.
+- The app: no "Speed & gear in full size" switch and no "On-board computer" arrows; "HUD size & position" in the right
+  column, always there. The gear, MDrive and FES signals are no longer read.
+- Limit: while the full-size map is on, the cluster still takes its own right side off; the page drawn there is ours.
+
 ## BCS NAV 1.5.0 (bcs-nav-d 0.8.0)
 
 - Full size's right side follows the BC button: under the driving mode and gear, the on-board computer page the

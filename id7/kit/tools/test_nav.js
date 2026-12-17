@@ -169,11 +169,11 @@ function fake(sock, hello) {
     await tap('set:edge:tight');
     await until(() => svcState.settings.edge === 'tight', 2000, 'and back');
     shot('3-main-full-both');
-    // 1.4.0: the speed, gear and driving mode go to bcs-nav-d (drawn in full size)
+    // the speed and on-board computer page go to bcs-nav-d (drawn in full size)
     await until(() => svc.cmds('vitals').length > 0, 3000, 'vitals sent to bcs-nav-d');
     const vm = svc.cmds('vitals').slice(-1)[0];
-    assert.ok('kmh' in vm && 'gear' in vm && 'mode' in vm, 'vitals: kmh, gear, mode');
-    console.log('ok   app: the speed, gear and driving mode sent to bcs-nav-d');
+    assert.ok('kmh' in vm && vm.bc && vm.bc.label === 'RANGE' && !('gear' in vm), 'vitals: kmh, the page');
+    console.log('ok   app: the speed and on-board computer page sent to bcs-nav-d');
     // 1.3.3: BCS NAV off as a whole: two presses, patchd told; its off page; on again (the fake patchd's status follows)
     const prevOnMsg = patch.onMsg;
     patch.onMsg = (m, c) => { if (m.cmd === 'bcs-power') ps.bcs_power = m.on ? 'on' : 'off'; if (prevOnMsg) prevOnMsg(m, c); };
