@@ -280,7 +280,8 @@ static Maneuver maneuver_from_card(const Reading &r, const std::string &arrival,
     static const struct { const char *label; Maneuver::Kind kind; } kinds[] = {
         {"straight", Maneuver::Straight},       {"slight_left", Maneuver::SlightLeft}, {"left", Maneuver::Left},
         {"sharp_left", Maneuver::SharpLeft},    {"slight_right", Maneuver::SlightRight}, {"right", Maneuver::Right},
-        {"sharp_right", Maneuver::SharpRight},  {"uturn_left", Maneuver::UTurn},      {"uturn_right", Maneuver::UTurnRight}};
+        {"sharp_right", Maneuver::SharpRight},  {"uturn_left", Maneuver::UTurn},      {"uturn_right", Maneuver::UTurnRight},
+        {"arrive", Maneuver::Arrive}};   /* 1.8.5 */
     Maneuver m;
     m.kind = Maneuver::Other;
     for (const auto &k : kinds)
