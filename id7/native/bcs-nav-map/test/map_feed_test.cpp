@@ -1223,6 +1223,20 @@ struct OldRenderer {
         }
         in.erase(0, off);
     }
+    /* an op on ref refused, as the service says it */
+    void refuse(const std::string &op, const std::string &ref, const std::string &reason)
+    {
+        const std::string e = cr::encode(cr::kJson, cr::json_object({{"ev", cr::json_quote("error")},
+            {"op", cr::json_quote(op)}, {"ref", ref}, {"reason", cr::json_quote(reason)}}));
+        if (write(cfd, e.data(), e.size()) != (ssize_t)e.size())
+            std::printf("old renderer: refusal not written\n");
+    }
+    size_t layer_ops() const
+    {
+        return std::count_if(ops.begin(), ops.end(), [](const std::string &o) {
+            return o.find("\"layer\"") != std::string::npos && o.find("\"kind\"") != std::string::npos;
+        });
+    }
     /* the last layer op */
     std::string layer_op() const
     {
@@ -1356,6 +1370,41 @@ static void renderer_fresh_changed()
  * connection closed, its next hello with hud:480x240 instead of 800x480:
  * the layer made again inside 480x240; a hello with the same size again
  * leaves it as it is. On 480x240 the map has room to move. */
+/* BCS NAV 1.8.3: refused because the display's two videos are taken (BCS TUBE's picture): asked again after 2 s, not
+ * before; refused for another reason: not. */
+static void full_display_retried()
+{
+    OldRenderer r;
+    FeedConfig fc;
+    fc.socket = r.path;
+    MapFeed feed(fc);
+    feed.set_stream(true, false, Picture::Shown);
+    int64_t now = 100000;
+    auto run = [&](int ms) {
+        for (int i = 0; i < ms / 5; i++) {
+            now += 5;
+            r.poll();
+            feed.poll(now);
+            r.poll();
+        }
+    };
+    run(1000);
+    cr::Json j;
+    const size_t first = r.layer_ops();
+    cr::parse_json(r.layer_op(), &j);
+    r.refuse("layer", j["ref"], "too many video buffers on the display (at most 2): a target's videos share one past it");
+    run(1500);
+    ok("display full: the map refused, said so", first == 1 && r.layer_ops() == 1 && feed.status("d", "").state == "error");
+    run(1500);
+    ok("display full: the map asked for again by itself", r.layer_ops() == 2 && feed.status("d", "").state != "error");
+    run(5000);
+    ok("display full: taken this time: not again", r.layer_ops() == 2);
+    cr::parse_json(r.layer_op(), &j);
+    r.refuse("layer", j["ref"], "unknown target");
+    run(5000);
+    ok("another refusal: left as it is", r.layer_ops() == 2);
+}
+
 static void renderer_hud_resized()
 {
     OldRenderer r;
@@ -1757,6 +1806,7 @@ int main()
     old_renderer();
     renderer_changed();
     renderer_fresh_changed();
+    full_display_retried();
     renderer_hud_resized();
     unseen_map();
     turn_card();

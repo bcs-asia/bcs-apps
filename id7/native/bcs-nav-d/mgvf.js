@@ -12,14 +12,17 @@
  * slot, then the header again and sees the same seq has a whole frame.
  *
  * bcs-nav-render's atlas (PROTOCOL.md "Frames"): Y (w x h), then h/2 rows each U (w/2) then V (w/2) side by side.
- * Its video layers take a width that is a multiple of 4 and at most 1920x720: a wider or taller picture is halved
- * (every other pixel and row) until it fits, and the width is cut to a multiple of 4.
+ * 1.8.3: the decoder's frame is the centre screen's (up to 1920x720, black bars beside a 16:9 video). Only the video is
+ * taken (the bars are left out), for full size cut to the shape the map has there, and made smaller before it is sent:
+ * 816x272 or 816x400 at most. The whole frame was up to 2 MB fifteen times a second through the socket, the renderer's
+ * packing and the cluster's narrow link, which made everything else on them slower.
  */
 const fs = require('fs');
 
 const MAGIC = 0x4656474d;
 const HEAD = 64;
-const MAX_W = 1920, MAX_H = 720;
+const WIDE = { w: 816, h: 272, shape: 1632 / 540 };   // full size (layout.js FULLVIEW)
+const FIT = { w: 816, h: 400 };                       // the cluster's map slot, the HUD
 
 /* The header's fields, or null when it is not a frame file this reader takes. */
 function parseHeader(b) {
@@ -31,39 +34,51 @@ function parseHeader(b) {
     return h;
 }
 
-/* The atlas size for a w x h picture: halved while over the limits, width cut to a multiple of 4. */
-function outSize(w, h) {
-    let step = 1;
-    while (w / step > MAX_W || h / step > MAX_H) step *= 2;
-    const ow = Math.floor(w / step / 4) * 4, oh = Math.floor(h / step / 2) * 2;
-    return { w: ow, h: oh, step: step };
+const down = (n, m) => Math.max(m, Math.floor(n / m) * m);
+
+/* What is taken of a w x h frame with bars px of black at either side, and how big it is sent: wide, the middle in full
+ * size's shape; else all of the video. { x, y, w, h (the part, even), ow, oh (multiples of 4) } */
+function viewOf(w, h, bars, wide) {
+    const x = down(bars, 2) * (bars >= 2 ? 1 : 0), iw = w - 2 * x;
+    let cw = iw, ch = h;
+    if (wide) { if (iw / h > WIDE.shape) cw = down(h * WIDE.shape, 2); else ch = down(iw / WIDE.shape, 2); }
+    const m = wide ? WIDE : FIT, k = Math.min(1, m.w / cw, m.h / ch);
+    return { x: x + Math.floor((iw - cw) / 4) * 2, y: Math.floor((h - ch) / 4) * 2, w: cw, h: ch, ow: down(cw * k + 0.5, 4), oh: down(ch * k + 0.5, 4) };
 }
 
-/* One frame (I420 or NV12, w x h) as the atlas o (outSize). dst: a Buffer of o.w*o.h*3/2, reused. */
-function toAtlas(src, w, h, format, o, dst) {
-    const ow = o.w, oh = o.h, st = o.step, cw = ow >> 1, ch = oh >> 1;
-    // Y
-    if (st === 1) {
-        for (let y = 0; y < oh; y++) src.copy(dst, y * ow, y * w, y * w + ow);
-    } else {
-        for (let y = 0; y < oh; y++) {
-            const s = y * st * w, d = y * ow;
-            for (let x = 0; x < ow; x++) dst[d + x] = src[s + x * st];
-        }
+/* the black at either side of a frame, the less of the two, looked for in 9 of its rows; w: all of them black */
+function barsOf(src, w, h) {
+    let m = w;
+    for (let r = 1; r < 10; r++) {
+        const o = Math.floor(h * r / 10) * w;
+        let i = 0;
+        while (i < m && i < w / 2 && src[o + i] < 24 && src[o + w - 1 - i] < 24) i++;
+        if (i < w / 2) m = Math.min(m, i);
     }
-    // U and V, side by side per row
-    const yBytes = w * h, sw = w >> 1, base = ow * oh;
-    for (let y = 0; y < ch; y++) {
-        const sy = y * st, d = base + y * ow;
-        if (format === 0) {
-            const u = yBytes + sy * sw, v = yBytes + (sw * (h >> 1)) + sy * sw;
-            if (st === 1) { src.copy(dst, d, u, u + cw); src.copy(dst, d + cw, v, v + cw); }
-            else for (let x = 0; x < cw; x++) { dst[d + x] = src[u + x * st]; dst[d + cw + x] = src[v + x * st]; }
-        } else {
-            const uv = yBytes + sy * w;
-            for (let x = 0; x < cw; x++) { const p = uv + x * st * 2; dst[d + x] = src[p]; dst[d + cw + x] = src[p + 1]; }
-        }
+    return m;
+}
+
+/* one plane's part to dw x dh: each pixel the mean of the four round its place (as it is, unscaled) */
+function plane(src, off, pitch, step, sx, sy, sw, sh, dst, o, dp, dw, dh) {
+    if (step === 1 && sw === dw && sh === dh) {
+        for (let y = 0; y < dh; y++) { const a = off + (sy + y) * pitch + sx; src.copy(dst, o + y * dp, a, a + dw); }
+        return;
     }
+    const xs = new Int32Array(dw), more = sw > dw ? step : 0;
+    for (let x = 0; x < dw; x++) xs[x] = (sx + Math.min(sw > dw ? sw - 2 : sw - 1, Math.floor(x * sw / dw))) * step;
+    for (let y = 0; y < dh; y++) {
+        const r = sy + Math.min(sh > dh ? sh - 2 : sh - 1, Math.floor(y * sh / dh)), a = off + r * pitch, b = sh > dh ? a + pitch : a, d = o + y * dp;
+        for (let x = 0; x < dw; x++) { const i = xs[x], j = i + more; dst[d + x] = (src[a + i] + src[a + j] + src[b + i] + src[b + j] + 2) >> 2; }
+    }
+}
+
+/* v (viewOf) of one frame (I420 or NV12, w x h) as the atlas, ow x oh. dst: a Buffer of ow*oh*3/2, reused. */
+function toAtlas(src, w, h, format, v, dst) {
+    const base = v.ow * v.oh, n = w * h, cw = v.ow >> 1, ch = v.oh >> 1, part = [v.x >> 1, v.y >> 1, v.w >> 1, v.h >> 1];
+    plane(src, 0, w, 1, v.x, v.y, v.w, v.h, dst, 0, v.ow, v.ow, v.oh);
+    const nv = format === 1, pitch = nv ? w : w >> 1, st = nv ? 2 : 1, at = nv ? n + 1 : n + (w >> 1) * (h >> 1);
+    plane(src, n, pitch, st, part[0], part[1], part[2], part[3], dst, base, v.ow, cw, ch);
+    plane(src, at, pitch, st, part[0], part[1], part[2], part[3], dst, base + cw, v.ow, cw, ch);
     return dst;
 }
 
@@ -85,6 +100,8 @@ class FrameFile {
         this.seq = -1;
         this.lastNew = 0;
         this.size = null;   // {w, h} of the atlas last made
+        this.wide = false;  // full size's shape (viewOf)
+        this.bars = -1;     // the black at either side: the least since the decoder started (a dark scene is no bar)
     }
 
     _open() {
@@ -104,6 +121,7 @@ class FrameFile {
         if (this.fd >= 0) { try { fs.closeSync(this.fd); } catch (e) { /* gone */ } }
         this.fd = -1;
         this.ino = 0;
+        this.bars = -1;
     }
 
     _header() {
@@ -127,19 +145,25 @@ class FrameFile {
         const again = this._header();
         // the writer fills the slot after the newest: ours is safe until nslot-1 more frames (1 slot: any frame) came
         if (!again || ((again.seq - h.seq) >>> 0) >= Math.max(1, h.nslot - 1)) return null;   // overwritten: next tick
-        const o = outSize(h.w, h.h);
-        const ab = o.w * o.h * 3 / 2;
+        if (((h.seq - this.seq) | 0) < 0 || this.srcW !== h.w || this.srcH !== h.h) this.bars = -1;   // another video
+        this.srcW = h.w; this.srcH = h.h;
+        if (this.bars < 0 || h.seq % 8 === 0) {
+            const m = barsOf(this.raw, h.w, h.h);
+            if (m < h.w / 2 && (this.bars < 0 || m < this.bars - 2)) this.bars = m;
+        }
+        const o = viewOf(h.w, h.h, Math.max(0, this.bars), this.wide);
+        const ab = o.ow * o.oh * 3 / 2;
         if (!this.atlas || this.atlas.length !== ab) this.atlas = Buffer.alloc(ab);
         toAtlas(this.raw, h.w, h.h, h.format, o, this.atlas);
         this.seq = h.seq;
         // the first frame after (re)opening counts as moving only once a second one comes
         const first = this.lastNew === 0;
         this.lastNew = now;
-        this.size = { w: o.w, h: o.h };
-        return first ? null : { w: o.w, h: o.h, atlas: this.atlas, seq: h.seq };
+        this.size = { w: o.ow, h: o.oh };
+        return first ? null : { w: o.ow, h: o.oh, atlas: this.atlas, seq: h.seq };
     }
 
     close() { this._close(); }
 }
 
-module.exports = { MAGIC, HEAD, parseHeader, outSize, toAtlas, FrameFile };
+module.exports = { MAGIC, HEAD, parseHeader, viewOf, barsOf, toAtlas, FrameFile };

@@ -14,8 +14,11 @@ async function until(fn, ms, what) { const end = Date.now() + (ms || 3000); whil
 
 function fakeRender(sock) {
     const r = { msgs: [], frames: [] };
+    let conns = 0;
     r.server = net.createServer((c) => {
         r.conn = c;
+        const k = conns++ * 1000;   // a second client's refs apart
+        c.on('close', () => r.msgs.push({ op: 'closed', conn: k }));
         let buf = Buffer.alloc(0);
         c.on('data', (d) => {
             buf = Buffer.concat([buf, d]);
@@ -26,9 +29,11 @@ function fakeRender(sock) {
                 buf = buf.slice(4 + n);
                 if (t === 0x4a) {
                     const m = JSON.parse(body.toString('utf8'));
+                    if (m.ref) m.ref += k;
+                    m.conn = k;
                     r.msgs.push(m);
                     if (m.op === 'hello') c.write(ev({ ev: 'hello', proto: 1, backend: 'id7', targets: 'map:1088x480,panel:1920x720,hud:800x480', host_layers: 1, host_hide: 1, render_state: 1, text: 1 }));
-                } else if (t === 0x46) r.frames.push({ ref: body.readUInt32LE(0), bytes: body.length - 14 - body.readUInt16LE(12) * 8 });
+                } else if (t === 0x46) r.frames.push({ ref: body.readUInt32LE(0) + k, bytes: body.length - 14 - body.readUInt16LE(12) * 8 });
             }
         });
         c.on('error', () => {});
@@ -56,8 +61,8 @@ function mgvf(file, w, h, seq, format) {
     assert.deepStrictEqual(p.full, { x: 144, y: 76, w: 1632, h: 540 }, 'full: Cockpit+\'s full view rect');
     assert.ok(!p.ring, 'no erase layer: the renderer masks the map itself');
     assert.deepStrictEqual(p.host.part, { src_x: 0, src_y: 50, src_w: 1088, src_h: 360 }, '1.3.1: rows 76-616 of 720 in the map target\'s own 1088x480 (the renderer refused the stream\'s size)');
-    assert.ok(p.host.mask_mode === 1 && p.host.mask_feather === 36, 'the dial mask, a tight edge by default');
-    assert.strictEqual(L.plan({ s: L.clean({ size: 'full', edge: 'wide' }) }).host.mask_feather, 84, 'a wide edge');
+    assert.ok(p.host.mask_mode === 1 && p.host.mask_feather === 84, 'the dial mask, the wide edge');
+    assert.strictEqual(L.plan({ s: L.clean({ size: 'full', edge: 'tight' }) }).host.mask_feather, 84, 'whatever was kept');
     assert.ok(p.fullCard && p.hudCard, 'cards on the full map and the HUD');
     // 1.3.1: normal size: the guide's card drawn on the map when BCS NAV Map has none; its own otherwise
     p = L.plan({ s: L.clean({}), card: { kind: 'left' }, cardFrom: 'guide' });
@@ -85,7 +90,7 @@ function mgvf(file, w, h, seq, format) {
     const ru = L.ringUniforms(L.RING_RECT, 0);
     assert.deepStrictEqual(ru.u_feather, [20], 'a 20 px fade');
     assert.strictEqual(L.clean({}).sides, false, 'no side windows');
-    assert.strictEqual(L.clean({}).edge, 'tight', 'a tight edge by default');
+    assert.strictEqual(L.clean({}).edge, 'wide', 'the wide edge');
     p = L.plan({ s: L.clean({ cluster: 'video', hud: 'video' }), parked: true, video: { w: 1600, h: 520 }, targets: 'hud:480x240' });
     assert.deepStrictEqual(p.video.map((v) => v.target), ['map', 'hud'], 'parked: on the map slot and the HUD');
     assert.ok(p.video[1].rect.w <= 480 && p.video[1].rect.h <= 240, 'fitted into the F Series HUD');
@@ -101,12 +106,27 @@ function mgvf(file, w, h, seq, format) {
     assert.deepStrictEqual(L.hudBox(hud, { hud_pct: 50, hud_x: 400, hud_y: 400 }), { x: 400, y: 240, w: 400, h: 240 }, 'kept inside');
     assert.strictEqual(L.clean({ hud_pct: 10 }).hud_pct, 30, 'at least 30 %');
     assert.strictEqual(L.clean({ hud_pct: 'x' }).hud_pct, 0, 'junk: standard');
+    // 1.8.3: the turn and the arrival line at the right, in what the windscreen shows (x 120-682, y to 375), off the speed (x 215-346, y 328-374)
     const c0 = L.hudCard(hud, {}), c1 = L.hudCard(hud, { hud_x: -30, hud_y: -20 });
     assert.ok(c1.x === c0.x - 30 && c1.y === c0.y - 20, 'the HUD card moves with the HUD');
     assert.strictEqual(L.hudCard(hud, { hud_y: -400 }).y, 0, 'the card kept inside');
-    assert.deepStrictEqual(L.hudCard(hud, {}), { x: 376, y: 270, w: 360, h: 56 }, '1.8.2: at the right, above BMW\'s speed and its line (y 334), seen whole (to x 682)');
-    [[-110, 10], [0, 400], [-400, 60]].forEach((p) => [0, 30, 85].forEach((pct) => { const c = L.hudCard(hud, { hud_pct: pct, hud_x: p[0], hud_y: p[1] }); assert.ok(c.y + c.h <= 326, 'never on the speed'); }));
-    assert.ok(L.hudCard(hud, {}).y >= 96, 'the card in the part of the HUD that shows (y 96 and below seen on the car)');
+    assert.deepStrictEqual([c0.x, c0.y, c0.w, c0.h], [370, 270, 360, 56]);
+    [[0, 0], [-110, 10], [0, 400], [400, 0], [-400, 60], [-400, -60]].forEach((p) => [0, 30, 57, 85].forEach((pct) => [129, 300].forEach((turn) => [60, 164, 300].forEach((ink) => {
+        const s = { hud_pct: pct, hud_x: p[0], hud_y: p[1] }, what = JSON.stringify([s, turn, ink]);
+        const c = L.hudCard(hud, s, 125, turn), e = L.hudEta(hud, s, ink), end = (r) => r.x + 300 * r.k;
+        assert.ok(c.y + c.h <= 326, 'the turn never on the speed ' + what);
+        [[c, turn], [e, ink]].forEach((q) => assert.ok(end(q[0]) <= 672 && end(q[0]) - q[1] * q[0].k >= 118, 'inside the windscreen\'s part ' + what));
+        assert.ok(end(e) - ink * e.k >= 354, 'the time right of the speed ' + what);
+        assert.ok(e.y + e.h * 28 / 32 <= 376, 'and over the lower edge ' + what);
+    }))));
+    {
+        const px = Buffer.alloc(360 * 56 * 4), dot = (x, y) => px.writeUInt32LE(0xffffffff, (y * 360 + x) * 4);
+        for (let x = 180; x < 300; x++) for (let y = 20; y < 30; y++) if (x % 8 < 2) dot(x, y);
+        const plain = L.hudPicture(px, 0, 56, 0, false), dark = L.hudPicture(px, 0, 56, 0, true), at = (p, x, y) => [...p.px.slice((y * 360 + x) * 4, (y * 360 + x) * 4 + 4)];
+        assert.ok(plain.px.equals(px) && plain.ink === 116, 'no map behind: as it came');
+        assert.deepStrictEqual([at(dark, 189, 25), at(dark, 184, 25), at(dark, 100, 25), at(dark, 189, 50)], [[0, 0, 0, 255], [255, 255, 255, 255], [0, 0, 0, 0], [0, 0, 0, 0]], 'over the map: black behind the words, nothing elsewhere');
+        assert.strictEqual(L.hudPicture(Buffer.alloc(360 * 24 * 4), 0, 24, 4, true), null, 'no words: no plate');
+    }
     const pv = L.plan({ s: { cluster: 'off', hud: 'video', hud_pct: 50 }, parked: true, video: { w: 1280, h: 720 }, targets: 'hud:800x480' });
     assert.deepStrictEqual(pv.video[0].rect, { x: 200, y: 128, w: 400, h: 226 }, 'BCS TUBE on the HUD at its size');
     // 1.0.3: full size inside the meter, above the bottom bar, its edges fading
@@ -117,13 +137,26 @@ function mgvf(file, w, h, seq, format) {
         const w = 8, h = 4, src = Buffer.alloc(w * h * 3 / 2);
         for (let i = 0; i < w * h; i++) src[i] = i;
         const u = w * h; for (let i = 0; i < 8; i++) { src[u + i] = 100 + i; src[u + 8 + i] = 200 + i; }   // I420: U 4x2, V 4x2
-        const o = V.outSize(w, h), out = V.toAtlas(src, w, h, 0, o, Buffer.alloc(w * h * 3 / 2));
+        const all = { x: 0, y: 0, w: w, h: h, ow: w, oh: h }, out = V.toAtlas(src, w, h, 0, all, Buffer.alloc(w * h * 3 / 2));
         assert.deepStrictEqual([...out.slice(32, 40)], [100, 101, 102, 103, 200, 201, 202, 203], 'I420: a row of U then V');
         const nv = Buffer.from(src); for (let i = 0; i < 8; i++) { nv[u + 2 * i] = 100 + i; nv[u + 2 * i + 1] = 200 + i; }
-        const o2 = V.toAtlas(nv, w, h, 1, o, Buffer.alloc(w * h * 3 / 2));
+        const o2 = V.toAtlas(nv, w, h, 1, all, Buffer.alloc(w * h * 3 / 2));
         assert.deepStrictEqual([...o2.slice(32, 40)], [100, 101, 102, 103, 200, 201, 202, 203], 'NV12: the pairs split');
-        assert.deepStrictEqual(V.outSize(2560, 1440), { w: 1280, h: 720, step: 2 }, 'too big: halved');
-        assert.deepStrictEqual(V.outSize(1602, 520), { w: 1600, h: 520, step: 1 }, 'width to a multiple of 4');
+        // 1.8.3: a 16:9 video between black bars in the centre screen's 1920x720
+        const W2 = 1920, H2 = 720, big = Buffer.alloc(W2 * H2 * 3 / 2, 16);
+        for (let y = 0; y < H2; y++) big.fill(150, y * W2 + 320, y * W2 + 1600);
+        big.fill(90, W2 * H2, W2 * H2 * 5 / 4); big.fill(60, W2 * H2 * 5 / 4);
+        assert.strictEqual(V.barsOf(big, W2, H2), 320);
+        assert.strictEqual(V.barsOf(Buffer.alloc(W2 * H2 * 3 / 2, 16), W2, H2), W2, 'all black: not known');
+        const wide = V.viewOf(W2, H2, 320, true), slot = V.viewOf(W2, H2, 320, false);
+        assert.deepStrictEqual(wide, { x: 320, y: 148, w: 1280, h: 422, ow: 816, oh: 268 }, 'full size: its middle, no bars');
+        assert.deepStrictEqual(slot, { x: 320, y: 0, w: 1280, h: 720, ow: 708, oh: 400 }, 'the slot: all of the video');
+        const wa = V.toAtlas(big, W2, H2, 0, wide, Buffer.alloc(816 * 268 * 3 / 2));
+        assert.ok(wa.slice(0, 816 * 268).every((v) => v === 150) && wa[816 * 268] === 90 && wa[816 * 268 + 408] === 60, 'scaled, its colours kept, no bar in it');
+        [[1920, 720, 0], [1600, 520, 0], [640, 360, 0], [16, 16, 0], [2048, 2048, 100], [1920, 720, 958]].forEach((q) => [true, false].forEach((f) => {
+            const v = V.viewOf(q[0], q[1], q[2], f);
+            assert.ok(v.x >= 0 && v.y >= 0 && v.x + v.w <= q[0] && v.y + v.h <= q[1] && v.ow % 4 === 0 && v.oh % 4 === 0 && v.ow <= 816 && v.oh <= 400 && ![v.x, v.y, v.w, v.h].some((n) => n % 2), JSON.stringify([q, f, v]));
+        }));
         console.log('ok   mgvf: I420 / NV12 to the atlas');
     }
     /* the service */
@@ -142,7 +175,7 @@ function mgvf(file, w, h, seq, format) {
     const say = (o) => app.write(JSON.stringify(o) + '\n');
     await until(() => st, 2000, 'status to the app');
     // a card from the guide
-    const card = { kind: 'left', distance: '200 m', road: 'Jalan Ampang', arrival: '18:42', remaining: '12 min', rgba: Buffer.alloc(360 * 56 * 4, 9).toString('base64'), compact: Buffer.alloc(360 * 34 * 4, 9).toString('base64') };
+    const card = { kind: 'left', distance: '200 m', road: 'Jalan Ampang', arrival: '18:42', remaining: '12 min', rgba: Buffer.alloc(360 * 56 * 4, 99).toString('base64'), compact: Buffer.alloc(360 * 34 * 4, 9).toString('base64') };
     fs.writeFileSync(F('card.json'), JSON.stringify(card));
     await until(() => r.layer((m) => m.target === 'hud' && m.kind === 'image'), 3000, 'the HUD card');
     assert.ok(st && st.guide && st.guide.road === 'Jalan Ampang', 'the card in the status');
@@ -172,7 +205,7 @@ function mgvf(file, w, h, seq, format) {
     mapIs('showing');
     await until(() => r.ops('host').length, 2000, 'the map hosted');
     // 1.3.0: Cockpit+'s full view: the stream's band hosted through the renderer's dial mask, no erase layer
-    assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: 144, y: 76, w: 1632, h: 540, src_x: 0, src_y: 50, src_w: 1088, src_h: 360, shown: 1, mask_mode: 1, mask_feather: 36 });
+    assert.deepStrictEqual(r.ops('host')[0], { op: 'host', conn: 0, into: 'panel', target: 'map', x: 144, y: 76, w: 1632, h: 540, src_x: 0, src_y: 50, src_w: 1088, src_h: 360, shown: 1, mask_mode: 1, mask_feather: 84 });
     await new Promise((res) => setTimeout(res, 300));
     assert.ok(!r.layer((m) => m.target === 'panel' && m.kind === 'effect'), 'no erase layer over the map');
     const bg = r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.iw === 8);
@@ -221,14 +254,25 @@ function mgvf(file, w, h, seq, format) {
     const pump = setInterval(() => { say({ cmd: 'drive', parked: true }); mgvf(F('video'), 1600, 520, ++seq); }, 70);
     await until(() => r.layer((m) => m.kind === 'video' && m.target === 'map'), 3000, 'a video layer on the map slot');
     const vl = r.layer((m) => m.kind === 'video' && m.target === 'map');
-    assert.deepStrictEqual([vl.vw, vl.vh, vl.exclusive, vl.klass === undefined ? 'overlay' : vl.klass], [1600, 520, 1, 'overlay']);
-    await until(() => r.frames.some((f) => f.ref === vl.ref && f.bytes === 1600 * 520 * 1.5), 3000, 'frames sent');
+    assert.deepStrictEqual([vl.vw, vl.vh, vl.exclusive, vl.klass === undefined ? 'overlay' : vl.klass], [816, 264, 1, 'overlay']);
+    await until(() => r.frames.some((f) => f.ref === vl.ref && f.bytes === 816 * 264 * 1.5), 3000, 'frames sent');
     await until(() => fs.existsSync(F('want')), 2000, 'video-wanted touched for bcs-youtube-d');
     await until(() => st.video === 'showing', 2000, 'the status says showing');
+    // 1.8.3: full size: hosted through the dial mask as the map, the picture from a connection of its own; the slot's dropped
+    const hosts = r.ops('host').length;
+    say({ cmd: 'set', size: 'full' });
+    await until(() => r.layer((m) => m.kind === 'video' && m.hosted === 'map'), 3000, 'the picture in full size');
+    const tv = r.layer((m) => m.kind === 'video' && m.hosted === 'map'), th = r.ops('host').pop();
+    assert.ok(tv.conn !== th.conn && tv.target === 'panel' && r.ops('host').length > hosts, 'two clients: the host and the hosted');
+    assert.deepStrictEqual([th.into, th.target, th.mask_mode, th.mask_feather, th.x, th.y, th.w, th.h], ['panel', 'map', 1, 84, 144, 76, 1632, 540], 'as the map');
+    assert.deepStrictEqual([tv.x, tv.y, tv.w, tv.h, tv.vw, tv.vh], [144, 76, 1632, 540, 816, 268]);
+    await until(() => r.frames.some((f) => f.ref === tv.ref && f.bytes === 816 * 268 * 1.5), 3000, 'its frames');
+    assert.ok(r.msgs.some((m) => m.op === 'drop' && m.ref === vl.ref), 'the slot\'s video dropped, not hidden');
     // moving: hidden, the map shows again, BCS TUBE no longer asked
     clearInterval(pump);
     const pump2 = setInterval(() => { say({ cmd: 'drive', parked: false }); mgvf(F('video'), 1600, 520, ++seq); }, 70);
-    await until(() => r.lastSet(vl.ref).visible === 0, 3000, 'moving: the picture hidden');
+    await until(() => r.msgs.some((m) => m.op === 'closed' && m.conn === tv.conn), 3000, 'moving: the picture gone, its place on the display free');
+    await until(() => r.ops('unhost').length === 3, 2000, 'and the cluster BMW\'s own');
     await until(() => !fs.existsSync(F('want')), 2000, 'video-wanted gone');
     await until(() => st.video === 'parked', 2000, 'the status says parked only');
     clearInterval(pump2);
@@ -238,9 +282,9 @@ function mgvf(file, w, h, seq, format) {
     assert.ok(!svc.parkedNow(), 'a stale heartbeat counts as moving');
     // the lock: everything hidden
     say({ cmd: 'set', cluster: 'map', size: 'full' });
-    await until(() => r.ops('host').length >= 3, 2000, 'hosted again');
+    await until(() => r.ops('host').pop().conn === 0 && st.full !== 'off', 2000, 'hosted again');
     say({ cmd: 'lock', on: true });
-    await until(() => r.ops('unhost').length >= 3, 2000, 'locked: unhosted');
+    await until(() => r.ops('unhost').length >= 4, 2000, 'locked: unhosted');
     const hc = r.layer((m) => m.target === 'hud' && m.kind === 'image');
     await until(() => r.lastSet(hc.ref).visible === 0, 2000, 'locked: the HUD card hidden');
     console.log('ok   service: HUD card, full size host and card, BCS TUBE parked only with its heartbeat file, the lock');

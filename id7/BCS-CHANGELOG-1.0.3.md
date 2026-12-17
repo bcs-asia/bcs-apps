@@ -116,6 +116,11 @@ BCS TUBE 1.0.10 (iDrive 7), 2026-12-13:
   (K-pop by Hangul or its labels: HYBE, SMTOWN, JYP, YG, 1theK, Stone Music, Mnet...), the same script, the same
   artist a little (others of the kind welcome). A K-pop MV is followed by K-pop, C-pop by C-pop.
 
+BCS TUBE 1.0.16 (iDrive 7), service bcs-youtube-d 0.5.21, 2026-12-17:
+- BCS NAV's media page on the instrument cluster: the service writes what plays (title, channel, place, length) and the
+  thumbnail's middle square to /run/bcs-youtube-d (RAM), readable by BCS NAV's app uid alone; nothing without BCS NAV.
+- Not tested on a car.
+
 BCS TUBE 1.0.15 (iDrive 7), service bcs-youtube-d 0.5.20, 2026-12-15:
 - Home pull to refresh shows new videos: the service reads up to 3 of YouTube's next Home pages in one refresh (until 24 videos not shown before; repeats left out), and the app keeps a list of what Home has shown (the last 600) - on a refresh new videos and shelves come first, shelves of only seen videos go. With nothing new left, Home loads from its start again.
 

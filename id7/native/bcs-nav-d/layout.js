@@ -190,7 +190,7 @@ const CARD = { w: 360, h: 56, compactH: 34, etaH: 30, maxH: 160 };   // the card
 const SOURCES = ['map', 'video', 'off'];   // 1.1.0: each display has its own: the cluster's, the HUD's
 const SIZES = ['normal', 'full'];
 const CARDS = ['top', 'bottom', 'off'];
-const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0, sides: false, edge: 'tight', vitals: true };
+const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0, sides: false, edge: 'wide', vitals: true };
 // the HUD's size and place, as BCS NAV Map keeps its HUD map (waze_cluster_control.js): 0 = standard (the whole HUD
 // for video), else 30..85 % of the HUD's width; moved from the centre by up to 400 px
 const HUD_PCT = { min: 30, max: 85 }, HUD_MOVE_MAX = 400;
@@ -217,7 +217,7 @@ function clean(s) {
         hud_y: clampInt(o.hud_y, -HUD_MOVE_MAX, HUD_MOVE_MAX, 0),
         ring_inset: clampInt(o.ring_inset, -60, 60, 0),
         sides: false,   // 1.3.0: no side windows (the cluster draws nothing under a full-size map: black boxes on the car)
-        edge: Object.prototype.hasOwnProperty.call(EDGES, o.edge) ? o.edge : DEFAULTS.edge,
+        edge: 'wide',   // 1.8.3: the one left (it was a choice)
         vitals: true,   // 1.6.0: always (1.4.0's switch is gone)
     };
 }
@@ -278,23 +278,54 @@ function hudBox(hud, s) {
     return keepIn({ x: even((hud.w - w) / 2), y: even((hud.h - h) / 2), w: w, h: h }, hud, c.hud_x, c.hud_y);
 }
 
-/* The turn card on the HUD (1.7.0: one picture, bcs-nav-map's render_hud_card: the turn, the road and the arrival time
- * in its left HUD_CARD_W pixels). Where, measured on the car's photo (2026-12-17, 800x480): the windscreen shows the
- * picture from about x 120 to 682 and down to about y 355; BMW's speed is at x 215-345, y 329-374. So the card stands
- * at the right of the speed, in the bottom right corner: x 364-676, y 298-354, one pixel to one (1.4.0-1.6.0: y 248-355
- * with a frame and a strip, over the road ahead and cut at the right). hud_pct (57 the standard) scales it from that
- * corner, hud_x / hud_y move it.
- * 1.8.2: above the speed, never on it: on the car (1.8.0, 2026-12-17) the card lay over BMW's speed, the line over the
- * speed 36 px under the card's top. Whatever place is kept, its bottom stays at HUD_BOTTOM or higher (y 326). */
-const HUD_BOTTOM = 0.679, HUD_RIGHT = 0.845, HUD_CARD_W = 300;
-function hudCard(hud, s, cardH) {
-    const c = clean(s);
-    const k = (hud.w >= 800 ? 1 : 0.75) * (c.hud_pct ? c.hud_pct / 57 : 1);
-    const w = even(CARD.w * k), h = even((cardH || CARD.h) * k), seen = even(HUD_CARD_W * k);   // (1.8.2: more lines go up, its foot stays)
-    const x = Math.round(hud.w * HUD_RIGHT) - seen, y = Math.round(hud.h * HUD_BOTTOM) - h;
-    const at = keepIn({ x: even(x), y: even(y), w: seen, h: h }, hud, c.hud_x, c.hud_y);
-    at.y = Math.min(at.y, Math.max(0, even(y)));
-    return { x: at.x, y: at.y, w: w, h: h };   // (w past the content is clear)
+/* The turn card and the arrival line on the HUD (bcs-nav-map's render_hud_card: both against x HUD_CARD_W of their
+ * pictures). Where, measured on the car's photos (800x480): the windscreen shows x 120 to 682 (the frame's corners,
+ * 2026-12-17, 1.8.2) and y to about 375; BMW's speed and its unit x 215-346, y 329-374, a line over it at y 328.
+ *   the turn   its foot at y 326, over that line whatever its width
+ *   the time   1.8.3: in the bottom right corner, right of the speed (from x 356), its middle at y 348
+ * Both end at x 670, 12 px inside what shows. hud_pct (57 the standard) scales them from that corner (the time never so
+ * big that it reaches the speed); hud_x / hud_y move them, never further right or down. ink: how wide the time is. */
+const HUD_BOTTOM = 0.679, HUD_RIGHT = 0.8375, HUD_LEFT = 0.15, HUD_FREE = 0.445, HUD_ETA_MID = 0.725, HUD_CARD_W = 300;
+const hudScale = (hud, c) => (hud.w >= 800 ? 1 : 0.75) * (c.hud_pct ? c.hud_pct / 57 : 1);
+const hudUp = (hud, c, y) => Math.max(0, even(y + Math.min(0, c.hud_y)));
+function hudCard(hud, s, cardH, ink) {
+    const c = clean(s), k = hudScale(hud, c), w = even(CARD.w * k), h = even((cardH || CARD.h) * k);
+    const right = hud.w * HUD_RIGHT, seen = (ink || HUD_CARD_W) * k;
+    const end = Math.min(right, Math.max(hud.w * HUD_LEFT + seen, right + c.hud_x));
+    return { x: even(end - HUD_CARD_W * k), y: hudUp(hud, c, hud.h * HUD_BOTTOM - h), w: w, h: h, k: k };
+}
+function hudEta(hud, s, ink) {
+    const c = clean(s), right = hud.w * HUD_RIGHT, free = hud.w * HUD_FREE;
+    const k = Math.min(hudScale(hud, c), (right - free) / Math.max(1, ink)), h = even(HUD_ETA_H * k);
+    const end = Math.min(right, Math.max(free + ink * k, right + c.hud_x));
+    return { x: even(end - HUD_CARD_W * k), y: hudUp(hud, c, hud.h * HUD_ETA_MID - h / 2), w: even(CARD.w * k), h: h, k: k };
+}
+const HUD_ETA_H = 32;   // its picture's rows: the arrival line's 24 and 4 over and under it
+
+/* 1.8.3: one of them as it is drawn: rows y0 to y1 of the card file's picture, pad rows over and under, in h. dark: over
+ * the phone's map a black plate behind the words, as wide as they are and soft at its edge - black is no light on a
+ * HUD, so it only takes the map's roads and names away from behind them. { px, ink: their width } */
+function hudPicture(rgba, y0, y1, pad, dark) {
+    const W = CARD.w, h = y1 - y0 + 2 * pad, px = Buffer.alloc(W * h * 4);
+    rgba.copy(px, pad * W * 4, y0 * W * 4, y1 * W * 4);
+    let l = W, r = -1, t = h, b = -1;
+    for (let y = 0; y < h; y++)
+        for (let x = 0; x < W; x++) if (px[(y * W + x) * 4 + 3] > 40) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; b = y; }
+    if (r < 0) return null;
+    if (dark) {
+        const PAD = 9, SOFT = 6, RAD = 10;
+        const cx = (l + r + 1) / 2, cy = (t + b + 1) / 2, hw = (r - l + 1) / 2 + PAD, hh = (b - t + 1) / 2 + PAD;
+        for (let y = 0; y < h; y++)
+            for (let x = Math.max(0, l - PAD); x <= Math.min(W - 1, r + PAD); x++) {
+                const dx = Math.abs(x + 0.5 - cx) - hw + RAD, dy = Math.abs(y + 0.5 - cy) - hh + RAD;
+                const d = RAD - Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) - Math.min(Math.max(dx, dy), 0);   // inside: over 0
+                const p = Math.max(0, Math.min(1, d / SOFT)), i = (y * W + x) * 4, a = px[i + 3] / 255, o = a + p * (1 - a);
+                if (o <= 0) continue;
+                for (let j = 0; j < 3; j++) px[i + j] = Math.round(px[i + j] * a / o);
+                px[i + 3] = Math.round(255 * o);
+            }
+    }
+    return { px: px, ink: HUD_CARD_W - l };
 }
 
 /* The ETA strip in full size. 1.8.2: at the map's foot, under the phone's own position arrow (its lower end at about
@@ -329,9 +360,8 @@ function fullCard(rect, where, cardH) {
  *           video: [{target, rect}], wantVideo: bool, why: '' | a reason video is not shown }.
  */
 function plan(input) {
-    const s = clean(input.s), out = { full: null, host: null, ring: null, fullCard: null, fullEta: null, mapCard: null, mapEta: null, hudCard: null, video: [], wantVideo: false, why: '' };
+    const s = clean(input.s), out = { full: null, host: null, ring: null, fullCard: null, fullEta: null, mapCard: null, mapEta: null, hudCard: null, hudEta: null, tube: null, video: [], wantVideo: false, why: '' };
     if (input.locked) return out;
-    const rect = fullRect(input.conf);
     const hud = hudSize(input.targets);
     const anyVideo = s.cluster === 'video' || s.hud === 'video';
     // video: BCS TUBE's picture, parked only (the cluster and the HUD are in the driver's view)
@@ -344,7 +374,13 @@ function plan(input) {
     }
     // the cluster
     if (s.cluster === 'video' && video) {
-        if (s.size === 'full') { out.full = rect; out.ring = rect; out.video.push({ target: 'panel', rect: fit(input.video.w, input.video.h, rect) }); }
+        if (s.size === 'full') {
+            // 1.8.3: as the phone's map: the same place through the same dial mask (its own erasing effect painted a
+            // black box over the dials on the car, 2026-12-17)
+            out.full = Object.assign({}, FULLVIEW);
+            out.host = { rect: Object.assign({}, FULLVIEW), part: fullviewPart(input.targets), mask_mode: 1, mask_feather: EDGES[s.edge] };
+            out.tube = Object.assign({}, FULLVIEW);
+        }
         else out.video.push({ target: 'map', rect: fit(input.video.w, input.video.h, { x: 0, y: 0, w: MAP.w, h: MAP.h }) });   // the slot
     } else if (s.cluster === 'map' && s.size === 'full' && input.mapLive !== false) {
         // 1.6.0: only while the phone's map is live: any layer on the panel makes the cluster take its own right side
@@ -369,9 +405,11 @@ function plan(input) {
     // the HUD: BCS TUBE's picture there, or (map) the card over BCS NAV Map's HUD map / on its own
     if (s.hud === 'video' && video) out.video.push({ target: 'hud', rect: fit(input.video.w, input.video.h, hudBox(hud, s)) });
     else if (s.hud !== 'video' && s.hud_card && input.card && (s.hud === 'map' || s.cluster === 'map')) {
-        out.hudCard = hudCard(hud, s, input.card.hudH);
+        const c = input.card;
+        if (c.hudTurn || !c.hudEta) out.hudCard = hudCard(hud, s, c.hudH, c.hudTurn ? c.hudTurn.ink : 0);
+        if (c.hudEta) out.hudEta = hudEta(hud, s, c.hudEta.ink);
     }
     return out;
 }
 
-module.exports = { PANEL, MAP, STREAM, FULLVIEW, FULLVIEW_PART, fullviewPart, EDGES, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, ringAlpha, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };
+module.exports = { PANEL, MAP, STREAM, FULLVIEW, FULLVIEW_PART, fullviewPart, EDGES, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, ringAlpha, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, hudPicture, HUD_ETA_H, HUD_CARD_W, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };

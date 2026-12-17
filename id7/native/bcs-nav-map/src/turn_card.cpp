@@ -651,15 +651,16 @@ void render_eta_strip(const Maneuver &m, std::vector<uint8_t> *rgba)
     }
 }
 
-void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *tall)
+void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *tall, unsigned *eta_h)
 {
-    const int pitch = 23;
+    const int pitch = 23, tx = 48, end_x = (int)kHudW, room = end_x - tx;
     const CardFont &df = card_font_distance(), &rf = card_font_road();
-    const std::vector<std::string> roads = wrap(rf, road_of(m), (int)kHudW - 58, 4);
+    const std::vector<std::string> roads = wrap(rf, road_of(m), room, 4);
     const bool eta = !(m.arrival.empty() && m.remaining.empty() && m.dist_left.empty());
-    const int rows = (int)roads.size() + (eta ? 1 : 0);   /* under the distance */
-    const unsigned th = kTurnCardH + (rows > 1 ? (unsigned)(rows - 1) * pitch : 0);
+    const unsigned turn = kTurnCardH + (roads.size() > 1 ? (unsigned)(roads.size() - 1) * pitch : 0);
+    const unsigned foot = eta ? kHudEtaH : 0, th = turn + foot;
     if (tall) *tall = th;
+    if (eta_h) *eta_h = foot;
     rgba->assign((size_t)kTurnCardW * th * 4, 0);
     if (m.kind == Maneuver::None)
         return;
@@ -669,17 +670,30 @@ void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *ta
     /* BCS NAV 1.8.2: the cluster card's colours again: the arrow and the distance blue, amber, red; the time blue */
     static const uint8_t kAcc[3][3] = {{0, 200, 255}, {255, 172, 40}, {255, 70, 80}};
     const uint8_t *ac = kAcc[zone >= 2 ? zone - 1 : 0];
-    draw_icon(&c, m, 0, 4, 48);
+    /* 1.8.3: against the right end: the words as wide as the widest of them (at least 84, so the arrow stands still
+     * while the metres count down), the arrow left of them */
+    int dist_w = 0, words = 84;
+    const std::vector<CardRun> dist = card_line(df, m.distance, room, &dist_w);
+    words = std::max(words, dist_w);
+    std::vector<std::vector<CardRun>> lines;
+    for (const std::string &r : roads) {
+        int w = 0;
+        lines.push_back(card_line(rf, r, room, &w));
+        words = std::max(words, w);
+    }
+    const int x0 = end_x - std::min(words, room);
+    draw_icon(&c, m, x0 - tx, 4, 48);
     for (size_t i = 0; i < rgba->size(); i += 4)   /* only the arrow is drawn yet */
         for (int k = 0; k < 3; k++)
             (*rgba)[i + k] = (uint8_t)((*rgba)[i + k] * ac[k] / 255);
-    const int tx = 58, end_x = (int)kHudW, base1 = 23, base2 = 48;
-    const std::vector<CardRun> dist = card_line(df, m.distance, end_x - tx, nullptr);
-    draw_line(&c, dist, tx, base1, ac[0], ac[1], ac[2]);
-    /* the arrival time, the time left and the distance left, as many as fit, under the road */
+    /* the distance against the right end, or over the road's start */
+    draw_line(&c, dist, lines.empty() ? end_x - dist_w : x0, lines.empty() ? 36 : 23, ac[0], ac[1], ac[2]);
+    for (size_t i = 0; i < lines.size(); i++)
+        draw_line(&c, lines[i], x0, 48 + (int)i * pitch, 255, 255, 255);
+    /* the arrival time, the time left and the distance left, as many as fit, at the foot */
     struct Part { std::vector<CardRun> runs; int w; bool first; };
     std::vector<Part> parts;
-    const int dot = 15, room = end_x - tx;
+    const int dot = 15;
     int total = 0;
     for (const std::string *t : {&m.arrival, &m.remaining, &m.dist_left}) {
         int w = 0;
@@ -687,13 +701,13 @@ void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *ta
         if (runs.empty())
             continue;
         const int add = w + (parts.empty() ? 0 : dot);
-        if (total + add > room)
+        if (total + add > end_x)
             break;
         total += add;
         parts.push_back(Part{runs, w, t == &m.arrival});
     }
-    int x = tx;
-    const int base = base2 + (int)roads.size() * pitch;
+    int x = end_x - total;
+    const int base = (int)turn + 17;
     for (size_t i = 0; i < parts.size(); i++) {
         if (i) {   /* a small dot between */
             for (int yy = base - 8; yy < base - 5; yy++)
@@ -705,8 +719,6 @@ void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *ta
         else draw_line(&c, parts[i].runs, x, base, 216, 221, 229);
         x += parts[i].w;
     }
-    for (size_t i = 0; i < roads.size(); i++)
-        draw_line(&c, card_line(rf, roads[i], end_x - tx, nullptr), tx, base2 + (int)i * pitch, 255, 255, 255);
 }
 
 }  // namespace woc

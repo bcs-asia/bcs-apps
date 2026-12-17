@@ -47,7 +47,7 @@ function fake(sock, hello) {
         const get = (o) => (k) => o[k];
         assert.deepStrictEqual(M.clean(get({})), M.DEFAULTS, 'nothing saved: the defaults');
         assert.deepStrictEqual(M.clean(get({ cluster: 'video', hud: 'x', size: 'full', card: 'off', hud_card: false })),
-            { cluster: 'video', hud: 'off', size: 'full', card: 'off', hud_card: false, ring_inset: 0, sides: false, edge: 'tight', torque: 'lbft', vitals: true, hud_pct: 0, hud_x: 0, hud_y: 0 }, 'an unknown value: its default');
+            { cluster: 'video', hud: 'off', size: 'full', card: 'off', hud_card: false, ring_inset: 0, sides: false, edge: 'wide', torque: 'lbft', vitals: true, hud_pct: 0, hud_x: 0, hud_y: 0 }, 'an unknown value: its default');
         // 1.0.x settings: one source, where it showed
         const old = M.clean(get({ source: 'video', show: 'both' }));
         assert.ok(old.cluster === 'video' && old.hud === 'video', '1.0.x both: each display');
@@ -164,11 +164,7 @@ function fake(sock, hello) {
     await tap('set:size:full');
     await until(() => svcState.settings.size === 'full', 2000, 'full size');
     f = await frame();
-    assert.ok(/Full size: the map fades into the dials/.test(f) && /Full size: edge into the dials/.test(f), 'the full-size note and its edge choice (1.3.0)');
-    await tap('set:edge:wide');
-    await until(() => svcState.settings.edge === 'wide', 2000, 'bcs-nav-d told: a wide edge');
-    await tap('set:edge:tight');
-    await until(() => svcState.settings.edge === 'tight', 2000, 'and back');
+    assert.ok(/Full size: the map fades into the dials/.test(f) && !/edge into the dials/.test(f), 'the full-size note; 1.8.3: no edge choice');
     shot('3-main-full-both');
     // the speed and right side go to bcs-nav-d (drawn in full size)
     await until(() => svc.cmds('vitals').length > 0, 3000, 'vitals sent to bcs-nav-d');

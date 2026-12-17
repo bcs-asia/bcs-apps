@@ -1,5 +1,22 @@
 # Changelog
 
+## BCS NAV 1.8.3 (bcs-nav-map 0.21.6, bcs-nav-d 0.11.3; needs BCS TUBE 1.0.16, bcs-youtube-d 0.5.21)
+
+- Media page: BCS TUBE's title, channel, time and picture. The car's media signals do not bring them (its sound goes
+  through the car's generic player); BCS TUBE's service now gives them to BCS NAV's app directly, and to no other app.
+- HUD: the turn against the right edge of what the windscreen shows, the arrival line in the bottom right corner beside
+  BMW's speed; neither can be moved out of it at the right, and the turn's beat grows inwards.
+- HUD with the phone's map: the map is black (no light) behind our words, and shows its middle 1.5 times as big, so the
+  map's own road names can be read.
+- BCS TUBE in full size: the same place and the same fade into the dials as the map, with the speed and the right side's
+  pages (it was smaller, in a black box over the dials). A 16:9 picture is cut at its top and bottom to fill it.
+- BCS TUBE's picture is sent much smaller (about 0.3 MB a frame, up to 2 MB before), without the black bars, and nothing of it is read
+  while the car moves.
+- "Cluster map: Error - too many video buffers on the display": hidden pictures of BCS TUBE kept the map off the
+  cluster. They are dropped now, and the map asks again by itself after 2 s.
+- Full size has one edge, the wide one.
+- Not tested on a car.
+
 ## BCS NAV 1.8.2 (bcs-nav-map 0.21.5, bcs-nav-d 0.11.2)
 
 - Media page: the album picture fills the dial's inside, cut along the same curve as the full-size map and fading into

@@ -3510,6 +3510,52 @@ async function main() {
         } finally { fs.chownSync = realChown; }
     });
 
+    await t('BCS NAV: what plays and its picture, for its app uid alone; gone when it stops, or with no BCS NAV', async () => {
+        const dir = path.join(wroot, 'now'), navReg = path.join(path.dirname(reg), 'bcs_nav.json'), id = 'NOWVIDEO001';
+        mkdirp(dir); mkdirp(path.join(wroot, 'nowcache', id));
+        let fetched = 0;
+        const x = new Daemon({ oapRoot: path.join(wroot, 'oap'), mgrUid: process.getuid(), mainapps: wmain, ytRequest: fakeYt, cacheDir: path.join(wroot, 'nowcache'),
+            sock: path.join(dir, 'ctl.sock'), accountFile: path.join(wroot, 'acct-n.json'), stateDir: path.join(wroot, 'state-n'), log: () => {} });
+        const px = Buffer.alloc(640 * 360 * 4);   // the middle square red, the sides blue
+        for (let i = 0; i < 640 * 360; i++) { const c = i % 640; px[i * 4 + (c >= 140 && c < 500 ? 0 : 2)] = 200; px[i * 4 + 3] = 255; }
+        x.thumbFetch = async (args) => { fetched++; assert.deepStrictEqual(args, ['--big', id]); return px; };
+        const now = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'now.json'), 'utf8')); } catch (e) { return null; } };
+        recordChown(false);
+        try {
+            x.cur = { id: id, title: id, dir: path.join(wroot, 'nowcache', id) };
+            x.setState('preparing');
+            assert.strictEqual(now(), null, 'no BCS NAV on the car: nothing written');
+            fs.writeFileSync(navReg, JSON.stringify({ userId: 23999 }));
+            x.navAt = 0; x.nowTick();
+            assert.strictEqual(now().title, '', 'the title not known yet: not the id');
+            fs.writeFileSync(path.join(wroot, 'nowcache', id, 'meta.json'), JSON.stringify({ title: 'Song \u2013 Live', channel: 'Artist', duration_s: 200 }));
+            x.ticking = true; x.lastTickAt = Date.now(); x.elapsed = 60000; x.total = 200000; x.fetchedMs = Infinity;
+            x.setState('playing');
+            await waitUntil(() => now() && now().pic === id);
+            const n = now();
+            assert.deepStrictEqual([n.title, n.channel, n.state, n.dur], ['Song \u2013 Live', 'Artist', 'playing', 200000]);
+            assert.ok(n.pos >= 60000 && n.pos < 62000, 'pos ' + n.pos);
+            const pic = fs.readFileSync(path.join(dir, 'now-' + id + '.rgb'));
+            assert.ok(pic.length === 372 * 372 * 3 && pic[0] === 200 && pic[2] === 0 && pic[371 * 3] === 200 && pic[371 * 3 + 2] === 0, 'the middle square, no side');
+            assert.strictEqual(modeOf(path.join(dir, 'now.json')), 0o600);
+            assert.strictEqual(modeOf(path.join(dir, 'now-' + id + '.rgb')), 0o600);
+            assert.ok(chowns.filter((c) => /now/.test(c[0])).every((c) => c[1] === 23999 && c[2] === 0), 'handed to BCS NAV before it has its name');
+            const at = now().at;
+            x.elapsed += 1; x.nowTick();
+            assert.strictEqual(now().at, at, 'playing on: not written again');
+            x.elapsed = 120000; x.lastTickAt = Date.now(); x.nowTick();
+            assert.ok(now().pos >= 120000, 'a seek: written');
+            x.lastTickAt = Date.now() - 4000; x.nowTick();
+            assert.strictEqual(now().state, 'held', 'the car holds our sound');
+            x.paused = true; x.setState('paused');
+            assert.strictEqual(now().state, 'paused');
+            assert.strictEqual(fetched, 1, 'the picture once');
+            x.setState('idle');
+            assert.deepStrictEqual(fs.readdirSync(dir), [], 'stopped: gone');
+            x.ticking = false;
+        } finally { fs.chownSync = realChown; try { fs.unlinkSync(navReg); } catch (e) { /* none */ } }
+    });
+
     await t('WP3 appUid: an integer or digits inside MainApp\'s ranges, never the fetch uid; ranges unknown: range not checked', async () => {
         const x = wds[0], cases = [[true, null], [1, null], [19999, null], [30000, null], ['23462', 23462], [23462, 23462], [23462.5, null], ['2e4', null], [null, null], [0, null]];
         cases.forEach((cv) => { fs.writeFileSync(reg, JSON.stringify({ userId: cv[0] })); assert.strictEqual(x.appUid(), cv[1], JSON.stringify(cv)); });

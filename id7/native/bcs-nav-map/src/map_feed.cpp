@@ -134,6 +134,9 @@ MapFeed::MapFeed(const FeedConfig &cfg)
         log_error("render: %s refused: %s", op.c_str(), reason.c_str());
         if (op == "layer") {
             refused_ = reason;
+            /* BCS NAV 1.8.3: BCS TUBE's picture, or another app's, still held the display's two videos: asked again */
+            if (ref == layer_ && reason.find("too many video") != std::string::npos)
+                full_ = true;
             /* the hosted layer refused: on the feed's own target (poll) */
             if (hosted() && ref == layer_) {
                 host_unusable_ = true;
@@ -230,6 +233,17 @@ void MapFeed::make_layer()
         shape_.h = cfg_.video.h;
         shape_.dw = sw;
         shape_.dh = sh;
+        /* BCS NAV 1.8.3: the middle of the phone's wide picture (1632x720) alone, kHudZoomPct: its road names were too
+         * small to read on the windscreen (car photo, 2026-12-17). The middle holds the phone's position arrow (its
+         * lower end at about row 546) and is what the normal cluster map is cut to */
+        if (cfg_.video.w > kHudWholeMaxW) {
+            const uint32_t cw = std::max(sw, (cfg_.video.w * 100u / kHudZoomPct) & ~3u);
+            const uint32_t ch = std::max(sh, (cfg_.video.h * 100u / kHudZoomPct) & ~1u);
+            shape_.crop_x = ((cfg_.video.w - cw) / 2u) & ~1u;
+            shape_.crop_y = ((cfg_.video.h - ch) / 2u) & ~1u;
+            shape_.crop_w = cw;
+            shape_.crop_h = ch;
+        }
         shape_.level_bits = cfg_.scaled_level_bits;
         shape_.radius = cfg_.hud_round_corners ? (sh / 12 > 6 ? sh / 12 : 6) : 0;
         shape_.black = cfg_.hud_black_background;
@@ -651,6 +665,13 @@ void MapFeed::poll(int64_t now_ms, short revents)
 {
     if (client_.fd() < 0 || (revents & (POLLIN | POLLOUT | POLLHUP | POLLERR)))
         client_.poll(now_ms);
+    if (!full_) {
+        full_retry_ms_ = now_ms + kFullRetryMs;
+    } else if (now_ms >= full_retry_ms_) {
+        full_ = false;
+        full_retry_ms_ = now_ms + kFullRetryMs;
+        remake_layer();
+    }
     if (remake_) {
         remake_ = false;
         log_warn("render: the hosted layer refused: the map on %s instead, until the host changes", cfg_.target.c_str());

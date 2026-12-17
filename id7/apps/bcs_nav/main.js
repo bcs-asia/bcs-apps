@@ -266,13 +266,7 @@ mgu.run({
             label(x0, y, 'HUD'); segment(cv, 'hud', x0, y + 12, colW, s.hud, true);
             y += 98;
             const sw = 400;
-            label(x0, y, 'Map size on the cluster'); segment(cv, 'size', x0, y + 12, sw, s.size, s.cluster === 'map');
-            // 1.3.0: full size is Cockpit+'s full view; its edge into the dials tight, normal or wide
-            if (s.cluster === 'map' && s.size === 'full') {
-                y += 86;
-                label(x0, y, 'Full size: edge into the dials');
-                segment(cv, 'edge', x0, y + 12, colW, s.edge, true);
-            }
+            label(x0, y, 'Size on the cluster'); segment(cv, 'size', x0, y + 12, sw, s.size, s.cluster !== 'off');   // (1.8.3: BCS TUBE's too)
             // the logs (1.6.0: the HUD page's button is in the right column, where it always fits)
             y += 86;
             if (y + 52 < bottom - 44) {

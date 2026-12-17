@@ -103,6 +103,8 @@ const unsigned kHudMaxPct = 85;
  * fitted box. */
 const uint32_t kFSeriesHudWidth = 480, kFSeriesHudHeight = 240;
 const unsigned kHudStandardPct = 57;
+/* BCS NAV 1.8.3: a phone picture wider than this (its 1632x720 stream) shows its middle on the HUD, this much bigger */
+const uint32_t kHudWholeMaxW = 1088, kHudZoomPct = 150;
 
 struct FeedConfig {
     std::string socket = "/dev/shm/bcs-nav-render/render.sock";
@@ -348,6 +350,9 @@ private:
     cr::Client client_;
     cr::Host host_;   /* the feed's target's host, from the renderer's events */
     bool host_unusable_ = false;
+    static const int64_t kFullRetryMs = 2000;
+    bool full_ = false;            /* the display's videos were all taken: the layer made again after kFullRetryMs */
+    int64_t full_retry_ms_ = 0;
     bool remake_ = false;          /* the renderer refused the hosted layer: make it again, unhosted */
     /* The host's place cannot be drawn (why): the layer on the feed's own
      * target instead, until the host changes. */

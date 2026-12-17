@@ -119,7 +119,10 @@ void render_eta_strip(const Maneuver &m, std::vector<uint8_t> *rgba);
  * arrow, then two lines: the distance with the arrival time at the right end, and the road under them (no road: the
  * arrival time there). No plate, frame or bar: on the windscreen every lit line is in the view of the road. */
 const unsigned kHudW = 300;   /* 1.8.2: the arrival time, the time and the distance left on a line of their own at the foot */
-void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *tall = nullptr);
+/* 1.8.3: all of it against the right end (x kHudW), and the arrival line in the last kHudEtaH rows (*eta_h; 0: none), so
+ * bcs-nav-d can put it in the HUD's bottom right corner, beside the car's speed. */
+const unsigned kHudEtaH = 24;
+void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *tall = nullptr, unsigned *eta_h = nullptr);
 
 }  // namespace woc
 

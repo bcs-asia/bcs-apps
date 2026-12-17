@@ -3,7 +3,7 @@
 /*
  * BCS NAV 1.8.0: full size's right side (drawn by bcs-nav-d's rightside.js): four pages the BC button steps through.
  *
- *   media   what plays: title, artist, time, album picture (media_tracker.js)
+ *   media   what plays: title, artist, time, album picture (media_tracker.js; BCS TUBE's: tube_now.js, 1.8.3)
  *   power   crankshaft torque, and the power it makes at the engine's speed
  *   temps   oil, coolant, transmission
  *   tyres   pressures (in the unit the car is set to) and temperatures
@@ -19,6 +19,7 @@
 'use strict';
 
 const { MediaTracker } = require('./media_tracker');
+const { TubeNow } = require('./tube_now');
 
 const PAGES = ['media', 'power', 'temps', 'tyres'];
 const TAP_MS = 1200;
@@ -79,6 +80,8 @@ class Right {
         this.sel = null;
         this.down = false; this.downAt = 0;
         this.media = new MediaTracker({ onMediaChange: () => {} });
+        this.tube = new TubeNow(o && o.tubeDir);
+        this.tubeOn = false;   // the media page shows BCS TUBE's
         this.artSent = '';
         this.watch(ctx);
         try { this.media.start(ctx, log, { skipStalk: true }); } catch (e) { if (log) log.info('media: ' + (e.message || e)); }
@@ -165,7 +168,13 @@ class Right {
         t = t || Date.now();
         const on = this.active();
         const want = on && this.page === 'media';
-        if (want !== this.want) { this.want = want; this.media.setWantCover(want); }
+        this.want = want;
+        const car = want ? this.media.snapshot(t, false) : null;
+        if (want) this.tube.poll();
+        const tube = want ? this.tube.page(car.active && car.playing) : null;
+        this.tubeOn = !!tube;
+        // (the car's cover is decoded only where it shows)
+        if ((want && !tube) !== this.wantCar) { this.wantCar = want && !tube; this.media.setWantCover(this.wantCar); }
         // (the peaks are followed on every page, so the bars' scale is right when it shows)
         const nm = this.nm !== null && t - this.nmAt < STALE_MS ? Math.max(0, this.nm) : null;
         const hp = nm !== null && this.rpm !== null && t - this.rpmAt < STALE_MS ? hpOf(nm, this.rpm) : null;
@@ -183,7 +192,12 @@ class Right {
                 return [pressureText(p), tyreTempOf(this.tt[c], this.fahrenheit), !!(p && g && p.unit === g.unit && p.v < g.v * 0.85)];
             }) };
         }
-        const m = this.media.snapshot(t, false), cover = m.cover;
+        if (tube) {
+            const a = tube.art;
+            if (a && a.id !== this.artSent && this.onArt(a)) this.artSent = a.id;
+            return { page: 'media', title: tube.title, artist: tube.artist, art: a ? a.id : '', pos: tube.pos, dur: tube.dur };
+        }
+        const m = car || this.media.snapshot(t, false), cover = m.cover;
         if (want && cover && cover.id !== this.artSent && this.onArt({ id: cover.id, w: cover.w, px: rgbOf(cover.d).toString('base64') })) this.artSent = cover.id;
         return { page: 'media', title: m.active ? m.title : '', artist: m.active ? m.artist : '', art: m.active && cover ? cover.id : '',
             pos: isNum(m.elapsedSec) ? Math.floor(m.elapsedSec) : null, dur: isNum(m.totalSec) && m.totalSec > 0 ? Math.floor(m.totalSec) : null };
@@ -192,6 +206,7 @@ class Right {
     /* 1.8.1: why the media page has no album picture ('' when it has one, or the page is not up) */
     artWhy() {
         const m = this.media;
+        if (this.tubeOn) return this.tube.art ? '' : 'BCS TUBE\'s is not here yet' + (this.tube.why ? ' (' + this.tube.why + ')' : '');
         if (!this.want || m.cover || !m.snapshot(Date.now(), false).active) return '';
         return m.coverWhy + (m._hmiSub && m._hmiSub.error ? '; media signal: ' + m._hmiSub.error : '');
     }
