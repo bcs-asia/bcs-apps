@@ -29,7 +29,7 @@ STREET_WEIGHT = 700
 STREET_OPSZ = 17
 STREET_CHARS = ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" +
                 "".join(chr(c) for c in range(0xC0, 0x100) if c not in (0xD7, 0xF7)) +
-                "œŒ’'-./")
+                "œŒ’'-./()&+:@#")
 
 
 def write_pgm(path, img):

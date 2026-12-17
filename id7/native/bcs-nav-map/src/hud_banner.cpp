@@ -165,20 +165,23 @@ struct Line {
     std::vector<int> h;        /* in pixels */
     std::vector<bool> point;   /* a decimal point or comma */
     std::vector<int> gap;      /* pixels from the glyph before */
+    std::vector<bool> dotted;  /* BCS NAV: an empty row inside it: an i, not an l or an I */
+    std::vector<Comp> box;
+    std::vector<uint8_t> mask;
 };
 
 /* The crop's glyphs, left to right. Parts overlapping in x are one glyph
  * when one is small beside the other (an i and its dot, an accent) or they
  * overlap by half the narrower: a kerned pair (Te, Vo) stays two. */
-bool split_line(const Gray &g, Line *line)
+bool split_line(const Gray &g, Line *line, bool whole = false)
 {
     std::vector<uint8_t> mask;
     if (!binarise(g, &mask))
         return false;
     std::vector<Comp> cs;
     for (const Comp &c : components(mask, g.w, g.h))
-        if (c.area >= 3)
-            cs.push_back(c);
+        if (c.area >= 3 && !(whole && (c.y1 + 1 == (int)g.h || c.y0 == 0) && (c.y1 - c.y0 + 1) * 5 < (int)g.h * 2))
+            cs.push_back(c);   /* (whole: not the top or bottom of another line at the crop's edge) */
     std::sort(cs.begin(), cs.end(), [](const Comp &a, const Comp &b) { return a.x0 < b.x0; });
     std::vector<Comp> gl;
     for (const Comp &c : cs) {
@@ -214,7 +217,17 @@ bool split_line(const Gray &g, Line *line)
         line->h.push_back(ch);
         line->rel_h.push_back((float)ch / hmax);
         line->v.push_back(fit(mask, g.w, c, kGlyphN));
+        bool hole = false;
+        for (int yy = c.y0 + 1; yy < c.y1 && !hole; yy++) {
+            bool ink = false;
+            for (int xx = c.x0; xx <= c.x1 && !ink; xx++)
+                ink = mask[(size_t)yy * g.w + xx];
+            hole = !ink;
+        }
+        line->dotted.push_back(hole);
+        line->box.push_back(c);
     }
+    line->mask.swap(mask);
     return true;
 }
 
@@ -454,40 +467,121 @@ std::string Recogniser::read_text(const Gray &g) const
     return out;
 }
 
+/* BCS NAV 1.7.0: rewritten. The card is not the same size on every car, so the line's own scale is found first (the
+ * one its glyphs match best at); l, I and i are told apart by the i's dot and the letters round them; two letters that
+ * touch are cut apart; and a word with a glyph that cannot be read is left out ("...") instead of the whole name. */
 std::string Recogniser::read_words(const Gray &g, float min_score) const
 {
     Line line;
-    const float ref = t_ ? t_->ref_h() : 0;
-    if (!ref || !split_line(g, &line))
+    const float ref0 = t_ ? t_->ref_h() : 0;
+    if (!ref0 || !split_line(g, &line, true))
         return "";
     size_t n = line.v.size();
+    bool cut = false;
     if (n >= 3 && line.point[n - 1] && line.point[n - 2] && line.point[n - 3])
-        n -= 3;   /* iOS cut the name: what is left is still its start */
+        n -= 3, cut = true;   /* iOS cut the name: what is left is still its start */
     else if (n >= 2 && line.point[n - 1] && line.point[n - 2])
         return "";   /* an ellipsis with a dot lost in a letter: no name ends ".." */
-    std::string out;
+    const std::vector<Templates::T> &set = t_->glyph_set();
+    if (!n || set.empty())
+        return "";
+    std::vector<std::vector<float>> sim(n);
+    for (size_t i = 0; i < n; i++)
+        for (size_t k = 0; !line.point[i] && k < set.size(); k++)
+            sim[i].push_back(similarity(line.v[i], set[k].v));
+    auto best_of = [&](const std::vector<float> &m, float h, float ref, float *score) {
+        size_t at = 0;
+        *score = -1;
+        for (size_t k = 0; k < m.size(); k++) {
+            const float v = m[k] - 0.6f * std::fabs(h / ref - set[k].rel_h);
+            if (v > *score) *score = v, at = k;
+        }
+        return at;
+    };
+    float ref = ref0, top = -1;
+    for (int pc = 80; pc <= 130; pc += 5) {
+        float sum = 0, v;
+        int cnt = 0;
+        for (size_t i = 0; i < n; i++)
+            if (!line.point[i]) best_of(sim[i], (float)line.h[i], ref0 * pc / 100, &v), sum += v, cnt++;
+        /* (the templates' own size wins a near tie) */
+        if (cnt && sum / cnt - (pc == 100 ? 0 : 0.01f) > top) top = sum / cnt - (pc == 100 ? 0 : 0.01f), ref = ref0 * pc / 100;
+    }
+    struct G { std::string c; bool bad, dotted, space; };
+    std::vector<G> gl;
+    int cuts = 0, glyphs = 0;
     for (size_t i = 0; i < n; i++) {
-        /* SF Pro on the card: letters 6 px apart at most, words 9 or more
-         * (an H 24 px tall) */
-        if (line.gap[i] * 10 > ref * 3 && !out.empty())
-            out.push_back(' ');
+        /* SF Pro on the card: letters 6 px apart at most, words 9 or more (an H 24 px tall) */
+        const bool space = i > 0 && line.gap[i] * 10 > ref * 3;
         if (line.point[i]) {
-            out.push_back('.');
+            gl.push_back(G{".", false, false, space});
             continue;
         }
-        float best = -1;
-        const std::string *c = nullptr;
-        for (const Templates::T &t : t_->glyph_set()) {
-            const float s = similarity(line.v[i], t.v) - 0.6f * std::fabs(line.h[i] / ref - t.rel_h);
-            if (s > best) {
-                best = s;
-                c = &t.label;
+        glyphs++;
+        float v;
+        const size_t k = best_of(sim[i], (float)line.h[i], ref, &v);
+        const Comp &b = line.box[i];
+        const int bw = b.x1 - b.x0 + 1;
+        if (v < min_score && bw * 10 > ref * 6 && cuts < 3) {   /* two letters touching? */
+            cuts++;
+            float got = std::max(v, min_score - 0.1f);
+            std::string a, z;
+            for (int x = b.x0 + bw / 5; x < b.x1 - bw / 5; x++) {
+                float lo = 2;
+                std::string part[2];
+                for (int side = 0; side < 2 && lo > got; side++) {
+                    Comp c{side ? x + 1 : b.x0, (int)g.h, side ? b.x1 : x, -1, 0};
+                    for (int yy = b.y0; yy <= b.y1; yy++)
+                        for (int xx = c.x0; xx <= c.x1; xx++)
+                            if (line.mask[(size_t)yy * g.w + xx]) c.y0 = std::min(c.y0, yy), c.y1 = std::max(c.y1, yy);
+                    if (c.y1 < c.y0) { lo = -1; break; }
+                    const std::vector<float> f = fit(line.mask, g.w, c, kGlyphN);
+                    std::vector<float> m;
+                    for (const Templates::T &t : set) m.push_back(similarity(f, t.v));
+                    float w;
+                    part[side] = set[best_of(m, (float)(c.y1 - c.y0 + 1), ref, &w)].label;
+                    lo = std::min(lo, w);
+                }
+                if (lo > got) got = lo, a = part[0], z = part[1];
+            }
+            if (!a.empty()) {
+                gl.push_back(G{a, false, false, space});
+                gl.push_back(G{z, false, false, false});
+                glyphs++;
+                continue;
             }
         }
-        if (!c || best < min_score)
-            return "";
-        out += *c;
+        /* a little unsure is fine in a line that reads well as a whole */
+        gl.push_back(G{set[k].label, v < (top >= min_score + 0.05f ? min_score - 0.1f : min_score), line.dotted[i], space});
     }
+    auto upper = [&](size_t i) { return gl[i].c.size() == 1 && gl[i].c[0] >= 'A' && gl[i].c[0] <= 'Z'; };
+    auto lower = [&](size_t i) { return gl[i].c.size() == 1 && gl[i].c[0] >= 'a' && gl[i].c[0] <= 'z'; };
+    auto stem = [&](size_t i) { return gl[i].c == "I" || gl[i].c == "l" || gl[i].c == "i"; };
+    for (size_t i = 0; i < gl.size(); i++) {
+        if (!stem(i))
+            continue;
+        if (gl[i].dotted) { gl[i].c = "i"; continue; }
+        const bool prev = i > 0 && !gl[i].space && (upper(i - 1) || lower(i - 1));
+        const bool next = i + 1 < gl.size() && !gl[i + 1].space;
+        /* after a small letter an l; after a capital an l before a small letter (Jln), else an I; first in a word an I */
+        gl[i].c = prev && (lower(i - 1) || (next && lower(i + 1) && !stem(i + 1))) ? "l" : "I";
+    }
+    std::string out;
+    int kept = 0;
+    bool gap = false, words = false;
+    for (size_t a = 0, b; a < gl.size(); a = b) {
+        bool bad = gl[a].bad;
+        for (b = a + 1; b < gl.size() && !gl[b].space; b++)
+            bad = bad || gl[b].bad;
+        if (bad) { gap = true; continue; }
+        if (!out.empty() || gap) out += out.empty() ? "" : gap ? " \u2026 " : " ";
+        gap = false;
+        for (size_t i = a; i < b; i++) out += gl[i].c, kept += gl[i].c != ".";
+        words = words || b - a >= 2;
+    }
+    if (!words || kept * 10 < glyphs * 6)
+        return "";
+    if (gap && !cut) out += " \u2026";
     return out;
 }
 
@@ -566,6 +660,9 @@ void StreetHold::push(const Reading &card)
     if (m >= 0)
         metres_ = m;
     if (card.street.empty())
+        return;
+    /* BCS NAV 1.7.0: a name with a word missing never replaces a whole one */
+    if (card.street.find("\u2026") != std::string::npos && !shown_.empty() && shown_.find("\u2026") == std::string::npos)
         return;
     seen_ = card.street == cand_ ? seen_ + 1 : 1;
     cand_ = card.street;

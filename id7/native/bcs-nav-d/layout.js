@@ -194,7 +194,6 @@ const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_
 // the HUD's size and place, as BCS NAV Map keeps its HUD map (waze_cluster_control.js): 0 = standard (the whole HUD
 // for video), else 30..85 % of the HUD's width; moved from the centre by up to 400 px
 const HUD_PCT = { min: 30, max: 85 }, HUD_MOVE_MAX = 400;
-const HUD_TOP = 0.21;   // the HUD card's top, as a share of the HUD's height (800x480: y 100)
 
 
 /* The settings as kept: every key known, every value one of its choices (anything else: the default). */
@@ -279,18 +278,20 @@ function hudBox(hud, s) {
     return keepIn({ x: even((hud.w - w) / 2), y: even((hud.h - h) / 2), w: w, h: h }, hud, c.hud_x, c.hud_y);
 }
 
-/* The turn card on the HUD. 1.4.0: where the HUD shows (the windscreen shows rows HUD_TOP-HUD_BOTTOM of its picture:
- * on the car the card's top at y 100 was cut, and 1.3.2's card at y 328-412 showed its top 30 px only, over BMW's
- * speed): at the right, the card and its ETA strip together ending at HUD_BOTTOM; 1.2x at the standard HUD size,
- * scaled with the app's HUD size (hud_pct; 57 the standard) and moved with its arrows (hud_x / hud_y), kept inside. */
-const HUD_BOTTOM = 0.74;   // 800x480: y 355
-const HUD_MARGIN = 16;
+/* The turn card on the HUD (1.7.0: one picture, bcs-nav-map's render_hud_card: the turn, the road and the arrival time
+ * in its left HUD_CARD_W pixels). Where, measured on the car's photo (2026-12-17, 800x480): the windscreen shows the
+ * picture from about x 120 to 682 and down to about y 355; BMW's speed is at x 215-345, y 329-374. So the card stands
+ * at the right of the speed, in the bottom right corner: x 364-676, y 298-354, one pixel to one (1.4.0-1.6.0: y 248-355
+ * with a frame and a strip, over the road ahead and cut at the right). hud_pct (57 the standard) scales it from that
+ * corner, hud_x / hud_y move it. */
+const HUD_BOTTOM = 0.738, HUD_RIGHT = 0.845, HUD_CARD_W = 312;
 function hudCard(hud, s) {
     const c = clean(s);
-    const k = (hud.w >= 800 ? 1.2 : 0.9) * (c.hud_pct ? c.hud_pct / 57 : 1);
-    const w = even(CARD.w * k), h = even(CARD.h * k), eh = even(CARD.etaH * k);
-    const bottom = Math.round(hud.h * HUD_BOTTOM);
-    return keepIn({ x: even(hud.w - w - HUD_MARGIN), y: even(bottom - h - 4 - eh), w: w, h: h }, hud, c.hud_x, c.hud_y);
+    const k = (hud.w >= 800 ? 1 : 0.75) * (c.hud_pct ? c.hud_pct / 57 : 1);
+    const w = even(CARD.w * k), h = even(CARD.h * k), seen = even(HUD_CARD_W * k);
+    const x = Math.round(hud.w * HUD_RIGHT) - seen, y = Math.round(hud.h * HUD_BOTTOM) - h;
+    const at = keepIn({ x: even(x), y: even(y), w: seen, h: h }, hud, c.hud_x, c.hud_y);
+    return { x: at.x, y: at.y, w: w, h: h };   // (w past the content is clear)
 }
 
 /* The ETA strip (BCS NAV 1.0.2): at the bottom of the full rect, as big as the card is there. */
@@ -299,12 +300,6 @@ function fullEta(rect) {
     const c = fullCard(rect, 'top'), w = c.w, h = even(CARD.etaH * c.w / CARD.w);
     return { x: c.x, y: c.y + c.h + 6, w: w, h: h };
 }
-/* On the HUD: under the card, as the card moves with the HUD's place. */
-function hudEta(hud, s) {
-    const c = hudCard(hud, s), k = c.w / CARD.w, h = even(CARD.etaH * k);
-    return keepIn({ x: c.x, y: c.y + c.h + 4, w: c.w, h: h }, hud, 0, 0);
-}
-
 /* The turn card in full size: top (two lines) or bottom (compact, one line), centred in the full rect. */
 function fullCard(rect, where) {
     const k = 1.4, w = even(CARD.w * k);   // 1.0.4: bigger (1.25 before)
@@ -330,7 +325,7 @@ function fullCard(rect, where) {
  *           video: [{target, rect}], wantVideo: bool, why: '' | a reason video is not shown }.
  */
 function plan(input) {
-    const s = clean(input.s), out = { full: null, host: null, ring: null, fullCard: null, fullEta: null, mapCard: null, mapEta: null, hudCard: null, hudEta: null, video: [], wantVideo: false, why: '' };
+    const s = clean(input.s), out = { full: null, host: null, ring: null, fullCard: null, fullEta: null, mapCard: null, mapEta: null, hudCard: null, video: [], wantVideo: false, why: '' };
     if (input.locked) return out;
     const rect = fullRect(input.conf);
     const hud = hudSize(input.targets);
@@ -371,9 +366,8 @@ function plan(input) {
     if (s.hud === 'video' && video) out.video.push({ target: 'hud', rect: fit(input.video.w, input.video.h, hudBox(hud, s)) });
     else if (s.hud !== 'video' && s.hud_card && input.card && (s.hud === 'map' || s.cluster === 'map')) {
         out.hudCard = hudCard(hud, s);
-        out.hudEta = hudEta(hud, s);
     }
     return out;
 }
 
-module.exports = { PANEL, MAP, STREAM, FULLVIEW, FULLVIEW_PART, fullviewPart, EDGES, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, ringAlpha, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };
+module.exports = { PANEL, MAP, STREAM, FULLVIEW, FULLVIEW_PART, fullviewPart, EDGES, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, ringAlpha, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };

@@ -111,8 +111,9 @@ public:
     std::string read_text(const Gray &g) const;
     /* A street crop read with a street set: words, a space where the gap is
      * over 0.3 of the H's height, a trailing ellipsis (iOS's cut: three
-     * low dots) left out. Empty when any glyph matches under min_score:
-     * no street rather than a wrong one. */
+     * low dots) left out. BCS NAV 1.7.0: a word with a glyph that cannot
+     * be read is left out ("Jalan … Ampang"); empty when under 6 of 10
+     * glyphs are left. */
     std::string read_words(const Gray &g, float min_score) const;
 
 private:

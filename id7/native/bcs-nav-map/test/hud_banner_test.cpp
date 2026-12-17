@@ -275,6 +275,19 @@ int main()
         }
     }
 
+    {   /* BCS NAV 1.7.0: road names as here, drawn in Inter (test/data/road-*.pgm), with the shipped templates */
+        Templates t;
+        std::string log;
+        t.load_dir("hud-templates", &log, "str");
+        const Recogniser rec(&t, Rect{}, Rect{});
+        const struct { const char *file, *name; } roads[] = {{"test/data/road-jalan-industri.pgm", "Jalan Industri Batu Caves 1/3"},
+            {"test/data/road-lebuh-pantai.pgm", "Lebuh Pantai (E5)"}, {"test/data/road-kl-seremban.pgm", "KL-Seremban Hwy"}};
+        for (const auto &q : roads) {
+            Gray g;
+            const std::string got = read_pgm(q.file, &g) ? rec.read_words(g, 0.7f) : "(no file)";
+            ok((std::string("road: ") + q.name + " (" + got + ")").c_str(), got == q.name);
+        }
+    }
     StreetHold sh;
     Reading s1;
     s1.maneuver = "right";
