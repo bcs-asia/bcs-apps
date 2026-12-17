@@ -289,17 +289,18 @@ class Service {
         if (j && j.kind && j.kind !== 'none' && typeof j.rgba === 'string') {
             const rgba = Buffer.from(j.rgba, 'base64'), compact = Buffer.from(j.compact || '', 'base64');
             if (rgba.length === L.CARD.w * L.CARD.h * 4) {
-                const eta = Buffer.from(j.eta || '', 'base64');
+                const eta = Buffer.from(j.eta || '', 'base64'), hud = Buffer.from(j.hud || '', 'base64');
                 card = { kind: j.kind, distance: j.distance || '', road: j.road || '', arrival: j.arrival || '', remaining: j.remaining || '',
-                    dist_left: j.dist_left || '', rgba: rgba, compact: compact.length === L.CARD.w * L.CARD.compactH * 4 ? compact : null,
+                    dist_left: j.dist_left || '', rgba: rgba, hud: hud.length === rgba.length ? hud : rgba, compact: compact.length === L.CARD.w * L.CARD.compactH * 4 ? compact : null,
                     eta: eta.length === L.CARD.w * L.CARD.etaH * 4 && hasInk(eta) ? eta : null };
             }
         }
+        const wasHud = this.card ? this.card.hud : null;
         const was = this.card ? this.card.rgba : null, wasEta = this.card ? this.card.eta : null;
         this.card = card;
         this.heart.on(card ? card.kind : 'none', card ? card.road : '', card ? card.distance : '', Date.now());
         const etaNow = card ? card.eta : null;
-        if (!card !== !was || (card && was && !card.rgba.equals(was)) || !etaNow !== !wasEta || (etaNow && wasEta && !etaNow.equals(wasEta))) this.apply();
+        if (!card !== !was || (card && was && (!card.rgba.equals(was) || !card.hud.equals(wasHud))) || !etaNow !== !wasEta || (etaNow && wasEta && !etaNow.equals(wasEta))) this.apply();
     }
 
     /* ---- what is drawn ---- */
@@ -350,11 +351,10 @@ class Service {
         // the cards
         this.cardLayer('fullTop', p.fullCard && !p.fullCard.compact ? p.fullCard : null, 'panel', false);
         this.cardLayer('fullBottom', p.fullCard && p.fullCard.compact ? p.fullCard : null, 'panel', true);
-        this.cardLayer('hudCard', p.hudCard, 'hud', false);
+        this.cardLayer('hudCard', p.hudCard, 'hud', false, 'hud');   // 1.7.0: its own picture
         this.cardLayer('mapCard', p.mapCard, 'map', false);   // 1.3.1: the guide's card in normal size
         this.etaLayer('mapEta', p.mapEta, 'map');
         this.etaLayer('fullEta', p.fullEta, 'panel');
-        this.etaLayer('hudEta', p.hudEta, 'hud');
         // BCS TUBE's picture
         ['map', 'panel', 'hud'].forEach((t) => {
             const v = p.video.find((x) => x.target === t), name = 'video_' + t;
@@ -400,14 +400,14 @@ class Service {
         if (this.layers[name].px !== this.card.eta) { this.cr.pixels(ref, null, this.card.eta); this.layers[name].px = this.card.eta; }
     }
 
-    cardLayer(name, rect, target, compact) {
+    cardLayer(name, rect, target, compact, picture) {
         if (!rect || !this.card || (compact && !this.card.compact)) { this.hide(name); return; }
         const ih = compact ? L.CARD.compactH : L.CARD.h;
         const ref = this.layer(name, target + ':' + ih, () => this.cr.image({ target: target, klass: 'overlay', z: 20, x: rect.x, y: rect.y, w: rect.w, h: rect.h,
             iw: L.CARD.w, ih: ih, sampling: 'bilinear', visible: 1 }));
         if (!ref) return;
         this.cr.set(ref, { x: rect.x, y: rect.y, w: rect.w, h: rect.h, visible: 1 });
-        const px = compact ? this.card.compact : this.card.rgba;
+        const px = picture ? this.card[picture] : compact ? this.card.compact : this.card.rgba;
         if (this.layers[name].px !== px) { this.cr.pixels(ref, null, px); this.layers[name].px = px; }
     }
 

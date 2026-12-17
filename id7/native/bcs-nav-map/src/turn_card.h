@@ -112,6 +112,12 @@ const int kCardBigY = kCardTop + (int)(kTurnCardH * kCardScale / 2) - (int)kTurn
 const int kEtaBigY = kCardTop + (int)(kTurnCardH * kCardScale) + 6 + (int)(kEtaH * kCardScale / 2) - (int)kEtaH / 2;
 void render_eta_strip(const Maneuver &m, std::vector<uint8_t> *rgba);
 
+/* BCS NAV 1.7.0: the head-up display's card, kTurnCardW x kTurnCardH RGBA, its content in the left kHudW pixels: the
+ * arrow, then two lines: the distance with the arrival time at the right end, and the road under them (no road: the
+ * arrival time there). No plate, frame or bar: on the windscreen every lit line is in the view of the road. */
+const unsigned kHudW = 312;
+void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba);
+
 }  // namespace woc
 
 #endif

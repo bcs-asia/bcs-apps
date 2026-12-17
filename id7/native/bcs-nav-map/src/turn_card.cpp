@@ -621,4 +621,55 @@ void render_eta_strip(const Maneuver &m, std::vector<uint8_t> *rgba)
     }
 }
 
+void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba)
+{
+    rgba->assign((size_t)kTurnCardW * kTurnCardH * 4, 0);
+    if (m.kind == Maneuver::None)
+        return;
+    Canvas c{rgba, kTurnCardH};
+    /* the distance: white, amber within 300 m, red within 100 m */
+    const int zone = beat_zone(distance_m(m.distance));
+    const uint8_t near_[2][3] = {{255, 172, 40}, {255, 70, 80}};
+    const uint8_t *dc = zone >= 2 ? near_[zone - 2] : nullptr;
+    draw_icon(&c, m, 0, 4, 48);
+    const CardFont &df = card_font_distance(), &rf = card_font_road();
+    const int tx = 58, end_x = (int)kHudW, base1 = 23, base2 = 48;
+    int dw = 0;
+    const std::vector<CardRun> dist = card_line(df, m.distance, end_x - tx, &dw);
+    if (dc) draw_line(&c, dist, tx, base1, dc[0], dc[1], dc[2]);
+    else draw_line(&c, dist, tx, base1, 255, 255, 255);
+    const std::string road = road_of(m);
+    /* the arrival time, the time left and the distance left, as many as fit beside the distance */
+    struct Part { std::vector<CardRun> runs; int w; bool first; };
+    std::vector<Part> parts;
+    const int dot = 15, room = road.empty() ? end_x - tx : end_x - tx - dw - 14;
+    int total = 0;
+    for (const std::string *t : {&m.arrival, &m.remaining, &m.dist_left}) {
+        int w = 0;
+        std::vector<CardRun> runs = card_line(rf, *t, 400, &w);
+        if (runs.empty())
+            continue;
+        const int add = w + (parts.empty() ? 0 : dot);
+        if (total + add > room)
+            break;
+        total += add;
+        parts.push_back(Part{runs, w, t == &m.arrival});
+    }
+    int x = road.empty() ? tx : end_x - total;
+    const int base = road.empty() ? base2 : base1;
+    for (size_t i = 0; i < parts.size(); i++) {
+        if (i) {   /* a small dot between */
+            for (int yy = base - 8; yy < base - 5; yy++)
+                for (int xx = x + dot / 2 - 1; xx < x + dot / 2 + 2; xx++)
+                    c.blend(xx, yy, 170, 178, 190, 1);
+            x += dot;
+        }
+        if (parts[i].first) draw_line(&c, parts[i].runs, x, base, 255, 255, 255);
+        else draw_line(&c, parts[i].runs, x, base, 216, 221, 229);
+        x += parts[i].w;
+    }
+    if (!road.empty())
+        draw_line(&c, card_line(rf, road, end_x - tx, nullptr), tx, base2, 255, 255, 255);
+}
+
 }  // namespace woc

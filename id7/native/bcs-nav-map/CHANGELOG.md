@@ -1,5 +1,14 @@
 # Changelog
 
+## BCS NAV 1.7.0 (bcs-nav-map 0.21.4, bcs-nav-d 0.10.0)
+
+- HUD: the turn, the road and the arrival time in one small card without a frame, in the bottom right corner beside
+  BMW's speed (x 364-676, y 298-354 of 800x480, measured on the car's photo). It was 107 px high over the road ahead,
+  its arrival strip cut at the right.
+- Waze's road name: "Jalan" was read as "JaIan" (l, I and i are now told apart by the i's dot and the letters round
+  them); names with ( ) & + : were dropped whole; letters that touch are cut apart; the card's size is found from the
+  line itself; a word that cannot be read is left out instead of the whole name.
+
 ## BCS NAV 1.6.0 (bcs-nav-d 0.9.0)
 
 - The map off: the cluster is all BMW's own again. 1.5.0 kept its layers on the panel whenever Full was chosen, phone

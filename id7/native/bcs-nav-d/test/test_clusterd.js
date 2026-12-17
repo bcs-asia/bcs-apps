@@ -104,6 +104,7 @@ function mgvf(file, w, h, seq, format) {
     const c0 = L.hudCard(hud, {}), c1 = L.hudCard(hud, { hud_x: -30, hud_y: 20 });
     assert.ok(c1.x === c0.x - 30 && c1.y === c0.y + 20, 'the HUD card moves with the HUD');
     assert.strictEqual(L.hudCard(hud, { hud_y: -400 }).y, 0, 'the card kept inside');
+    assert.deepStrictEqual(L.hudCard(hud, {}), { x: 364, y: 298, w: 360, h: 56 }, '1.7.0: the bottom right corner, right of BMW\'s speed (to x 345), seen whole (to x 682, y 355)');
     assert.ok(L.hudCard(hud, {}).y >= 96, 'the card in the part of the HUD that shows (y 96 and below seen on the car)');
     const pv = L.plan({ s: { cluster: 'off', hud: 'video', hud_pct: 50 }, parked: true, video: { w: 1280, h: 720 }, targets: 'hud:800x480' });
     assert.deepStrictEqual(pv.video[0].rect, { x: 200, y: 128, w: 400, h: 226 }, 'BCS TUBE on the HUD at its size');
@@ -202,7 +203,7 @@ function mgvf(file, w, h, seq, format) {
     await until(() => st && st.guide && st.guide.road === 'Jalan Tun Razak' && st.guide_from === 'map', 3000, 'the map tool\'s card preferred');
     assert.strictEqual(st.guide.dist_left, '18 km', 'the distance left in the status');
     await until(() => r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.ih === 30), 3000, 'the ETA strip at the bottom of full size');
-    await until(() => r.layer((m) => m.target === 'hud' && m.kind === 'image' && m.ih === 30), 3000, 'and under the HUD card');
+    assert.ok(!r.layer((m) => m.target === 'hud' && m.ih === 30), '1.7.0: no strip on the HUD');
     fs.writeFileSync(F('map-card.json'), JSON.stringify({ kind: 'none' }));
     await until(() => st && st.guide && st.guide.road === 'Jalan Ampang' && st.guide_from === 'guide', 3000, 'no manoeuvre there: the guide\'s');
     fs.unlinkSync(F('map-card.json'));

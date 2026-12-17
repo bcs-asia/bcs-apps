@@ -1,7 +1,7 @@
 {
   "id": "bcs-nav-map",
   "kind": "tool",
-  "version": "0.21.3",
+  "version": "0.21.4",
   "license": "GPL-3.0-or-later",
   "title": "BCS NAV Map",
   "description": "BCS's own phone-map-on-cluster tool (from Robert Nisipeanu's waze-on-cluster, GPL): the CarPlay / Android Auto map and turn card on the cluster and HUD. Installed with BCS NAV, controlled from it",
@@ -981,6 +981,41 @@
     {
       "path": "hud-templates/str-u2019-1.pgm",
       "from": "hud-templates/str-u2019-1.pgm",
+      "mode": "0644"
+    },
+    {
+      "path": "hud-templates/str-u0023-1.pgm",
+      "from": "hud-templates/str-u0023-1.pgm",
+      "mode": "0644"
+    },
+    {
+      "path": "hud-templates/str-u0026-1.pgm",
+      "from": "hud-templates/str-u0026-1.pgm",
+      "mode": "0644"
+    },
+    {
+      "path": "hud-templates/str-u0028-1.pgm",
+      "from": "hud-templates/str-u0028-1.pgm",
+      "mode": "0644"
+    },
+    {
+      "path": "hud-templates/str-u0029-1.pgm",
+      "from": "hud-templates/str-u0029-1.pgm",
+      "mode": "0644"
+    },
+    {
+      "path": "hud-templates/str-u002b-1.pgm",
+      "from": "hud-templates/str-u002b-1.pgm",
+      "mode": "0644"
+    },
+    {
+      "path": "hud-templates/str-u003a-1.pgm",
+      "from": "hud-templates/str-u003a-1.pgm",
+      "mode": "0644"
+    },
+    {
+      "path": "hud-templates/str-u0040-1.pgm",
+      "from": "hud-templates/str-u0040-1.pgm",
       "mode": "0644"
     }
   ],
