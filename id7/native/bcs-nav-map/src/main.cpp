@@ -274,7 +274,8 @@ static double read_speed_json(const char *path)
 }
 
 /* BCS NAV: the Waze card's reading as our card's manoeuvre */
-static Maneuver maneuver_from_card(const Reading &r, const std::string &arrival, const std::string &remaining, bool keep_left)
+static Maneuver maneuver_from_card(const Reading &r, const std::string &arrival, const std::string &remaining,
+                                   const std::string &dist_left, bool keep_left)
 {
     static const struct { const char *label; Maneuver::Kind kind; } kinds[] = {
         {"straight", Maneuver::Straight},       {"slight_left", Maneuver::SlightLeft}, {"left", Maneuver::Left},
@@ -294,6 +295,7 @@ static Maneuver maneuver_from_card(const Reading &r, const std::string &arrival,
     m.road = r.street;
     m.arrival = arrival;
     m.remaining = arrival.empty() ? "" : remaining;
+    m.dist_left = arrival.empty() ? "" : dist_left;
     return m;
 }
 
@@ -648,7 +650,7 @@ int serve(Config cfg)
             else if (wr.maneuver.empty())
                 waze_eta = EtaReading();
             if (!wr.maneuver.empty() && !(guided && guidance.on_hook())) {
-                const Maneuver m = maneuver_from_card(wr, waze_eta.arrival, waze_eta.remaining, waze.card_on_right());
+                const Maneuver m = maneuver_from_card(wr, waze_eta.arrival, waze_eta.remaining, waze_eta.dist_left, waze.card_on_right());
                 if (!waze_owns || m != waze_m) {
                     waze_m = m;
                     server.set_guided(m);

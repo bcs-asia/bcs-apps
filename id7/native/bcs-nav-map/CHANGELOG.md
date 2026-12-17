@@ -1,5 +1,20 @@
 # Changelog
 
+## BCS NAV 1.8.2 (bcs-nav-map 0.21.5, bcs-nav-d 0.11.2)
+
+- Media page: the album picture fills the dial's inside, cut along the same curve as the full-size map and fading into
+  it; the title, artist and time bigger, at its darkened foot.
+- Waze: a road name in two to four lines is read whole, and drawn whole on the cluster's card and the HUD's (both as
+  high as it needs). The card is found where it stands when a menu or a banner pushes it down the screen.
+- The distance left (km) beside the arrival time and the time left, from Waze's arrival box. On the cluster these are
+  at the map's foot, on the HUD on a line of their own under the road.
+- Power and tyre pages about half as big again; hp above, torque under it. Temperatures in the same bold squared digits, each with its symbol and
+  its name.
+- Full size's speed as BMW's dial and HUD show it (a little above the real speed it showed), and drawn as soon as the
+  car sends it.
+- HUD: the card stands above BMW's speed and cannot be moved onto it; its arrow, distance and arrival time are in
+  colour again (blue, the arrow and distance amber within 300 m, red within 100 m).
+
 ## BCS NAV 1.8.1 (bcs-nav-d 0.11.1)
 
 - Album picture missing on the media page: one that comes in pieces was thrown away when the app asked for it again

@@ -77,6 +77,7 @@ struct CardConfig {
  * the screen, by the dock. No such run: no card (Waze's map is never that). */
 struct CardPlace {
     int left = 0, width = 0;
+    int top = 0;   /* 1.8.2: rows the card stands lower than usual (a menu or a banner pushed it down) */
     bool found() const { return width > 0; }
 };
 /* BCS NAV: a roundabout in a card's icon (fg: 1 the icon's ink, w x h): a hole of background the ink closes round
@@ -86,6 +87,9 @@ struct CardPlace {
 bool find_roundabout(const std::vector<uint8_t> &fg, unsigned w, unsigned h, int *exit_deg, Rect *hole);
 
 CardPlace locate_card(const uint8_t *y, unsigned w, unsigned h);
+/* 1.8.2: where else the card may be, from the top down (at most 6): each place further down the screen with such a run
+ * under an edge. CarPlay slides the card down when a menu or a banner opens over it. */
+std::vector<CardPlace> locate_cards(const uint8_t *y, unsigned w, unsigned h);
 /* base's rects (measured on a card at x 141, 522 wide: the test images, rows 22 and 26) moved and scaled to p. */
 CardConfig place_card(const CardConfig &base, const CardPlace &p);
 Rect place_rect(const Rect &r, const CardPlace &p);
@@ -96,13 +100,16 @@ public:
         : c_(c), rec_(t, c.icon, c.dist), street_(street, c.icon, c.street), has_street_(street) {}
     Reading read(const uint8_t *y, unsigned w, unsigned h);
     float angle() const { return angle_; }
+    unsigned lines() const { return lines_; }   /* 1.8.2: the street's lines seen */
     const std::string &text() const { return text_; }   /* the distance's glyphs as read */
 
 private:
     CardConfig c_;
     Recogniser rec_, street_;
     bool has_street_;
+    unsigned lines_ = 0;
     float angle_ = 0;
+    std::string read_street(const uint8_t *y, unsigned w, unsigned h, int bg);
     std::string text_;
 };
 
@@ -112,14 +119,16 @@ private:
  * tried every 6 px from y 400. arrival "HH:MM" and remaining ("31 min",
  * "1 h 05") empty when not read. */
 struct EtaReading {
-    std::string arrival, remaining;
-    bool operator==(const EtaReading &o) const { return arrival == o.arrival && remaining == o.remaining; }
+    std::string arrival, remaining, dist_left;   /* dist_left: "24 km" (1.8.2) */
+    bool operator==(const EtaReading &o) const { return arrival == o.arrival && remaining == o.remaining && dist_left == o.dist_left; }
 };
 EtaReading read_eta(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p, const Templates *street);
 /* "11?25 arrival" (the colon reads as a mark) into "11:25"; "" when not a time */
 std::string parse_arrival(const std::string &text);
 /* "31 min . 24 km", "1 h 5 min" into "31 min", "1 h 05"; "" when no time */
 std::string parse_remaining(const std::string &text);
+/* the distance at the end of that line: "24 km", "1.5 km", "300 m", "12 mi"; "" when none */
+std::string parse_dist_left(const std::string &text);
 
 /* Waze's route line on the cluster map (light blue, drawn only while it
  * navigates): the chroma samples of the 4:2:0 atlas (yuv_atlas.h) within

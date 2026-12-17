@@ -345,20 +345,29 @@ void HudArrows::sample(const uint8_t *y, unsigned w, unsigned h, int64_t now_ms)
         scr_ok_ = grab_->latest(&scr_, now_ms, 1500);
         if (scr_ok_) {
             /* BCS NAV: the card where it is (left- or right-hand drive); none, no reading */
-            const CardPlace p = locate_card(scr_.data(), cfg_.grab.w, cfg_.grab.h);
-            if (p.found() && (std::abs(p.left - place_.left) > 4 || std::abs(p.width - place_.width) > 4)) {
-                place_ = p;
-                card_.reset(new CardReader(place_card(cfg_.card_cfg, p), &card_tpl_, &street_tpl_));
-                roi_ = place_rect(cfg_.card_roi, p);
-                log_info("hud: CarPlay's card at x %d, %d wide", p.left, p.width);
-            }
-            last_read_ = p.found() ? card_->read(scr_.data(), cfg_.grab.w, cfg_.grab.h) : Reading();
+            CardPlace p = locate_card(scr_.data(), cfg_.grab.w, cfg_.grab.h);
+            auto read_at = [&](const CardPlace &at) {
+                if (std::abs(at.left - place_.left) > 4 || std::abs(at.width - place_.width) > 4 || at.top != place_.top) {
+                    if (std::abs(at.left - place_.left) > 4 || std::abs(at.width - place_.width) > 4 || std::abs(at.top - place_.top) > 30)
+                        log_info("hud: CarPlay's card at x %d, %d wide, %d px down", at.left, at.width, at.top);
+                    place_ = at;
+                    card_.reset(new CardReader(place_card(cfg_.card_cfg, at), &card_tpl_, &street_tpl_));
+                    roi_ = place_rect(cfg_.card_roi, at);
+                }
+                return card_->read(scr_.data(), cfg_.grab.w, cfg_.grab.h);
+            };
+            last_read_ = p.found() ? read_at(p) : Reading();
+            if (last_read_.maneuver.empty())   /* BCS NAV 1.8.2: not at the top: a menu pushed it down the screen */
+                for (const CardPlace &at : locate_cards(scr_.data(), cfg_.grab.w, cfg_.grab.h)) {
+                    last_read_ = read_at(at);
+                    if (!last_read_.maneuver.empty()) { p = at; break; }
+                }
             from_card_ = !last_read_.maneuver.empty();
             if (from_card_ && now_ms - eta_read_ms_ >= 2000) {
                 eta_read_ms_ = now_ms;
                 const EtaReading e = read_eta(scr_.data(), cfg_.grab.w, cfg_.grab.h, p, &street_tpl_);
                 if (!e.arrival.empty()) {
-                    if (!(e == eta_)) log_info("hud: Waze's arrival %s, %s", e.arrival.c_str(), e.remaining.c_str());
+                    if (!(e == eta_)) log_info("hud: Waze's arrival %s, %s, %s", e.arrival.c_str(), e.remaining.c_str(), e.dist_left.c_str());
                     eta_ = e, eta_seen_ms_ = now_ms;
                 }
             }

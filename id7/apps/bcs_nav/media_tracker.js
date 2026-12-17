@@ -1,7 +1,7 @@
 'use strict';
 /**
  * BCS NAV 1.8.0: Cockpit+'s (Hyperionism/idrive7-cockpit-plus, GPL-3.0), changed: a cover is decoded only while it is
- * wanted (setWantCover: the media page is up), thumbnails are 112 px, 4 are kept. 1.8.1: a cover's pieces count in any
+ * wanted (setWantCover: the media page is up), thumbnails are 372 px, 2 are kept. 1.8.1: a cover's pieces count in any
  * order and a re-read never throws away those that came; coverWhy says why there is no picture.
  *
  * media_tracker.js - Live head-unit media metadata, playback position, full-color album art
@@ -26,7 +26,7 @@ function foldAscii(s) {
     return t.replace(/\s+/g, ' ').trim();
 }
 
-const COVER_SIDE = 112;
+const COVER_SIDE = 372;
 const META_KEYS = { 3: 'TITLE', 5: 'ARTIST', 7: 'ALBUM', 9: 'ALBUM_ARTIST', 16: 'COVER_FILE', 17: 'COVER_FILE', 18: 'COVER_ART', 32: 'PERFORMER', 40: 'EPISODE', 47: 'SERIES' };
 const ITEM_TYPES = { 0: 'UNDEFINED', 1: 'ARTIST', 2: 'ALBUM', 3: 'TITLE', ARTIST: 'ARTIST', ALBUM: 'ALBUM', TITLE: 'TITLE', TRACK: 'TITLE', SONG: 'TITLE', UNDEFINED: 'UNDEFINED' };
 const PAGES = ['media', 'trip', 'tpms', 'off'];
@@ -643,7 +643,7 @@ class MediaTracker {
 
     _cachePut(key, cover) {
         this.coverCache.unshift({ key, cover });
-        if (this.coverCache.length > 4) this.coverCache.length = 4;
+        if (this.coverCache.length > 2) this.coverCache.length = 2;
     }
 
     _cancelCoverTimers() {

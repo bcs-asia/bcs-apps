@@ -431,8 +431,32 @@ bool maneuver_kind(const std::string &name, Maneuver::Kind *out)
     return false;
 }
 
-void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact)
+/* text in lines of at most max_w pixels, broken at spaces; the last of max_lines keeps all that is left (card_line cuts it) */
+static std::vector<std::string> wrap(const CardFont &f, const std::string &text, int max_w, size_t max_lines)
 {
+    std::vector<std::string> out;
+    std::string line;
+    for (size_t i = 0; i < text.size();) {
+        size_t e = text.find(' ', i);
+        if (e == std::string::npos) e = text.size();
+        const std::string word = text.substr(i, e - i), with = line.empty() ? word : line + " " + word;
+        int w = 0;
+        card_line(f, with, 100000, &w);
+        if (w > max_w && !line.empty() && out.size() + 1 < max_lines) {
+            out.push_back(line);
+            line = word;
+        } else {
+            line = with;
+        }
+        i = e + 1;
+    }
+    if (!line.empty()) out.push_back(line);
+    return out;
+}
+
+void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact, unsigned *tall)
+{
+    if (tall) *tall = compact ? kTurnCardCompactH : kTurnCardH;
     const unsigned h = compact ? kTurnCardCompactH : kTurnCardH;
     rgba->assign((size_t)kTurnCardW * h * 4, 0);
     if (m.kind == Maneuver::None)
@@ -545,17 +569,23 @@ void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compac
      * the arrow bare (no tile), the distance big and bold, the road under it, and the bar over the last 500 m.
      * The arrival time is not on it: the ETA strip at the bottom has it (render_eta_strip). The glass and tile
      * drawn above for the old card are cleared first. */
-    std::fill(rgba->begin(), rgba->end(), 0);
-    glass(&c, (int)kTurnCardW, (int)kTurnCardH, 14, ac);
-    draw_icon(&c, m, 8, 4, 48);
-    const int tx = 66, end_x = (int)kTurnCardW - 14;
-    const std::vector<CardRun> road = card_line(rf, road_of(m), end_x - tx, nullptr);
+    const int tx = 66, end_x = (int)kTurnCardW - 14, pitch = 21;
+    const std::vector<std::string> roads = wrap(rf, road_of(m), end_x - tx, tall ? 4 : 1);
+    const unsigned th = kTurnCardH + (roads.size() > 1 ? (unsigned)(roads.size() - 1) * pitch : 0);
+    if (tall) *tall = th;
+    rgba->assign((size_t)kTurnCardW * th * 4, 0);
+    c = Canvas{rgba, th};
+    glass(&c, (int)kTurnCardW, (int)th, 14, ac);
+    draw_icon(&c, m, 8, ((int)th - 48) / 2, 48);
+    const std::vector<CardRun> road = card_line(rf, roads.empty() ? "" : roads[0], end_x - tx, nullptr);
     const int base = road.empty() ? 37 : 27;
     const std::vector<CardRun> dist = card_line(df, m.distance, end_x - tx, nullptr);
     shadowed(&c, dist, tx, base, dr, dg, db);
     if (!road.empty())
         shadowed(&c, road, tx, 46, 214, 222, 234);
-    progress(tx, end_x, (int)kTurnCardH - 6);
+    for (size_t i = 1; i < roads.size(); i++)
+        shadowed(&c, card_line(rf, roads[i], end_x - tx, nullptr), tx, 46 + (int)i * pitch, 214, 222, 234);
+    progress(tx, end_x, (int)th - 6);
 }
 
 void render_eta_strip(const Maneuver &m, std::vector<uint8_t> *rgba)
@@ -621,28 +651,35 @@ void render_eta_strip(const Maneuver &m, std::vector<uint8_t> *rgba)
     }
 }
 
-void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba)
+void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *tall)
 {
-    rgba->assign((size_t)kTurnCardW * kTurnCardH * 4, 0);
+    const int pitch = 23;
+    const CardFont &df = card_font_distance(), &rf = card_font_road();
+    const std::vector<std::string> roads = wrap(rf, road_of(m), (int)kHudW - 58, 4);
+    const bool eta = !(m.arrival.empty() && m.remaining.empty() && m.dist_left.empty());
+    const int rows = (int)roads.size() + (eta ? 1 : 0);   /* under the distance */
+    const unsigned th = kTurnCardH + (rows > 1 ? (unsigned)(rows - 1) * pitch : 0);
+    if (tall) *tall = th;
+    rgba->assign((size_t)kTurnCardW * th * 4, 0);
     if (m.kind == Maneuver::None)
         return;
-    Canvas c{rgba, kTurnCardH};
-    /* the distance: white, amber within 300 m, red within 100 m */
+    Canvas c{rgba, th};
+    /* the distance: blue, amber within 300 m, red within 100 m */
     const int zone = beat_zone(distance_m(m.distance));
-    const uint8_t near_[2][3] = {{255, 172, 40}, {255, 70, 80}};
-    const uint8_t *dc = zone >= 2 ? near_[zone - 2] : nullptr;
+    /* BCS NAV 1.8.2: the cluster card's colours again: the arrow and the distance blue, amber, red; the time blue */
+    static const uint8_t kAcc[3][3] = {{0, 200, 255}, {255, 172, 40}, {255, 70, 80}};
+    const uint8_t *ac = kAcc[zone >= 2 ? zone - 1 : 0];
     draw_icon(&c, m, 0, 4, 48);
-    const CardFont &df = card_font_distance(), &rf = card_font_road();
+    for (size_t i = 0; i < rgba->size(); i += 4)   /* only the arrow is drawn yet */
+        for (int k = 0; k < 3; k++)
+            (*rgba)[i + k] = (uint8_t)((*rgba)[i + k] * ac[k] / 255);
     const int tx = 58, end_x = (int)kHudW, base1 = 23, base2 = 48;
-    int dw = 0;
-    const std::vector<CardRun> dist = card_line(df, m.distance, end_x - tx, &dw);
-    if (dc) draw_line(&c, dist, tx, base1, dc[0], dc[1], dc[2]);
-    else draw_line(&c, dist, tx, base1, 255, 255, 255);
-    const std::string road = road_of(m);
-    /* the arrival time, the time left and the distance left, as many as fit beside the distance */
+    const std::vector<CardRun> dist = card_line(df, m.distance, end_x - tx, nullptr);
+    draw_line(&c, dist, tx, base1, ac[0], ac[1], ac[2]);
+    /* the arrival time, the time left and the distance left, as many as fit, under the road */
     struct Part { std::vector<CardRun> runs; int w; bool first; };
     std::vector<Part> parts;
-    const int dot = 15, room = road.empty() ? end_x - tx : end_x - tx - dw - 14;
+    const int dot = 15, room = end_x - tx;
     int total = 0;
     for (const std::string *t : {&m.arrival, &m.remaining, &m.dist_left}) {
         int w = 0;
@@ -655,8 +692,8 @@ void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba)
         total += add;
         parts.push_back(Part{runs, w, t == &m.arrival});
     }
-    int x = road.empty() ? tx : end_x - total;
-    const int base = road.empty() ? base2 : base1;
+    int x = tx;
+    const int base = base2 + (int)roads.size() * pitch;
     for (size_t i = 0; i < parts.size(); i++) {
         if (i) {   /* a small dot between */
             for (int yy = base - 8; yy < base - 5; yy++)
@@ -664,12 +701,12 @@ void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba)
                     c.blend(xx, yy, 170, 178, 190, 1);
             x += dot;
         }
-        if (parts[i].first) draw_line(&c, parts[i].runs, x, base, 255, 255, 255);
+        if (parts[i].first) draw_line(&c, parts[i].runs, x, base, kAcc[0][0], kAcc[0][1], kAcc[0][2]);
         else draw_line(&c, parts[i].runs, x, base, 216, 221, 229);
         x += parts[i].w;
     }
-    if (!road.empty())
-        draw_line(&c, card_line(rf, road, end_x - tx, nullptr), tx, base2, 255, 255, 255);
+    for (size_t i = 0; i < roads.size(); i++)
+        draw_line(&c, card_line(rf, roads[i], end_x - tx, nullptr), tx, base2 + (int)i * pitch, 255, 255, 255);
 }
 
 }  // namespace woc
