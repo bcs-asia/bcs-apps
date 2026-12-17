@@ -16,6 +16,34 @@ assert.deepStrictEqual([24, 350, 2400].map((x) => R.pressureText(R.pressureOf(x)
 assert.strictEqual(R.pressureOf(65535), null);
 assert.strictEqual(R.tyreTempOf(72, false), '32\u00b0C');
 
+// 1.8.4: the power page's hold: 1 s at the highest, then down evenly, up again at once
+{
+    const run = (h, f, a, b) => { let v; for (let t = a; t <= b; t += 50) v = h.feed(f(t), 400, t); return v; };
+    let h = new R.Hold();
+    assert.strictEqual(run(h, (t) => t / 5, 0, 1500), 300, 'up with the reading');
+    assert.strictEqual(run(h, () => 20, 1550, 2500), 300, 'dropped: still the highest at 1 s');
+    assert.strictEqual(run(h, () => 20, 2550, 3500), 200, 'then down, 100 of 400 a second');
+    assert.ok(h.falling);
+    assert.strictEqual(run(h, () => 150, 3550, 3700), 180, 'a push under the shown: it goes on down');
+    assert.strictEqual(h.feed(190, 400, 3750), 190, 'a push over it on its way down: the new reading');
+    assert.strictEqual(run(h, () => 10, 3800, 4750), 190, 'and its own second');
+    assert.strictEqual(h.feed(260, 400, 4750), 260, 'over it while it stands: the new reading');
+    assert.strictEqual(run(h, () => 60, 4800, 9000), 60, 'down to the reading, not under it');
+    assert.strictEqual(run(h, () => 0, 9050, 9900), 60, 'a steady reading dropped: held again');
+    // a reading going down more slowly than the bar: met, then followed, no steps
+    h = new R.Hold(); h.feed(300, 400, 0);
+    run(h, () => 200, 50, 2000);
+    let last = h.v, held = 0;
+    for (let t = 2050; t < 5000; t += 50) { const v = h.feed(200 - (t - 2000) / 20, 400, t); if (v === last) held++; last = v; }
+    assert.ok(held === 0 && Math.abs(last - 52.5) < 1, 'followed down evenly');
+    assert.strictEqual(new R.Hold().feed(null, 400, 1), null);
+    h.feed(null, 400, 5000);
+    assert.strictEqual(h.feed(5, 400, 5050), 5, 'lost: nothing kept');
+    // late calls do not jump: the time of the hold does not count as falling
+    h = new R.Hold(); h.feed(300, 400, 0);
+    assert.strictEqual(h.feed(0, 400, 1200), 280);
+}
+
 /* a small PNG, for the cover */
 function png(n, c) {
     const raw = Buffer.alloc((n * 4 + 1) * n);
@@ -91,6 +119,13 @@ function png(n, c) {
     const p = r.now(true), q = r.now(false);
     assert.deepStrictEqual([p.tq, p.tu, p.hp, q.tq, q.tu], [295, 'lb-ft', 169, 400, 'Nm']);
     assert.ok(p.tf > 0.8 && p.tf <= 1 && kept.peak_nm === 400, 'the bar\'s scale follows the car\'s peak');
+    const fes = H['de.bmw.infotainment.drivingexcitement.FES'], gas = (nm) => fes.statusActualValueTorque2({ actualValueTorqueCrankshaft: 2047 + nm * 2 });
+    gas(430); gas(0);   // a peak between two pictures
+    const hold = r.now(false);
+    assert.ok(hold.tq === 430 && hold.hp > 180 && !r.falling(), 'the pedal let go: the highest stays, torque and power');
+    const later = r.now(false, Date.now() + 1500);
+    assert.ok(later.tq < 430 && later.tq > 300 && later.hp < hold.hp && later.hp > 100 && later.tf < hold.tf && r.falling(), 'then both go down, the bars too');
+    live = false; assert.ok(!r.falling(), 'not up: no faster sending'); live = true;
     assert.strictEqual(r.now(true, Date.now() + 4000).tq, null, 'stale: no number');
 
     sel(8);
