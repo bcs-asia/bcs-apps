@@ -93,7 +93,10 @@ bool maneuver_kind(const std::string &name, Maneuver::Kind *out);
 
 /* The card for m as kTurnCardW * kTurnCardH * 4 bytes of RGBA; compact,
  * kTurnCardW * kTurnCardCompactH, all on one line. */
-void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact = false);
+/* BCS NAV 1.8.2: with tall, a road too long for one line goes on (4 lines at most) and the card is as high as it needs:
+ * *tall, kTurnCardH to kTurnCardMaxH, rows of rgba. */
+const unsigned kTurnCardMaxH = 128;
+void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact = false, unsigned *tall = nullptr);
 
 /* BCS NAV: the ETA strip, kTurnCardW x kEtaH RGBA: "14:58 ETA | 27 min | 18 km" on a see-through pill as wide as
  * its text, centred; each part only where known; all transparent with none of them or no manoeuvre. */
@@ -115,8 +118,8 @@ void render_eta_strip(const Maneuver &m, std::vector<uint8_t> *rgba);
 /* BCS NAV 1.7.0: the head-up display's card, kTurnCardW x kTurnCardH RGBA, its content in the left kHudW pixels: the
  * arrow, then two lines: the distance with the arrival time at the right end, and the road under them (no road: the
  * arrival time there). No plate, frame or bar: on the windscreen every lit line is in the view of the road. */
-const unsigned kHudW = 312;
-void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba);
+const unsigned kHudW = 336;   /* 1.8.2: 312 before; the distance left beside the time left */
+void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *tall = nullptr);
 
 }  // namespace woc
 

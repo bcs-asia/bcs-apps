@@ -53,6 +53,13 @@ function tyreTempOf(raw, fahrenheit) {
     return v < -40 || v > (fahrenheit ? 250 : 150) ? '' : Math.round(v) + (fahrenheit ? '\u00b0F' : '\u00b0C');
 }
 
+/* RGBA without its alpha: a quarter less to send */
+function rgbOf(d) {
+    const o = Buffer.allocUnsafe(d.length / 4 * 3);
+    for (let i = 0, k = 0; i < d.length; i += 4) { o[k++] = d[i]; o[k++] = d[i + 1]; o[k++] = d[i + 2]; }
+    return o;
+}
+
 class Right {
     constructor(ctx, log, settings, o) {
         this.log = log;
@@ -177,7 +184,7 @@ class Right {
             }) };
         }
         const m = this.media.snapshot(t, false), cover = m.cover;
-        if (want && cover && cover.id !== this.artSent && this.onArt({ id: cover.id, w: cover.w, px: cover.d.toString('base64') })) this.artSent = cover.id;
+        if (want && cover && cover.id !== this.artSent && this.onArt({ id: cover.id, w: cover.w, px: rgbOf(cover.d).toString('base64') })) this.artSent = cover.id;
         return { page: 'media', title: m.active ? m.title : '', artist: m.active ? m.artist : '', art: m.active && cover ? cover.id : '',
             pos: isNum(m.elapsedSec) ? Math.floor(m.elapsedSec) : null, dur: isNum(m.totalSec) && m.totalSec > 0 ? Math.floor(m.totalSec) : null };
     }

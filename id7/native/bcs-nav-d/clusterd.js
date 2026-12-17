@@ -153,7 +153,7 @@ class Service {
         let buf = '';
         c.on('data', (d) => {
             buf += d;
-            if (buf.length > 1048576) { c.destroy(); return; }   // (1.8.2: an album picture is 418 KB)
+            if (buf.length > 1048576) { c.destroy(); return; }   // (1.8.2: an album picture is 554 KB)
             let i;
             while ((i = buf.indexOf('\n')) >= 0) {
                 const line = buf.slice(0, i).trim();
@@ -302,10 +302,12 @@ class Service {
         let card = null;
         if (j && j.kind && j.kind !== 'none' && typeof j.rgba === 'string') {
             const rgba = Buffer.from(j.rgba, 'base64'), compact = Buffer.from(j.compact || '', 'base64');
-            if (rgba.length === L.CARD.w * L.CARD.h * 4) {
+            // 1.8.2: a road in several lines: a higher card
+            const high = (n) => Number.isInteger(n) && n >= L.CARD.h && n <= L.CARD.maxH ? n : L.CARD.h, h = high(j.h), hudH = high(j.hud_h);
+            if (rgba.length === L.CARD.w * h * 4) {
                 const eta = Buffer.from(j.eta || '', 'base64'), hud = Buffer.from(j.hud || '', 'base64');
                 card = { kind: j.kind, distance: j.distance || '', road: j.road || '', arrival: j.arrival || '', remaining: j.remaining || '',
-                    dist_left: j.dist_left || '', rgba: rgba, hud: hud.length === rgba.length ? hud : rgba, compact: compact.length === L.CARD.w * L.CARD.compactH * 4 ? compact : null,
+                    dist_left: j.dist_left || '', rgba: rgba, h: h, hud: hud.length === L.CARD.w * hudH * 4 ? hud : rgba, hudH: hud.length === L.CARD.w * hudH * 4 ? hudH : h, compact: compact.length === L.CARD.w * L.CARD.compactH * 4 ? compact : null,
                     eta: eta.length === L.CARD.w * L.CARD.etaH * 4 && hasInk(eta) ? eta : null };
             }
         }
@@ -416,7 +418,7 @@ class Service {
 
     cardLayer(name, rect, target, compact, picture) {
         if (!rect || !this.card || (compact && !this.card.compact)) { this.hide(name); return; }
-        const ih = compact ? L.CARD.compactH : L.CARD.h;
+        const ih = compact ? L.CARD.compactH : picture === 'hud' ? this.card.hudH : this.card.h;
         const ref = this.layer(name, target + ':' + ih, () => this.cr.image({ target: target, klass: 'overlay', z: 20, x: rect.x, y: rect.y, w: rect.w, h: rect.h,
             iw: L.CARD.w, ih: ih, sampling: 'bilinear', visible: 1 }));
         if (!ref) return;

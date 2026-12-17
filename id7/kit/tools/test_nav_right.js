@@ -50,7 +50,7 @@ function png(n, c) {
     await new Promise((f) => setTimeout(f, 120));
     const m = r.now(true);
     assert.deepStrictEqual([m.page, m.title, m.artist, m.pos, m.dur], ['media', 'Shape of You', 'Ed Sheeran', 84, 225]);
-    assert.ok(art.length === 1 && art[0].id === m.art && Buffer.from(art[0].px, 'base64').length === 280 * 280 * 4, 'the cover, once');
+    assert.ok(art.length === 1 && art[0].id === m.art && Buffer.from(art[0].px, 'base64').length === 372 * 372 * 3, 'the cover, once');
     r.now(true);
     assert.strictEqual(art.length, 1);
     r.resend(); r.now(true);

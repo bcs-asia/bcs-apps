@@ -312,13 +312,49 @@ CardPlace locate_card(const uint8_t *y, unsigned w, unsigned h)
     return p;
 }
 
+std::vector<CardPlace> locate_cards(const uint8_t *y, unsigned w, unsigned h)
+{
+    std::vector<CardPlace> out;
+    if (!y || w < 400)
+        return out;
+    auto run = [&](unsigned row, int *l, int *r) {
+        return dark_run(y + (size_t)row * w, w, l, r) && *r - *l + 1 >= 380 && *r - *l + 1 <= 900;
+    };
+    const unsigned kTop = 13;   /* the card's first row where it usually stands (test/data) */
+    bool in = false;
+    for (unsigned row = 8; row + 190 < h && out.size() < 6; row += 2) {
+        int l, r, l2, r2;
+        const bool now = run(row, &l, &r) && run(row + 4, &l2, &r2);
+        if (!now || in) { in = now; continue; }
+        in = true;
+        /* its first row, at the run's middle: the corners are round */
+        const unsigned mid = (unsigned)(l2 + r2) / 2;
+        unsigned top = row;
+        while (top > 0 && row - top < 40 && y[(size_t)(top - 1) * w + mid] <= 24) top--;
+        /* an edge above it: other than the card's black, or black much wider (a bar) */
+        if (top >= 4) {
+            const uint8_t *up = y + (size_t)(top - 4) * w;
+            unsigned dark = 0;
+            for (int x = l2 + 40; x < r2 - 40; x++) dark += up[x] <= 24;
+            int ul, ur;
+            const bool wide = dark_run(up, w, &ul, &ur) && (ul < l2 - 60 || ur > r2 + 60);
+            if (dark * 2 > (unsigned)(r2 - l2 - 80) && !wide) continue;
+        }
+        if (top + 190 >= h || !run(top + 9, &l, &r) || !run(top + 13, &l2, &r2)) continue;
+        CardPlace p;
+        p.left = l2, p.width = r2 - l2 + 1, p.top = (int)top - (int)kTop;
+        if (p.top > 5) out.push_back(p);   /* (at its usual place: locate_card's) */
+    }
+    return out;
+}
+
 Rect place_rect(const Rect &r, const CardPlace &p)
 {
     const float s = p.width / 522.0f;
     Rect o;
     const long x = std::lround(p.left + ((long)r.x - 141) * s);
     o.x = (unsigned)std::max(0L, x);
-    o.y = (unsigned)std::lround(r.y * s);
+    o.y = (unsigned)(p.top + std::lround(r.y * s));
     o.w = (unsigned)std::max(1L, std::lround(r.w * s));
     o.h = (unsigned)std::max(1L, std::lround(r.h * s));
     return o;
@@ -334,6 +370,143 @@ CardConfig place_card(const CardConfig &base, const CardPlace &p)
     return c;
 }
 
+/* BCS NAV 1.8.2: g's letters whose middle is in rows a to b kept, those of the lines above and below painted over: a
+ * y's tail reaches past the next line's tops */
+static void keep_line(Gray *g, int bg, unsigned a, unsigned b)
+{
+    const int w = (int)g->w, h = (int)g->h;
+    std::vector<uint8_t> seen(g->px.size(), 0);
+    std::vector<int> part;
+    for (int s = 0; s < w * h; s++) {
+        if (seen[s] || std::abs((int)g->px[s] - bg) <= 60)
+            continue;
+        part.assign(1, s);
+        seen[s] = 1;
+        int y0 = h, y1 = 0;
+        for (size_t i = 0; i < part.size(); i++) {
+            const int x = part[i] % w, y = part[i] / w;
+            y0 = std::min(y0, y), y1 = std::max(y1, y);
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    const int nx = x + dx, ny = y + dy, j = ny * w + nx;
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[j] || std::abs((int)g->px[j] - bg) <= 60) continue;
+                    seen[j] = 1;
+                    part.push_back(j);
+                }
+        }
+        const int mid = (y0 + y1) / 2;
+        if (mid >= (int)a && mid < (int)b)
+            continue;
+        for (int p : part)
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    const int nx = p % w + dx, ny = p / w + dy;
+                    if (nx >= 0 && ny >= 0 && nx < w && ny < h && !(std::abs((int)g->px[ny * w + nx] - bg) > 60 && seen[ny * w + nx] == 0)) g->px[ny * w + nx] = (uint8_t)bg;
+                }
+    }
+}
+
+/* BCS NAV 1.8.2: the street's lines, all of them (1.2.0 read one strip 60 rows high: of a name in two to four lines
+ * one, or none). From under the distance to the card's end (its left margin no longer plain: the edge, or the line
+ * before the next panel), the rows with ink are the lines; each is read on its own, joined by spaces. */
+std::string CardReader::read_street(const uint8_t *y, unsigned w, unsigned h, int bg)
+{
+    lines_ = 0;
+    const float s = c_.street.w / 510.0f;
+    auto px = [&](float v) { return (unsigned)std::max(1L, std::lround(v * s)); };
+    const unsigned x0 = c_.street.x, x1 = std::min(w, x0 + c_.street.w);
+    const unsigned icon_x1 = std::min(x1, c_.icon.x + c_.icon.w), top0 = c_.icon.y, mx1 = x0 + px(9), mx0 = x0 + px(4);
+    if (x1 <= x0 + px(100) || top0 >= h)
+        return "";
+    auto ink = [&](unsigned x, unsigned row) { return std::abs((int)y[(size_t)row * w + x] - bg) > 90; };
+    /* the card's end */
+    unsigned end = std::min(h, top0 + px(300));
+    for (unsigned row = top0 + px(20); row < end; row++)
+        for (unsigned x = mx0; x < mx1; x++)
+            if (std::abs((int)y[(size_t)row * w + x] - bg) > 24) { end = row; break; }
+    /* the distance's last row (the first tall band right of the icon), and the icon's */
+    unsigned dist_end = top0 + px(74), icon_end = top0;
+    {
+        unsigned from = 0;
+        bool in = false;
+        for (unsigned row = top0; row < std::min(end, top0 + px(110)); row++) {
+            bool any = false;
+            for (unsigned x = std::max(icon_x1, c_.dist.x); x < x1 && !any; x++) any = ink(x, row);
+            if (any && !in) from = row, in = true;
+            if (!any && in) {
+                in = false;
+                if (row - from >= px(18)) { dist_end = row; break; }
+            }
+        }
+        unsigned blank = 0;
+        bool seen = false;
+        for (unsigned row = top0; row < std::min(end, top0 + px(110)) && blank < px(3); row++) {
+            bool any = false;
+            for (unsigned x = x0 + px(10); x < icon_x1 && !any; x++) any = ink(x, row);
+            if (any) seen = true, icon_end = row + 1, blank = 0;
+            else if (seen) blank++;
+        }
+    }
+    const unsigned y0 = dist_end + 1;
+    if (y0 + px(12) >= end)
+        return "";
+    Gray g;
+    Rect r;
+    r.x = x0, r.y = y0, r.w = x1 - x0, r.h = end - y0;
+    if (!crop(y, w, h, r, &g))
+        return "";
+    for (unsigned row = 0; row < g.h && y0 + row < icon_end; row++)   /* a line may stand beside the icon's foot */
+        std::fill(g.px.begin() + (size_t)row * g.w, g.px.begin() + (size_t)row * g.w + (icon_x1 - x0), (uint8_t)bg);
+    std::vector<unsigned> n(g.h, 0);
+    for (unsigned row = 0; row < g.h; row++)
+        for (unsigned x = 0; x < g.w; x++)
+            n[row] += std::abs((int)g.px[(size_t)row * g.w + x] - bg) > 90;
+    struct Band { unsigned a, b; };
+    std::vector<Band> bands;
+    for (unsigned a = 0; a < g.h;) {
+        if (!n[a]) { a++; continue; }
+        unsigned b = a;
+        while (b < g.h && n[b]) b++;
+        if (!bands.empty() && (b - a < px(10) || bands.back().b - bands.back().a < px(10)) && a - bands.back().b <= px(4) &&
+            b - bands.back().a <= px(44))
+            bands.back().b = b;   /* dots and accents with their line */
+        else
+            bands.push_back(Band{a, b});
+        a = b;
+    }
+    for (size_t i = 0; i < bands.size() && bands.size() < 8; i++)   /* lines whose letters meet (a g over an h) */
+        if (bands[i].b - bands[i].a > px(50)) {
+            unsigned cut = bands[i].a + px(24);
+            for (unsigned k = cut; k < std::min(bands[i].b - px(12), bands[i].a + px(50)); k++)
+                if (n[k] < n[cut]) cut = k;
+            const Band rest{cut, bands[i].b};
+            bands[i].b = cut;
+            bands.insert(bands.begin() + i + 1, rest);
+        }
+    std::string out;
+    bool lost = false;
+    for (size_t i = 0; i < bands.size() && lines_ < 4; i++) {
+        if (bands[i].b - bands[i].a < px(12))
+            continue;
+        lines_++;
+        Rect lr;
+        lr.x = 0, lr.w = g.w, lr.y = bands[i].a - std::min(bands[i].a, px(9)), lr.h = std::min(g.h, bands[i].b + px(9)) - lr.y;
+        Gray lg;
+        if (!crop(g.px.data(), g.w, g.h, lr, &lg))
+            continue;
+        keep_line(&lg, bg, bands[i].a - lr.y, bands[i].b - lr.y);
+        blank_shield(&lg);
+        const std::string t = street_.read_words(lg, kStreetMin);
+        if (t.empty()) { lost = true; continue; }
+        if (lost) out += out.empty() ? "\u2026 " : " \u2026 ";
+        else if (!out.empty()) out += " ";
+        lost = false;
+        out += t;
+    }
+    if (lost && !out.empty()) out += " \u2026";
+    return out;
+}
+
 Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
 {
     angle_ = 0;
@@ -343,6 +516,7 @@ Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
     if (!crop(y, w, h, c_.plain, &g)) return none;
     const auto mm = std::minmax_element(g.px.begin(), g.px.end());
     if (*mm.second - *mm.first > 24) return none;   /* not the card's plain background */
+    const int bg = (*mm.first + *mm.second) / 2;
     if (*mm.first > 20 && *mm.second < 235) return none;   /* the card is black (night) or white (day), the map neither */
     std::vector<uint8_t> fg;
     if (!crop(y, w, h, c_.icon, &g) || !binarise_fg(g, &fg)) return none;
@@ -377,10 +551,8 @@ Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
         text_ = rec_.read_text(g);
         r.distance = parse_distance(text_);
     }
-    if (has_street_ && crop(y, w, h, c_.street, &g)) {
-        blank_shield(&g);
-        r.street = street_.read_words(g, kStreetMin);
-    }
+    if (has_street_)
+        r.street = read_street(y, w, h, bg);
     return r;
 }
 
@@ -490,6 +662,17 @@ std::string parse_remaining(const std::string &text)
     return "";
 }
 
+std::string parse_dist_left(const std::string &text)
+{
+    static const std::regex re("([0-9]{1,4}(?:[.,][0-9])?)\\s*(km|mi|ft|m)\\s*$");
+    std::smatch m;
+    if (!std::regex_search(text, m, re))
+        return "";
+    std::string n = m[1].str();
+    std::replace(n.begin(), n.end(), ',', '.');
+    return n + " " + m[2].str();
+}
+
 EtaReading read_eta(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p, const Templates *street)
 {
     EtaReading e;
@@ -514,7 +697,9 @@ EtaReading read_eta(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p
         for (unsigned d = lh * 3 / 4; d <= lh * 3 / 2 && top + d + lh <= h; d += step) {
             r.y = top + d;
             if (crop(y, w, h, r, &g)) {
-                e.remaining = parse_remaining(rec.read_text(g));
+                const std::string t = rec.read_text(g);
+                e.remaining = parse_remaining(t);
+                e.dist_left = e.remaining.empty() ? "" : parse_dist_left(t);
                 if (!e.remaining.empty())
                     break;
             }

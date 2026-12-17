@@ -29,7 +29,7 @@ const PLACES = {
 const WHITE = [0.97, 0.96, 0.98, 1], GREY = [0.66, 0.66, 0.69, 1];
 const LINE = [205, 198, 204, 255];
 const LINE_GAP = [237, 245];   // the line's break, px from its outer end
-const BOLD = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-\u00b0hpNmlbft';
+const BOLD = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.\u00b0hpNmlbft';
 const SHADE_R = 190;   // 1.8.2: the right side's, darker: the map's own names showed through the words
 const SHADE = 130;   // the shade's darkest, of 255: the map shows through, the text reads in daylight
 
@@ -126,8 +126,7 @@ class Vitals {
             this.layers.speed.set(String(v.kmh));
             this.vis(['backL', 'lineL', 'speed', 'unit'], true);
             const page = v.right ? v.right.page : '';
-            if (page && page !== this.shadeOf) { this.shadeOf = page; this.cr.set(this.layers.backR, Right.SHADES[page] || Right.SHADE); }
-            this.vis(['backR'], !!page);
+            this.vis(['backR'], !!page && page !== 'media');   // (the album picture darkens itself)
             this.right.draw(v.right);
         } else if (this.shown) {
             this.vis(Object.keys(this.layers), false);

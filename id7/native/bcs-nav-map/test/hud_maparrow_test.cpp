@@ -157,6 +157,49 @@ int main()
             const Reading r = CardReader(place_card(CardConfig(), p), &tpl).read(scr.data(), W, H);
             ok(name + ": card reads right (" + r.maneuver + ")", r.maneuver == "right");
         }
+        /* 1.8.2: the card pushed down by a menu, and a street in one to four lines (the road crops stacked under it) */
+        {
+            Templates street;
+            std::string lg2;
+            street.load_dir("hud-templates", &lg2, "str");
+            const char *names[4] = {"jalan-industri", "kl-seremban", "lebuh-pantai", "kl-seremban"};
+            const char *want[4] = {"Jalan Industri Batu Caves 1/3", "KL-Seremban Hwy", "Lebuh Pantai (E5)", "KL-Seremban Hwy"};
+            for (int lines = 1; lines <= 4; lines++)
+                for (int down : {0, 64, 130, 211}) {
+                    std::vector<uint8_t> scr((size_t)W * H, 46);   /* the night map's grey */
+                    if (down)   /* the menu: a lighter panel over the top */
+                        for (int yy = 0; yy < down - 4; yy++) std::fill(scr.begin() + (size_t)yy * W + 100, scr.begin() + (size_t)yy * W + 1700, (yy / 9) % 2 ? 70 : 96);
+                    const unsigned at = 1200, foot = 170 + 34 * (unsigned)lines;
+                    for (unsigned yy = 13; yy < foot; yy++)
+                        for (unsigned x = 0; x < 540; x++) {
+                            const unsigned src = yy < 120 ? yy : 120;
+                            scr[(size_t)(yy + down) * W + at + x] = yy < 120 ? card.px[(size_t)src * card.w + 16 + x] : 0;
+                        }
+                    std::string all;
+                    for (int i = 0; i < lines; i++) {
+                        Gray rd;
+                        if (!read_pgm(std::string("test/data/road-") + names[i] + ".pgm", &rd)) return 1;
+                        for (unsigned yy = 14; yy < 55; yy++)
+                            for (unsigned x = 0; x < rd.w - 2; x++) {
+                                uint8_t &q = scr[(size_t)(down + 124 + i * 34 + yy - 14) * W + at + 16 + x];
+                                q = std::max(q, rd.px[(size_t)yy * rd.w + x]);
+                            }
+                        all += (i ? " " : "") + std::string(want[i]);
+                    }
+                    Reading got;
+                    unsigned n = 0;
+                    std::vector<CardPlace> places = locate_cards(scr.data(), W, H);
+                    const CardPlace first = locate_card(scr.data(), W, H);
+                    if (first.found()) places.insert(places.begin(), first);
+                    for (const CardPlace &pl : places) {
+                        CardReader rr(place_card(CardConfig(), pl), &tpl, &street);
+                        got = rr.read(scr.data(), W, H), n = rr.lines();
+                        if (!got.maneuver.empty()) break;
+                    }
+                    ok("card " + std::to_string(down) + " px down, " + std::to_string(lines) + " lines: " + got.maneuver + ", " + std::to_string(n) + ", " + got.street,
+                       got.maneuver == "right" && n == (unsigned)lines && got.street == all);
+                }
+        }
         /* Waze's arrival box under the card, day and night (rendered in Inter: the plumbing, not SF Pro) */
         Templates st;
         std::string lg;
@@ -167,11 +210,13 @@ int main()
             const CardPlace ep = locate_card(eg.px.data(), eg.w, eg.h);
             const EtaReading e = read_eta(eg.px.data(), eg.w, eg.h, ep, &st);
             ok(std::string("eta ") + n + ": 11:25, 31 min (" + e.arrival + ", " + e.remaining + ")", e.arrival == "11:25" && e.remaining == "31 min");
+            ok(std::string("eta ") + n + ": the distance left (" + e.dist_left + ")", e.dist_left == "24 km");
         }
         ok("arrival: 11?25 arrival", parse_arrival("11?25 arrival") == "11:25");
         ok("arrival: 9.05 pm", parse_arrival("9.05 pm") == "21:05");
         ok("arrival: no time in a street", parse_arrival("Jalan SBC 7").empty());
         ok("remaining: 1 h 5 min", parse_remaining("1 h 5 min ? 80 km") == "1 h 05");
+        ok("distance left", parse_dist_left("31min?24km") == "24 km" && parse_dist_left("1h5min.1,5km") == "1.5 km" && parse_dist_left("2 min . 300 m") == "300 m" && parse_dist_left("31min").empty());
         ok("remaining: 31 min", parse_remaining("31 min ? 24 km") == "31 min");
         /* BCS NAV: a roundabout icon (a ring 10 px thick, the entry from below, an exit arm): found, its exit's way */
         for (int want : {90, -90, 0, 45}) {
@@ -203,6 +248,7 @@ int main()
         for (size_t i = 0; i < map.size(); i += 7) map[i] = 140;   /* Waze's day map, no card */
         ok("no card on the map: none found", !locate_card(map.data(), W, H).found());
         std::vector<uint8_t> night((size_t)W * H, 40);
+        ok("maps: no card further down either", locate_cards(map.data(), W, H).empty() && locate_cards(night.data(), W, H).empty());
         ok("night map (navy, luma 40): none found", !locate_card(night.data(), W, H).found());
     }
 
