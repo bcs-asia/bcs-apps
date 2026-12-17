@@ -3,7 +3,8 @@
 // stands in for ytfetch.py in test_ytd.js: argv = [ctl, 'fetch', '--cache-dir', c, ('--info', f,) '--', id, dir]. Logs its argv, env,
 // cwd, uid to <ctl>.log, writes the files as ytfetch.py does, then waits for <ctl> to say done or error.
 // <ctl> at start: "fail" = an error before audio is ready ("err:<msg>": that one; "gone": a refused video; "vp9": "vp9: ..." unless --avc1); "head" = audio_head (60 s) before the video, audio_ready
-// after it; "hold" = audio_head, audio_ready only once <ctl> says "full" or "done"; "dead" = an error before audio is ready, and
+// after it; "hold" = audio_head, audio_ready only once <ctl> says "full" or "done"; "whole" / "wholehold" = as head / hold, the
+// head being the whole file (whole: true), audio_more at 120 s; "wholelost" = as wholehold, the audio_ready another file's; "dead" = an error before audio is ready, and
 // one running dies at it too ("error": only one running); else audio_ready, no head.
 // serve: says warm, then runs the argv list read as the FIRST LINE of stdin (logged with served: true; stdin may stay open after it). extract: makes <dir>'s folder (as ytfetch.py does), writes <dir> = info.json.
 // update: logs its argv to <ctl>.update.log; <ctl>.update says what it finds: "new:<version>" (writes pyz/<version>/ytdlp.pyz
@@ -40,7 +41,7 @@ if (args[0] === 'extract') {
 const mode = () => { try { return fs.readFileSync(ctl, 'utf8').trim(); } catch (e) { return ''; } };
 const argOf = (n) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
 const stream = args.indexOf('--stream') >= 0, videoOnly = args.indexOf('--video-only') >= 0;
-const start = mode(), withHead = (start === 'head' || start === 'hold') && !videoOnly, spill = stream && start === 'spill';
+const start = mode(), whole = start.indexOf('whole') === 0, withHead = (start === 'head' || start === 'hold' || whole) && !videoOnly, spill = stream && start === 'spill';
 const fromMs = spill ? 0 : Number(argOf('--start-ms')) || 0;   // a spill fetches the whole video, from 0
 fs.writeFileSync(ctl + '.log', JSON.stringify({ argv: [ctl].concat(args), served: served, env: Object.keys(process.env), cwd: process.cwd(), uid: process.getuid(), pid: process.pid }));
 fs.writeFileSync(ctl + '.stdin', '');
@@ -52,7 +53,7 @@ try { const slow = Number(fs.readFileSync(ctl + '.slow', 'utf8')); if (slow > 0)
 if (spill) say({ ev: 'spill', why: 'test', dir: dir });
 if (stream && !served) readline.createInterface({ input: process.stdin }).on('line', stdinLine);   // (serve mode reads them already)
 let full = videoOnly, trimmed = false;
-const audioReady = () => { full = true; fs.renameSync(path.join(dir, 'audio.m4a.part'), path.join(dir, 'audio.m4a')); say({ ev: 'audio_ready', bytes: 1 }); };
+const audioReady = () => { full = true; fs.renameSync(path.join(dir, 'audio.m4a.part'), path.join(dir, 'audio.m4a')); say(Object.assign({ ev: 'audio_ready', bytes: 1 }, whole && start !== 'wholelost' ? { whole: true } : {})); };
 const failStart = () => { if (start === 'fail') { say({ ev: 'error', msg: 'boom' }); process.exit(1); } if (start === 'dead') { say({ ev: 'error', msg: 'HTTP 403' }); process.exit(1); } if (start === 'gone') { say({ ev: 'error', msg: 'Video unavailable' }); process.exit(1); } if (start.indexOf('err:') === 0) { say({ ev: 'error', msg: start.slice(4) }); process.exit(1); } if (start === 'vp9' && args.indexOf('--avc1') < 0) { say({ ev: 'error', msg: 'vp9: laced block' }); process.exit(1); } };
 const steps = [
     () => { fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ id: id, title: 'Fetched ' + id, channel: 'C', duration_s: 600 })); say({ ev: 'meta', title: 'Fetched ' + id, duration_s: 600 }); }
@@ -60,7 +61,7 @@ const steps = [
 if (stream && !spill) steps.push(() => { failStart(); if (!fs.existsSync(vdir)) fs.mkdirSync(vdir); say({ ev: 'stream', ahead_ms: 120000, behind_ms: behind, need: 5000000, video_bytes: 20000000, from_ms: fromMs, fragment: Math.floor(fromMs / 4000) + 1, fragments: 150, dir: vdir, stored: ram ? 'ram' : 'flash', codec: 'h264' }); });
 if (!videoOnly) steps.push(
     () => { failStart(); fs.writeFileSync(path.join(dir, 'audio.m4a.part'), 'a'); say({ ev: 'audio', pct: 50 }); },
-    () => { if (withHead) { fs.writeFileSync(path.join(dir, 'audio.head.m4a'), 'h'); say({ ev: 'audio_head', ms: 60000, bytes: 1 }); } else audioReady(); });
+    () => { if (withHead) { fs.writeFileSync(path.join(dir, 'audio.head.m4a'), 'h'); say(Object.assign({ ev: 'audio_head', ms: 60000, bytes: 1 }, whole ? { whole: true } : {})); if (whole) setTimeout(() => say({ ev: 'audio_more', ms: 120000 }), 30); } else audioReady(); });
 else steps.push(failStart);
 steps.push(
     () => { fs.writeFileSync(path.join(vdir, 'index.bin'), 'i'); fs.writeFileSync(path.join(vdir, 'video.h264.part'), 'v'); say({ ev: 'video', ms: fromMs + 5000, frames: 150, bytes: 1, pct: 8 }); },
@@ -69,7 +70,7 @@ let i = 0;
 const t = setInterval(() => {
     if (i < steps.length) return steps[i++]();
     const m = mode();
-    if (!full && (start === 'head' || m === 'full' || m === 'done')) audioReady();
+    if (!full && (start === 'head' || start === 'whole' || m === 'full' || m === 'done')) audioReady();
     if (m === 'trim' && !trimmed) { trimmed = true; say({ ev: 'trim', ms: 30000, bytes: 1048576 }); }
     if (m === 'done') { fs.renameSync(path.join(vdir, 'video.h264.part'), path.join(vdir, 'video.h264')); say({ ev: 'done' }); clearInterval(t); process.stdin.destroy(); }
     if (m === 'error' || m === 'dead') { say({ ev: 'error', msg: 'HTTP 403' }); process.exit(1); }

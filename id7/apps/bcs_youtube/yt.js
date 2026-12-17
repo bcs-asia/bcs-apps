@@ -203,10 +203,11 @@ class Model {
             this.searching = false; this.searchError = null;
             this.results = valid(m.items);
             this._prune();
-        } else if (m.ev === 'thumb' && m.big === true) {   // BCS: the loading screen's 640x360 picture (cap bigthumb)
+        } else if (m.ev === 'thumb' && m.big === true) {   // BCS: the loading screen's 480x270 picture (cap bigthumb)
             const buf = typeof m.rgba === 'string' ? Buffer.from(m.rgba, 'base64') : null;
-            if (!buf || m.w !== 640 || m.h !== 360 || buf.length !== 640 * 360 * 4 || m.id !== this.id) return;
-            this.bigThumb = { id: m.id, w: 640, h: 360, buf };
+            const size = m.w + 'x' + m.h;   // (640x360: a service before 0.5.21)
+            if (!buf || (size !== '480x270' && size !== '640x360') || buf.length !== m.w * m.h * 4 || m.id !== this.id) return;
+            this.bigThumb = { id: m.id, w: m.w, h: m.h, buf };
         } else if (m.ev === 'thumb') {
             if (typeof m.rgba !== 'string' || !this._known(m.id)) return;
             const w = m.w === undefined ? 160 : m.w, h = m.h === undefined ? 90 : m.h, buf = Buffer.from(m.rgba, 'base64');
@@ -377,7 +378,7 @@ class Model {
     /** a stream lookup ahead of a likely play (the daemon skips cached and fresh ones) */
     prefetch(id) { return this.connected && this._known(id) ? this.send({ cmd: 'prefetch', id }) : false; }
     /** the screens draw item id: its thumb asked once (until it comes, or the item goes), if not held; true when asked now */
-    /** BCS: the playing video's sharp 640x360 picture for its loading screen (cap bigthumb); one at a time */
+    /** BCS: the playing video's 480x270 picture for its loading screen (cap bigthumb); one at a time */
     wantBigThumb(id) {
         if (!this.can('bigthumb') || !this.connected || (this.bigThumb && this.bigThumb.id === id) || this.bigAsked === id) return false;
         this.bigAsked = id;

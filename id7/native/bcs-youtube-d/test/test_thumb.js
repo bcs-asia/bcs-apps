@@ -43,24 +43,27 @@ if (fs.existsSync(jt)) {
 } else console.log('skip progressive (no jpegtran)');
 assert.throws(() => thumbRgba(Buffer.from('<html>not a jpeg</html>')));
 
-// BCS --big: 640x360, averaged; a 4:3 source (sddefault, black bars) cut to its 16:9 middle
+// BCS --big: 480x270; a 4:3 source (hqdefault, black bars) cut to its 16:9 middle
 {
-    const bpx = (b, x, y) => { const i = (y * 640 + x) * 4; return [b[i], b[i + 1], b[i + 2], b[i + 3]]; };
-    const b1 = bigRgba(fs.readFileSync(jpeg(1280, 720, 'big.jpg')), 640, 360);
-    assert.strictEqual(b1.length, 921600, 'big length');
-    near(bpx(b1, 100, 180), [255, 0, 0, 255], 'big left'); near(bpx(b1, 540, 180), [0, 0, 255, 255], 'big right');
-    // 640x480 with black bars 60 rows top and bottom (as sddefault): the bars cut away
+    const bpx = (b, x, y) => { const i = (y * 480 + x) * 4; return [b[i], b[i + 1], b[i + 2], b[i + 3]]; };
+    const b1 = bigRgba(fs.readFileSync(jpeg(960, 540, 'big.jpg')), 480, 270);
+    assert.strictEqual(b1.length, 518400, 'big length');
+    near(bpx(b1, 100, 130), [255, 0, 0, 255], 'big left'); near(bpx(b1, 400, 130), [0, 0, 255, 255], 'big right');
+    // 480x360 with black bars 45 rows top and bottom (as hqdefault): the bars cut away
     const f43 = path.join(tmp, 'sd.jpg');
-    execFileSync(bin('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=640x360', '-vf', 'pad=640:480:0:60:black', '-frames:v', '1', '-q:v', '3', '-y', f43]);
-    const b2 = bigRgba(fs.readFileSync(f43), 640, 360);
-    near(bpx(b2, 320, 2), [255, 0, 0, 255], 'sddefault: no bar at the top'); near(bpx(b2, 320, 357), [255, 0, 0, 255], 'sddefault: none at the bottom');
-    console.log('ok big: 640x360 averaged, a 4:3 cut to its 16:9 middle');
+    execFileSync(bin('ffmpeg'), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=480x270', '-vf', 'pad=480:360:0:45:black', '-frames:v', '1', '-q:v', '3', '-y', f43]);
+    const b2 = bigRgba(fs.readFileSync(f43), 480, 270);
+    near(bpx(b2, 240, 2), [255, 0, 0, 255], 'hqdefault: no bar at the top'); near(bpx(b2, 240, 267), [255, 0, 0, 255], 'hqdefault: none at the bottom');
+    console.log('ok big: 480x270, a 4:3 cut to its 16:9 middle');
 }
 
 const cli = (args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'thumb.js')].concat(args), { env: {}, cwd: '/', maxBuffer: 1 << 22 });
 let r = cli(['bad']);
 assert.strictEqual(r.status, 1); assert.strictEqual(r.stdout.length, 0); assert.match(r.stderr.toString(), /^thumb: bad id\n$/);
 console.log('ok bad id');
+r = cli(['--many', 'bad', 'AAAAAAAAAA1', '--lease'].slice(0, 2)); // (no good id: nothing asked, nothing said)
+assert.strictEqual(r.status, 0); assert.strictEqual(r.stdout.length, 0);
+console.log('ok many: bad ids skipped');
 
 require('dns').lookup('i.ytimg.com', (e) => {
     if (e) { console.log('skip online (offline)'); return done(); }

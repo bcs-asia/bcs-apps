@@ -116,6 +116,17 @@ BCS TUBE 1.0.10 (iDrive 7), 2026-12-13:
   (K-pop by Hangul or its labels: HYBE, SMTOWN, JYP, YG, 1theK, Stone Music, Mnet...), the same script, the same
   artist a little (others of the kind welcome). A K-pop MV is followed by K-pop, C-pop by C-pop.
 
+BCS TUBE 1.0.16 (iDrive 7), service bcs-youtube-d 0.5.21, 2026-12-17:
+- No stop in the sound and picture some seconds into a video, when the cluster drew its card again. The player started on
+  audio.head.m4a (about the first minute) and was given audio.m4a with a second playFile once that was downloaded. Now the
+  file has its full size and header from the start and is filled in ahead of playback (ytfetch.py WholeAudio): one file, one
+  playFile. The old way stays for audio with no fragment index or over 300 fragments (about 50 min), for tables not
+  read in time (1.5 s), and, until the service restarts, after the player reports an error on such a file.
+- Lighter pictures: the loading screen's is 480x270 from hqdefault.jpg (was 640x360 from the 1280x720 hq720.jpg);
+  a page's tiles come up to 8 from one helper over kept connections (was a Node process and a connection each); the
+  helpers run at a lower priority than the video's start.
+- Not tested on a car: whether BMW's player reads further ahead than the 15 s kept between it and what is filled.
+
 BCS TUBE 1.0.15 (iDrive 7), service bcs-youtube-d 0.5.20, 2026-12-15:
 - Home pull to refresh shows new videos: the service reads up to 3 of YouTube's next Home pages in one refresh (until 24 videos not shown before; repeats left out), and the app keeps a list of what Home has shown (the last 600) - on a refresh new videos and shelves come first, shelves of only seen videos go. With nothing new left, Home loads from its start again.
 

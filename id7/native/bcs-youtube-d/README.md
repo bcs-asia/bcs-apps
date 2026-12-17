@@ -47,6 +47,10 @@ Every internet request runs as the daemon's fetch uid (below, "Internet: the fet
   waits for it; the head has it if it came in time, `audio.m4a` waits up to 5 s). No picture: no cover, no failure.
   Newer firmware's MediaPlayer reports what it read (`currentItemMetadata`, read-only: it has no setter): the daemon
   logs text values by their length only, so no title reaches a log report: `player metadata: TITLE(42 chars) ARTIST(12 chars) COVER_FILE(30 chars)` (`journalctl -u bcs-youtube-d | grep "player metadata"`).
+- BCS, since 0.5.21: where the audio has a fragment index, `audio.head.m4a` is the whole audio from the start (`audio_head`
+  says `whole: true`): full size, final header, filled in as it downloads (`audio_more {ms}`); `audio.m4a` is then a second
+  name of that file, and `audio_ready` changes nothing for the player. The head -> full switch below is the fallback
+  (`--no-whole`, a long video, the tables not read in time).
 - Head -> full: on `audio_ready` the daemon calls `playFile(audio.m4a)` on the live connection, then
   `setTime` at the clock (extrapolated from the last tick: ytdec keeps running) and deletes the head; the
   player's times and states between the two are ignored, and its times below the target for 3 s after.

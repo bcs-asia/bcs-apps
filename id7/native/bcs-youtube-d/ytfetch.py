@@ -51,6 +51,11 @@ DEFAULT_CHECK_ID = 'dQw4w9WgXcQ'  # 3:33, avc1 720p 25 fps, AAC-LC 140: public a
 AUDIO_FMT = 'ba[ext=m4a][acodec^=mp4a.40.2][format_note*=original]/ba[ext=m4a][acodec^=mp4a.40.2]/ba[ext=m4a]/ba'
 # audio: parallel Range requests (googlevideo paces each connection), in file order so the prefix grows first
 AUDIO_CONNS, AUDIO_FIRST, AUDIO_CHUNK = 4, 1 << 20, 2 << 20
+# BCS: the whole audio as one file from the start (WholeAudio): the player never changes file mid-play
+WHOLE_CONNS = 6         # parallel small requests for the fragments' sample tables
+WHOLE_FRAGS = 300       # ... for at most this many fragments (about 50 min of 10 s ones); longer: head, then audio.m4a
+WHOLE_GRACE_S = 1.5     # the tables not all there when the head is ready: waited for this long, then the head alone
+WHOLE_COVER_S = 1.0     # ... and the cover picture, which goes into the same header
 HEAD_MIN_MS = 60000  # audio.head.m4a covers at least this, and 1.5x the rest's estimated download time
 
 
@@ -457,9 +462,10 @@ def parse_sidx(b):
     return ts, ept, first, subs
 
 
-def stream_layout(get):
+def stream_layout(get, sap=True):
     """The DASH file's start (get(s, e): bytes s..e-1): moov, the time base (the first fragment's earliest pts, as
-    demux_video takes it from 0) and every fragment [(byte offset, start ms)]. None without a usable sidx."""
+    demux_video takes it from 0) and every fragment [(byte offset, start ms)]. None without a usable sidx (sap: each
+    fragment marked as starting on a keyframe; for audio it says nothing)."""
     head = get(0, HEAD_BYTES)
     boxes_at, i = {}, 0
     while True:
@@ -481,7 +487,7 @@ def stream_layout(get):
     tk = trak_info(moov)
     xs, xz = boxes_at[b'sidx']
     ts, ept, first, subs = parse_sidx(head[xs:xs + xz])
-    if ts != tk['ts'] or not subs or not all(s[2] for s in subs):
+    if ts != tk['ts'] or not subs or (sap and not all(s[2] for s in subs)):
         return None
     fs, fz = boxes_at[b'moof']
     samples, _ = parse_moof(head[fs:fs + fz], 0, tk['trex'])
@@ -1003,6 +1009,21 @@ def flat_moov(ts, stsd, durs, sizes, chunks, offsets, udta=b''):
     return box(b'moov', mvhd, box(b'trak', tkhd, mdia), udta)
 
 
+def flat_header(tk, durs, sizes, chunks, udta=b''):
+    """(ftyp + moov + the mdat's header, each chunk's offset in the file, the file's size) of a plain MP4"""
+    ftyp = box(b'ftyp', b'M4A ', struct.pack('>I', 0x200), b'M4A isomiso2')
+    head = len(ftyp) + len(flat_moov(tk['ts'], tk['stsd'], durs, sizes, chunks, [0] * len(chunks), udta)) + 8
+    offsets, o, i = [], head, 0
+    for _, k in chunks:
+        offsets.append(o)
+        o += sum(sizes[i:i + k])
+        i += k
+    moov = flat_moov(tk['ts'], tk['stsd'], durs, sizes, chunks, offsets, udta)
+    if o - head + 8 > 0xffffffff:
+        raise ValueError('audio: over 4 GB')
+    return ftyp + moov + struct.pack('>I4s', o - head + 8, b'mdat'), offsets, o
+
+
 def flatten_m4a(src, dst, limit=None, udta=b''):
     """Rewrite a fragmented (DASH) m4a as ftyp+moov+mdat; edit lists are dropped. Returns (dst size, ms).
     limit: only src[:limit] is written yet (the rest may be zeros): the samples entirely inside it; a plain
@@ -1053,19 +1074,9 @@ def flatten_m4a(src, dst, limit=None, udta=b''):
             dts = nd
         if not sizes:
             raise ValueError('audio: no samples')
-        ftyp = box(b'ftyp', b'M4A ', struct.pack('>I', 0x200), b'M4A isomiso2')
-        n = len(chunks)
-        head = len(ftyp) + len(flat_moov(tk['ts'], tk['stsd'], durs, sizes, chunks, [0] * n, udta)) + 8
-        offsets, o, i = [], head, 0
-        for _, k in chunks:
-            offsets.append(o)
-            o += sum(sizes[i:i + k])
-            i += k
-        moov2 = flat_moov(tk['ts'], tk['stsd'], durs, sizes, chunks, offsets, udta)
-        if o - head + 8 > 0xffffffff:
-            raise ValueError('audio: over 4 GB')
+        header, _, _ = flat_header(tk, durs, sizes, chunks, udta)
         with open(dst, 'wb') as g:
-            g.write(ftyp + moov2 + struct.pack('>I4s', o - head + 8, b'mdat'))
+            g.write(header)
             i = 0
             for at, k in chunks:
                 nbytes = sum(sizes[i:i + k])
@@ -1830,10 +1841,132 @@ def extract_cmd(a):
     return 0
 
 
-def audio_ranged(a, ya, info, meta, udta=lambda: b''):
+class WholeAudio:
+    """BCS: audio.m4a at its full size before it is downloaded. The player used to start on audio.head.m4a and was given
+    audio.m4a (a second playFile) some seconds later: the sound stopped for a moment, the picture with it, and the
+    cluster drew its card again. Here the header for the whole audio is written first - every sample's size, read from
+    the fragments' moof boxes (the sidx says where they are: some 2 kB each, in parallel, while the first MiB comes) -
+    and the sound is filled in behind it as it is downloaded, always ahead of playback. One file, one playFile.
+    The same bytes as flatten_m4a makes of the finished download. Any failure: the head, as before."""
+
+    def __init__(self, f, total):
+        self.f, self.total = f, total
+        self.ok, self.err = False, None
+        self.fd, self.k, self.ms, self.size = None, 0, 0, 0   # k: chunks filled in so far; ms: the sound they hold
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        try:
+            self._tables()
+            self.ok = True
+        except Exception as e:  # noqa: BLE001 - the head is played instead
+            self.err = str(e) or type(e).__name__
+
+    def _tables(self):
+        src = Source(self.f, None, timeout=8)
+        try:
+            lay = stream_layout(lambda s, e: src._once(s, min(e, self.total)), sap=False)
+            if lay is None or lay['end'] != self.total:
+                raise ValueError('no fragment index')
+            at = [off for off, _ in lay['frags']]
+            if len(at) > WHOLE_FRAGS:
+                raise ValueError(f'{len(at)} fragments')
+            ends, moofs = at[1:] + [self.total], [None] * len(at)
+            lock, st = threading.Lock(), {'next': 0, 'guess': 2560, 'err': None}
+
+            def work(conn):
+                try:
+                    while not st['err']:
+                        with lock:
+                            i = st['next']
+                            st['next'] += 1
+                        if i >= len(at):
+                            return
+                        b = conn._once(at[i], min(at[i] + st['guess'], ends[i]))
+                        size, t = struct.unpack_from('>I4s', b)
+                        if t != b'moof' or size < 8 or at[i] + size > ends[i]:
+                            raise ValueError('a fragment without its moof first')
+                        if size > len(b):
+                            b += conn._once(at[i] + len(b), at[i] + size)
+                            st['guess'] = max(st['guess'], size + 64)
+                        moofs[i] = b[:size]
+                except Exception as e:  # noqa: BLE001
+                    st['err'] = st['err'] or e
+                finally:
+                    conn.close()
+
+            conns = [src] + [Source(self.f, None, timeout=8) for _ in range(min(WHOLE_CONNS - 1, len(at) // 6))]
+            ts = [threading.Thread(target=work, args=(c,), daemon=True) for c in conns]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+        finally:
+            src.close()
+        if st['err'] or not all(moofs):
+            raise st['err'] or ValueError('moofs left')
+        self.tk = trak_info(lay['init'])
+        self.durs, self.sizes, self.chunks, dts, end = [], [], [], 0, None
+        for i, b in enumerate(moofs):
+            samples, nd = parse_moof(b, dts, self.tk['trex'])
+            for j, (off, sz, sdts, _, _) in enumerate(samples):
+                pos = at[i] + off
+                if pos + sz > ends[i]:
+                    raise ValueError('a sample past its fragment')
+                if self.chunks and pos == end:
+                    self.chunks[-1][1] += 1
+                else:
+                    self.chunks.append([pos, 1])
+                end = pos + sz
+                self.sizes.append(sz)
+                self.durs.append((samples[j + 1][2] if j + 1 < len(samples) else nd) - sdts)
+            dts = nd
+        if not self.sizes or min(self.durs) < 0:
+            raise ValueError('no samples, or out of order')
+
+    def ready(self, timeout):
+        self.thread.join(timeout)
+        return self.ok
+
+    def create(self, path, udta):
+        """the file at its full size: the header, then a hole the sound goes into"""
+        header, offsets, self.size = flat_header(self.tk, self.durs, self.sizes, self.chunks, udta)
+        self.fill, i, t = [], 0, 0   # (offset in src, offset here, bytes, the sound's ms at its end)
+        for (at, n), off in zip(self.chunks, offsets):
+            t += sum(self.durs[i:i + n])
+            self.fill.append((at, off, sum(self.sizes[i:i + n]), t * 1000 // self.tk['ts']))
+            i += n
+        self.fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        os.ftruncate(self.fd, self.size)
+        os.pwrite(self.fd, header, 0)
+
+    def advance(self, src, prefix):
+        """src[:prefix] is downloaded: the chunks that are whole in it"""
+        with open(src, 'rb') as f:
+            while self.k < len(self.fill) and self.fill[self.k][0] + self.fill[self.k][2] <= prefix:
+                at, off, n, ms = self.fill[self.k]
+                f.seek(at)
+                b = f.read(n)
+                if len(b) != n or os.pwrite(self.fd, b, off) != n:
+                    raise OSError('audio: short copy')
+                self.k, self.ms = self.k + 1, ms
+
+    def done(self):
+        return self.fd is not None and self.k == len(self.fill)
+
+    def close(self):
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+
+def audio_ranged(a, ya, info, meta, udta=lambda: b'', cover=None, res=None):
     """The audio format yt-dlp picks, fetched with ranged_get; audio.head.m4a + audio_head once the prefix
     covers max(HEAD_MIN_MS, 1.5x the rest's estimated time). None when the format is not plain https with a size.
-    udta(): the tags for the head (as far as known when it is written)."""
+    udta(): the tags for the head (as far as known when it is written).
+    BCS: audio.head.m4a is the whole audio when its tables came in time (WholeAudio; audio_head says whole: true, then
+    audio_more {ms} as it fills), complete at the end: res['whole'] is then its path. cover(s) waits for the picture."""
     f = ya.process_ie_result(copy.deepcopy(info), download=False)
     f = (f.get('requested_downloads') or [f])[0]
     total = f.get('filesize')
@@ -1844,7 +1977,8 @@ def audio_ranged(a, ya, info, meta, udta=lambda: b''):
     src = os.path.join(a.dir, 'audio.src.m4a')
     head, head_part = os.path.join(a.dir, 'audio.head.m4a'), os.path.join(a.dir, 'audio.head.m4a.part')
     dur_ms = (meta['duration_s'] or 0) * 1000
-    t0, tick, st = time.monotonic(), Throttle(), {'head': None}
+    t0, tick, st = time.monotonic(), Throttle(), {'head': None, 'whole': None}
+    tables = None if getattr(a, 'no_whole', False) or total <= AUDIO_FIRST else WholeAudio(f, total)
     # one connection until the head: four take the link from the video's start (measured: head 8 s, not 18 s)
     gate = threading.Event()
     # BCS: a resume (--start-ms P): the head must already hold P and HEAD_MIN_MS past it - a head from 0 alone made the
@@ -1861,6 +1995,12 @@ def audio_ranged(a, ya, info, meta, udta=lambda: b''):
             gate.set()
         if tick():
             emit(ev='audio', pct=min(100, round(done * 100 / total)))
+        if st['whole']:
+            was = st['whole'].ms
+            st['whole'].advance(src, prefix)
+            if st['whole'].ms != was:
+                emit(ev='audio_more', ms=st['whole'].ms)
+            return
         if st['head'] is not None or not prefix or prefix >= total:
             return
         rate = done / max(time.monotonic() - t0, 0.1)
@@ -1876,6 +2016,23 @@ def audio_ranged(a, ya, info, meta, udta=lambda: b''):
             gate.set()
             return
         if r[1] >= min(need, dur_ms or need):
+            if tables is not None and tables.ready(WHOLE_GRACE_S):
+                try:
+                    if cover:
+                        cover(WHOLE_COVER_S)
+                    tables.create(head_part, udta())
+                    tables.advance(src, prefix)
+                    os.replace(head_part, head)
+                    st['whole'], st['head'] = tables, tables.ms
+                    gate.set()
+                    emit(ev='audio_head', ms=tables.ms, bytes=tables.size, whole=True)
+                    return
+                except (ValueError, struct.error, OSError) as e:
+                    tables.close()
+                    tables.err = str(e)
+                    flatten_m4a(src, head_part, limit=prefix, udta=udta())
+            if tables is not None:
+                print(f"whole audio: {tables.err or 'tables not in time'}; the head first", file=sys.stderr, flush=True)
             os.replace(head_part, head)
             st['head'] = r[1]
             gate.set()
@@ -1885,10 +2042,14 @@ def audio_ranged(a, ya, info, meta, udta=lambda: b''):
     try:
         ranged_get(f['url'], f.get('http_headers') or {}, src, total, on_chunk, conns=AUDIO_CONNS, first=AUDIO_FIRST,
                    chunk=AUDIO_CHUNK, ctx=ctx, gate=gate)
+        if st['whole'] and st['whole'].done() and res is not None:
+            res['whole'] = head
     except BaseException:
         os.remove(src)  # yt-dlp's fallback would take this holed file for a finished download (continuedl)
         raise
     finally:
+        if st['whole']:
+            st['whole'].close()
         try:
             os.remove(head_part)
         except OSError:
@@ -2116,21 +2277,28 @@ def fetch(a):
 
     def audio():
         try:
-            src = None
+            src, res = None, {}
             try:
-                src = audio_ranged(a, ya, info, meta, udta)
+                src = audio_ranged(a, ya, info, meta, udta, cover=tc.join, res=res)
             except Exception as e:  # noqa: BLE001 - yt-dlp's own download, as before 0.2.1
                 print(f'ranged audio failed, yt-dlp downloads it: {e}', file=sys.stderr, flush=True)
             if src is None:
                 r = ya.process_ie_result(copy.deepcopy(info), download=True)
                 src = r['requested_downloads'][0]['filepath']
             part = os.path.join(a.dir, 'audio.m4a.part')
-            tc.join(timeout=5)
-            n, _ = flatten_m4a(src, part, udta=udta())
+            if res.get('whole'):   # BCS: the file the player is on, complete: audio.m4a is its second name
+                n = os.path.getsize(res['whole'])
+                try:
+                    os.link(res['whole'], part)
+                except OSError:
+                    shutil.copyfile(res['whole'], part)
+            else:
+                tc.join(timeout=5)
+                n, _ = flatten_m4a(src, part, udta=udta())
             os.replace(part, os.path.join(a.dir, 'audio.m4a'))
             os.remove(src)
             done_a['ok'] = True
-            emit(ev='audio_ready', bytes=n)
+            emit(ev='audio_ready', bytes=n, **({'whole': True} if res.get('whole') else {}))
         except BaseException as e:  # noqa: BLE001
             fail(f'audio: {ya.params["logger"].last or e}')
 
@@ -2610,6 +2778,7 @@ def main(argv=None):
     ap.add_argument('--video-dir', help='--stream: the RAM folder for the window (on the capped tmpfs)')
     ap.add_argument('--budget', type=int, default=0, help='bytes of RAM the stream may plan for (0: the tmpfs free)')
     ap.add_argument('--start-ms', type=int, default=0, help='--stream: from the fragment holding this point')
+    ap.add_argument('--no-whole', action='store_true', help='BCS: the audio as a head, then the full file (no WholeAudio)')
     ap.add_argument('--video-only', action='store_true', help='--stream: the audio is there already (a restart)')
     a = ap.parse_args(argv)
     if (a.start_ms or a.video_only or a.video_dir) and not a.stream:

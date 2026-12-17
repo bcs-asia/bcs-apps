@@ -1888,7 +1888,7 @@ async function wp5Frames(x) {
     console.log('ok   WP5 watch-next: the list done, the first related video plays after 5 s');
     {   // BCS: Up next - the picture pushed up opens the related list beside it; a row tapped plays it; X closes it
         parked(); await sleep(300);
-        {   // BCS loading screen: its sharp 640x360 picture asked (cap bigthumb), over the whole screen dimmed and on its card
+        {   // BCS loading screen: its 480x270 picture asked (cap bigthumb), over the whole screen dimmed and on its card
             // at 640x360 screen px; its text only at the font atlases' own pixel sizes (a resampled glyph is blurred)
             d.send({ ev: 'hello', service: '0.5.18', caps: ['health', 'related', 'hist', 'bigthumb'] }); await sleep(50);
             d.send({ ev: 'state', state: 'preparing', pct: 30, id: 'RELNEXT0001', title: 'A loading video' }); await sleep(80); await drawn();
@@ -1896,7 +1896,7 @@ async function wp5Frames(x) {
             const RP = require(path.join(hu.kitDir, 'record')).Recorder.prototype, rp = RP.picture, rt = RP.text, pics = [], sizes = [];
             RP.picture = function (pid, x, y, w, h) { pics.push([x, y, w, h]); return rp.apply(this, arguments); };
             RP.text = function (str, x, y, size) { sizes.push([String(str), size]); return rt.apply(this, arguments); };
-            d.send({ ev: 'thumb', id: 'RELNEXT0001', w: 640, h: 360, rgba: Buffer.alloc(640 * 360 * 4, 90).toString('base64'), big: true });
+            d.send({ ev: 'thumb', id: 'RELNEXT0001', w: 480, h: 270, rgba: Buffer.alloc(480 * 270 * 4, 90).toString('base64'), big: true });
             await sleep(120); await drawn();
             RP.picture = rp; RP.text = rt;
             const k = disp.place.scale, scr = (v) => Math.round(v * k);

@@ -25,8 +25,9 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 // pass through; no read bit, so nobody lists it (and the cache above is 0711: the video ids aren't listed either)
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
+const THUMB_BYTES = 230400;   // thumb.js's 320x180
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.20';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.21';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-14';
@@ -90,6 +91,7 @@ function defaults() {
         sponsorBlock: 'https://sponsor.ajay.app/api/skipSegments/',
         skip: ['sponsor', 'selfpromo', 'interaction', 'intro'], // SponsorBlock categories skipped (the play's own `skip` wins)
         sbCategories: ['sponsor', 'selfpromo', 'interaction', 'intro', 'outro', 'music_offtopic'], // looked up, sent in extras  // a prefetched stream lookup is used this long (ytfetch: 30 min, URLs: ~6 h)
+        wholeMarginMs: 15000, // BCS: the same on a whole file still filling (ytfetch WholeAudio): the player reads ahead
         headMarginMs: 1500,  // on the head file: wait for audio.m4a this close to the head's end
         tickGapMaxMs: 2000,  // no player time for longer = the car holds our sound: the clock stays where the times stopped
         audioRetryMs: 1000,  // the audio start (connect + playFile) failed: tried once more after this
@@ -1499,6 +1501,8 @@ function Daemon(o) {
     this.lastTickAt = 0;
     this.thumbQ = [Promise.resolve(), Promise.resolve(), Promise.resolve()];
     this.thumbN = 0;
+    this.thumbWait = [];   // BCS: {id, resolve, reject} for thumbPump
+    this.thumbJobs = 0;
     this.timers = [];
     this.ready = new Promise((r) => { this.readyResolve = r; }); // leftover check done
     this.audio = new Audio(this.opts, {
@@ -3100,9 +3104,9 @@ Daemon.prototype.thumb = async function (id) {
     if (!wh) { this.log('thumb ' + id + ': ' + data.length + ' bytes, not 160x90 or 320x180 RGBA'); return undefined; }
     return this.emit({ ev: 'thumb', id: id, w: wh[0], h: wh[1], rgba: data.toString('base64') });
 };
-// BCS: `thumb` {id, big: true} -> thumb{id, w: 640, h: 360, rgba, big: true}: the loading screen's sharp picture
-// (thumb.js --big: hq720 / sddefault averaged down), kept in thumbs/big/ (the last BIG_KEEP); none: nothing said
-const BIG_BYTES = 640 * 360 * 4, BIG_KEEP = 12;
+// BCS: `thumb` {id, big: true} -> thumb{id, w: 480, h: 270, rgba, big: true}: the loading screen's picture
+// (thumb.js --big: hqdefault's 16:9 middle; 640x360 from hq720 before 0.5.21, which held up the start), kept in thumbs/big/ (the last BIG_KEEP); none: nothing said
+const BIG_BYTES = 480 * 270 * 4, BIG_KEEP = 12;
 Daemon.prototype.bigThumb = async function (id) {
     if (!isVid(id)) return this.emit({ ev: 'error', msg: 'bad id' });
     const bdir = path.join(this.opts.cacheDir, 'thumbs', 'big'), bf = path.join(bdir, id + '.rgba');
@@ -3120,7 +3124,54 @@ Daemon.prototype.bigThumb = async function (id) {
             old.forEach((o) => { try { fs.unlinkSync(path.join(bdir, o.f)); } catch (e) { /* gone */ } });
         } catch (e) { this.log('big thumb cache: ' + e.message); }
     }
-    return this.emit({ ev: 'thumb', id: id, w: 640, h: 360, rgba: data.toString('base64'), big: true });
+    return this.emit({ ev: 'thumb', id: id, w: 480, h: 270, rgba: data.toString('base64'), big: true });
+};
+// BCS: the thumbs waiting, up to THUMB_BATCH in one helper (thumb.js --many: one Node start and one kept connection for
+// a page's tiles, not one each), at most THUMB_JOBS helpers at once; each answers as soon as its picture is there
+const THUMB_BATCH = 8, THUMB_JOBS = 2;
+Daemon.prototype.thumbAsk = function (id) {
+    return new Promise((resolve, reject) => {
+        this.thumbWait.push({ id: id, resolve: resolve, reject: reject });
+        setTimeout(() => this.thumbPump(), 10);   // (a page asks for its tiles in one go: together)
+    });
+};
+Daemon.prototype.thumbPump = function () {
+    while (this.thumbJobs < THUMB_JOBS && this.thumbWait.length) {
+        const some = this.thumbWait.splice(0, THUMB_BATCH), next = () => { this.thumbJobs--; this.thumbPump(); };
+        this.thumbJobs++;
+        const p = some.length === 1 ? this.thumbFetch([some[0].id], THUMB_BYTES).then(some[0].resolve) : this.thumbMany(some);
+        p.catch((e) => some.forEach((x) => x.reject(e))).then(next);   // (those answered already: no effect)
+    }
+};
+// thumb.js --many <ids>: a record a picture, as each comes: its id (11 bytes), its length (u32, 0: none), its RGBA
+Daemon.prototype.thumbMany = function (some) {
+    return new Promise((resolve, reject) => {
+        const child = this.spawnFetchUid(this.opts.thumbCmd, ['--many'].concat(some.map((x) => x.id))), err = [];
+        let parts = [], size = 0, timer = null;
+        const alive = () => { clearTimeout(timer); timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch (e) { /* gone */ } }, 10000); };
+        alive();
+        child.stdout.on('data', (d) => {
+            alive();
+            parts.push(d); size += d.length;
+            while (size >= 15) {
+                if (parts[0].length < 15) parts = [Buffer.concat(parts)];
+                const n = parts[0].readUInt32BE(11);
+                if (n !== 0 && n !== THUMB_BYTES) { try { child.kill('SIGKILL'); } catch (e) { /* gone */ } return; }
+                if (size < 15 + n) return;
+                const b = parts.length > 1 ? Buffer.concat(parts) : parts[0], id = b.toString('latin1', 0, 11);
+                parts = [b.slice(15 + n)]; size -= 15 + n;
+                some.filter((x) => x.id === id).forEach((x) => (n ? x.resolve(Buffer.from(b.slice(15, 15 + n))) : x.reject(new Error('no picture'))));
+            }
+        });
+        child.stderr.on('data', (d) => { if (err.length < 8) err.push(d); });
+        child.on('error', (e) => { clearTimeout(timer); reject(e); });
+        child.on('close', (code, sig) => {
+            clearTimeout(timer);
+            if (err.length) this.log('thumbs: ' + Buffer.concat(err).toString('utf8', 0, 400).trim().replace(/\n/g, '; '));
+            reject(new Error('thumb helper ' + (sig || 'exit ' + code)));   // (for those it never answered)
+            resolve();
+        });
+    });
 };
 // id's thumb: the cached one, else fetched (thumb.js) and kept in thumbs/ (a download's stays there, offline too)
 Daemon.prototype.thumbData = async function (id) {
@@ -3128,11 +3179,7 @@ Daemon.prototype.thumbData = async function (id) {
     const read = (f) => readFetchFile(f, (n) => !!THUMB_SIZES[n]);   // the video folder's is the fetch uid's
     let data = read(path.join(this.opts.cacheDir, id, 'thumb.rgba')) || read(tf);
     if (data) return data;
-    // at most 3 helpers at once: each is a Node 22 process, and a page asks for 20 thumbs
-    const i = this.thumbN++ % this.thumbQ.length;
-    const p = this.thumbQ[i].then(() => this.thumbFetch([id], 230400));
-    this.thumbQ[i] = p.catch(() => {});
-    data = await p;
+    data = await this.thumbAsk(id);
     try { mkdirp(tdir); fs.chmodSync(tdir, 0o700); fs.writeFileSync(tf, data, { mode: 0o600 }); this.pruneThumbs(tdir); } catch (e) { this.log('thumb cache: ' + e.message); }
     return data;
 };
@@ -3259,7 +3306,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
         // never connect before the leftover sweep; a car without the services: the line that says so
         await withTimeout(this.ready, 10000, 'audio service').catch((e) => { throw this.audio.unsupported ? new Error(this.audio.unsupported) : e; });
         if (gen !== this.gen) return undefined;
-        if (headMs !== null && !this.fullReady) this.head = { ms: headMs };
+        if (headMs !== null && !this.fullReady) this.head = { ms: Math.max(headMs, this.cur.wholeMs || 0), whole: !!this.cur.whole };
         if (own.paused) { // paused while it started (a paused quality restart): no sound until resume starts it at ms
             if (this.restart === own) this.restart = null;
             this.paused = true;
@@ -3286,7 +3333,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
 // asked again after each of audioBusyWaitsMs (10 s in all). gen: the play or resume it belongs to, gone stale -> the
 // error as it is, nothing asked again
 Daemon.prototype.startAudio = async function (file, gen) {
-    this.headFile = path.basename(file) === 'audio.head.m4a'; // the player's file: paused on the head, onFullAudio drops `head` first
+    this.headFile = path.basename(file) === 'audio.head.m4a' && !(this.head && this.head.whole); // the player's file: paused on the head, onFullAudio drops `head` first
     let size = '?';
     try { size = fs.statSync(file).size; } catch (e) { /* missing: playFile says so */ }
     this.log('audio: ' + path.basename(file) + ' (' + size + ' B) to the player');
@@ -3304,6 +3351,18 @@ Daemon.prototype.startAudio = async function (file, gen) {
         }
     }
 };
+// BCS: how far the head may be played. A whole file (audio.head.m4a at its full size, filled in as it downloads) ends
+// where it is filled, less what the player reads ahead.
+Daemon.prototype.headEnd = function () {
+    return this.head.ms - (this.head.whole ? this.opts.wholeMarginMs : this.opts.headMarginMs);
+};
+// the file the player is on will not be filled any further (its fetch ended): a head from here on, audio.m4a another file
+Daemon.prototype.unwhole = function () {
+    if (!this.cur || !this.cur.whole) return;
+    this.cur.whole = false;
+    this.cur.wholeMs = 0;
+    if (this.head && this.head.whole) this.head = { ms: Math.max(0, this.headEnd()), whole: false };
+};
 // audio.m4a is complete. On the head: switch now; paused: resume() switches (as after a STOP mid-file)
 Daemon.prototype.onFullAudio = function () {
     this.fullReady = true;
@@ -3320,6 +3379,12 @@ Daemon.prototype.onFullAudio = function () {
 // Waiting (waitFull stopped the player): audio.m4a on a new connection instead, as resume() does - the stopped player
 // ignores playFile on its own (car, 2026-11-20: replay OK, then no tick, the clock frozen at a quality restart's place).
 Daemon.prototype.switchToFull = async function () {
+    // BCS: the player is on that very file (WholeAudio): nothing to change, no gap in the sound, no new cluster card
+    if (this.head.whole && !this.headWait) {
+        this.log('audio: all there at ' + this.elapsed + ', the same file plays on');
+        this.head = null;
+        return undefined;
+    }
     if (this.headWait) {
         this.log('audio: head -> full at ' + this.elapsed + ' (waiting)');
         this.stoppedAt = this.elapsed;
@@ -3405,6 +3470,8 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
         const sargs = !stream ? [] : ['--stream', this.opts.streamAheadMs + ',' + this.opts.streamBehindMs]
             .concat(vram ? ['--video-dir', vram, '--budget', String(this.opts.ramBudget)] : [], startMs > 0 ? ['--start-ms', String(startMs)] : [],
                 at && at.videoOnly ? ['--video-only'] : []);
+        if (!at || !at.videoOnly) this.unwhole();
+        if (this.wholeOff) sargs.push('--no-whole');
         const child = this.spawnJob(['fetch', '--cache-dir', this.ytc(), '--height', String(this.cur.height || 720)].concat(this.avc1Only ? ['--avc1'] : [], info, sargs, this.pyzArgs(), ['--', id, dir]));
         if (child.stdin) child.stdin.on('error', () => { /* it ended: close says */ });
         this.fetcher = child;
@@ -3467,10 +3534,18 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
                 if (m.duration_s > 0) this.cur.durationMs = m.duration_s * 1000;
                 if (Array.isArray(m.chapters)) this.cur.chapters = m.chapters;
             } else if (m.ev === 'audio') pct(0.7 * (Number(m.pct) || 0));
-            else if (m.ev === 'audio_head' && Number(m.ms) > 0) { if (head === null) { head = Number(m.ms); pct(70); } }
+            else if (m.ev === 'audio_head' && Number(m.ms) > 0) {
+                if (head === null) {
+                    head = Number(m.ms); pct(70);
+                    if (m.whole === true && !started) { c.whole = true; c.wholeMs = head; }
+                }
+            } else if (m.ev === 'audio_more') {   // BCS: the whole file is filled this far
+                if (c.whole && Number(m.ms) > 0) { c.wholeMs = Number(m.ms); if (this.head && this.head.whole) this.head.ms = c.wholeMs; }
+            }
             else if (m.ev === 'audio_ready') {
                 audio = true;
                 pct(70);
+                if (m.whole !== true) this.unwhole();
                 if (started) this.onFullAudio();
                 else this.fullReady = true;
             }
@@ -3613,7 +3688,7 @@ Daemon.prototype.stop = async function (reason) {
         const p = this.cur && this.pos && this.pos[this.cur.id];
         if (this.cur && this.cur.track) this.ping(this.cur, true, !!(p && p.done));
     }
-    const g = ++this.gen;
+    const g = ++this.gen, whole = this.cur && this.cur.whole ? this.cur.dir : null;
     if (reason && this.loop === 'carried') this.loop = false;   // a loop carried over a reconnect: that video's only
     // a replay still waiting for its file's first tick (a resume, a loop) ends here: left waiting, the next play's first
     // tick (the one that takes it to its resume point) would only wake it
@@ -3621,6 +3696,8 @@ Daemon.prototype.stop = async function (reason) {
     this.ticking = false;
     this.killYtdec();
     await Promise.all([this.audio.release(), this.stopFetch()]);
+    // BCS: a whole file's first name goes (audio.m4a is the same file; a download keeps that one)
+    if (whole && g === this.gen) { try { fs.unlinkSync(path.join(whole, 'audio.head.m4a')); } catch (e) { /* gone */ } }
     if (g !== this.gen) return;   // another stop or a play came in while this one waited: the late tail would wipe it
     if (reason) {
         this.setState(reason);
@@ -3696,7 +3773,7 @@ Daemon.prototype.resume = async function () {
     if (this.headWait) return; // still past the head: ytdec and the player stay paused until the switch
     // paused past the head before its first tick (a deep resume, HKYYWJ 2026-11-28): the head replayed there got a setTime
     // past its end, then ITEM_UNPLAYABLE. Wait for audio.m4a as a seek there would
-    if (this.head && this.stoppedAt > this.head.ms - this.opts.headMarginMs) return this.waitFull(this.stoppedAt);
+    if (this.head && this.stoppedAt > this.headEnd()) return this.waitFull(this.stoppedAt);
     if (this.stoppedAt !== null && this.stoppedAt !== undefined) return this.replayAt('resume'); // the player stopped mid-file
     this.toYtdec('resume');
     await this.audio.button('PLAY');
@@ -3804,7 +3881,7 @@ Daemon.prototype.seek = async function (ms) {
     }
     // shortcut: once waiting, a seek back into the head still waits for audio.m4a (a few s), simpler than replaying the head
     if (this.headWait) return this.checkBuffering();
-    if (this.head && !this.switching && ms > this.head.ms - this.opts.headMarginMs) return this.waitFull(ms);
+    if (this.head && !this.switching && ms > this.headEnd()) return this.waitFull(ms);
     this.checkBuffering();
     if (this.stoppedAt !== null && this.stoppedAt !== undefined) { this.stoppedAt = ms; return undefined; } // resume() replays there
     await this.audio.seek(ms);
@@ -3898,7 +3975,7 @@ Daemon.prototype.onTime = function (v) {
     this.elapsed = v.elapsed;
     this.lastTickAt = Date.now();
     this.total = this.head || this.headFile ? (this.cur.durationMs || v.total) : v.total; // the head's own total is ~60 s
-    if (this.head && !this.fullReady && v.elapsed >= this.head.ms - this.opts.headMarginMs) {
+    if (this.head && !this.fullReady && v.elapsed >= this.headEnd()) {
         this.waitFull(v.elapsed).catch((e) => this.log(e));
         return;
     }
@@ -3982,6 +4059,10 @@ const UNDERRUN_MAX = 3;
 Daemon.prototype.onPlaybackError = function (v) {
     if (!this.ticking) return undefined;
     const msg = 'playback error ' + JSON.stringify(v);
+    if (this.head && this.head.whole && !this.wholeOff) {   // BCS: not to this car's player's liking: heads again until a restart
+        this.wholeOff = true;
+        this.log('audio: an error on a file still filling: the head and audio.m4a apart from the next video on');
+    }
     const fail = (m) => this.failPlayback(m).catch((e) => this.log(e));
     if (/ITEM_UNPLAYABLE/.test(msg) && this.cur && !this.cur.unplayableRetried && !this.total && !this.paused &&
         !this.headWait && !this.switching && !this.recovering && !this.replayingNow()) {

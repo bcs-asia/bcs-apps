@@ -1520,6 +1520,70 @@ async function main() {
         await stopIdle();
     });
 
+    await t('BCS whole: the file filled while it plays - audio_ready changes nothing: one playFile, no setTime, the same sound', async () => {
+        const id = 'FFFFFFFFFW1';
+        await headPlay(id, 'wholehold');
+        assert.strictEqual(path.basename(called('playFile')[0].a.path), 'audio.head.m4a');
+        assert.strictEqual(d.headFile, false, 'its total is the video\'s');
+        await waitUntil(() => d.head && d.head.ms === 120000);
+        tick(58600); tick(90000);   // past the first 60 s: filled further by now
+        assert.strictEqual(d.headWait, false);
+        fs.writeFileSync(ctl, 'full');
+        await waitUntil(() => d.fullReady && !d.head);
+        await sleep(200);
+        tick(91000);
+        assert.strictEqual(called('playFile').length, 1, 'never a second file');
+        assert.strictEqual(called('createPlaylist').length, 1, 'the cluster told once');
+        assert.strictEqual(called('setTime').length, 0);
+        assert.strictEqual(called('connect').length, 1);
+        assert.deepStrictEqual(ytdecIns(), [], 'the picture never paused');
+        assert.strictEqual(d.elapsed, 91000);
+        c.send({ cmd: 'seek', ms: 300000 });
+        await waitUntil(() => called('setTime').length === 1);
+        assert.strictEqual(called('playFile').length, 1, 'a seek stays in it');
+        await stopIdle();
+    });
+
+    await t('BCS whole: a seek or the clock near what is filled waits for the rest, then audio.m4a on a new connection', async () => {
+        await headPlay('FFFFFFFFFW2', 'wholehold');
+        await waitUntil(() => d.head && d.head.ms === 120000);
+        tick(104000);
+        assert.strictEqual(d.headWait, false);
+        tick(105500);   // 15 s before the end of what is filled
+        assert.strictEqual(d.headWait, true);
+        fs.writeFileSync(ctl, 'done');
+        await waitUntil(() => called('playFile').length === 2);
+        assert.strictEqual(path.basename(called('playFile')[1].a.path), 'audio.m4a');
+        tick(300);
+        await waitUntil(() => called('setTime').length === 1);
+        assert.strictEqual(called('setTime')[0].a.newTimeElapsed, 105500);
+        await stopIdle();
+    });
+
+    await t('BCS whole: the download ends in another file (yt-dlp\'s fallback): switched to as from a head', async () => {
+        await headPlay('FFFFFFFFFW3', 'wholelost');
+        tick(20000);
+        fs.writeFileSync(ctl, 'full');
+        await waitUntil(() => called('setTime').length === 1);
+        assert.deepStrictEqual(called('playFile').map((x) => path.basename(x.a.path)), ['audio.head.m4a', 'audio.m4a']);
+        await stopIdle();
+    });
+
+    await t('BCS whole: an error on it - heads again from the next video on (--no-whole)', async () => {
+        await headPlay('FFFFFFFFFW4', 'wholehold');
+        tick(20000);
+        subs.playbackErrorEvent({ event: 'ITEM_BUFFER_UNDERRUN' });
+        await waitUntil(() => d.headWait);
+        fs.writeFileSync(ctl, 'full');
+        await waitUntil(() => called('playFile').length === 2);
+        tick(0);
+        await stopIdle();
+        await headPlay('FFFFFFFFFW5', 'hold');
+        assert.ok(JSON.parse(fs.readFileSync(ctl + '.log', 'utf8')).argv.indexOf('--no-whole') > 0);
+        d.wholeOff = false;
+        await stopIdle();
+    });
+
     await t('head: total is the video\'s (meta), not the head file\'s; switch seeks to the extrapolated clock; stale times after it ignored', async () => {
         const id = 'FFFFFFFFFH2';
         await headPlay(id, 'hold');
@@ -2409,7 +2473,7 @@ async function main() {
             fs.writeFileSync(f, ''); fs.utimesSync(f, tm, tm);
         }
         evs.length = 0;
-        await Promise.all([d3.thumb('NNNNNNNNNN1'), d3.thumb('ZZZZZZZZZZZ'), d3.thumb('SSSSSSSSSS1')]);
+        await d3.thumb('NNNNNNNNNN1'); await d3.thumb('ZZZZZZZZZZZ'); await d3.thumb('SSSSSSSSSS1');
         assert.deepStrictEqual(sizes(), [['NNNNNNNNNN1', 320, 180, 230400]]);
         assert.ok(logs.some((m) => /ZZZZZZZZZZZ: thumb helper exit 1, 0 bytes: no thumbnail/.test(m)));
         assert.ok(logs.some((m) => /SSSSSSSSSS1: thumb helper exit 0, 1000 bytes/.test(m)));
@@ -2425,6 +2489,15 @@ async function main() {
         await d3.thumb('NNNNNNNNNN1');
         assert.deepStrictEqual(sizes(), [['NNNNNNNNNN1', 320, 180, 230400]]);
         assert.ok(!fs.existsSync(tlog), 'from thumbs/: no helper');
+        // BCS: a page's tiles together, 8 a helper; each its own picture, one without none, the others unharmed
+        evs.length = 0;
+        const page = []; for (let i = 0; i < 19; i++) page.push((i === 3 ? 'Z' : 'M') + 'ANYANYAN' + (i < 10 ? '0' + i : i));
+        await Promise.all(page.map((v) => d3.thumb(v)));
+        assert.deepStrictEqual(fs.readFileSync(tlog, 'utf8').split('\n').filter(Boolean).map((x) => JSON.parse(x).many.length).sort(), [3, 8, 8]);
+        assert.deepStrictEqual(sizes().map((x) => x[0]).sort(), page.filter((v) => v[0] !== 'Z').sort());
+        assert.ok(evs.every((e) => Buffer.from(e.rgba, 'base64')[1000] === e.id.charCodeAt(10)), 'each its own');
+        await waitUntil(() => d3.thumbJobs === 0);
+        fs.unlinkSync(tlog);
         assert.ok(listCache(cache).every((x) => x.id !== 'thumbs'), 'thumbs/ is not a video');
         fs.readdirSync(tdir).forEach((n) => fs.unlinkSync(path.join(tdir, n))); fs.rmdirSync(tdir);
         ['TTTTTTTTTT1', 'TTTTTTTTTT2'].forEach((v) => { fs.unlinkSync(path.join(cache, v, 'thumb.rgba')); fs.rmdirSync(path.join(cache, v)); });

@@ -516,6 +516,87 @@ class Ranged(unittest.TestCase, Pipeline):
             self.srv.ranges = True
         self.assertIsNone(ytfetch.audio_ranged(a, Ya(), dict(info, filesize=None), {'duration_s': 60}))
 
+    def no_mfra(self, f):
+        """ffmpeg's own index at the end goes: YouTube's files end with the last fragment, as the sidx says"""
+        with open(f, 'rb+') as g:
+            g.seek(-4, 2)
+            g.truncate(os.path.getsize(f) - struct.unpack('>I', g.read(4))[0])
+
+    def whole(self, srcf=None, **at):
+        """audio_ranged against the server, small chunks: (events, folder, src, res)"""
+        out, res = tempfile.mkdtemp(dir=self.tmp), {}
+        with open(srcf, 'rb') as f:
+            data = f.read()
+        info = {'protocol': 'http', 'filesize': len(data), 'url': self.url, 'http_headers': {}}
+
+        class Ya:
+            def process_ie_result(self, i, download):
+                return dict(i)
+        buf = io.StringIO()
+        old = (ytfetch._out, ytfetch.HEAD_MIN_MS, ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK, self.srv.data)
+        ytfetch._out, ytfetch.HEAD_MIN_MS, self.srv.data = buf, 10000, data
+        ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK = 250000, 60000
+        snap, real = {}, os.replace
+
+        def replace(a, b):   # the file as the player first gets it
+            real(a, b)
+            if b.endswith('audio.head.m4a'):
+                with open(b, 'rb') as f:
+                    snap['head'] = f.read()
+                snap['ino'] = os.stat(b).st_ino
+        ytfetch.os.replace = replace
+        try:
+            a = type('A', (), dict(dir=out, **at))()
+            src = ytfetch.audio_ranged(a, Ya(), info, {'duration_s': 60}, lambda: ytfetch.tags_udta('T', 'C'), res=res)
+        finally:
+            ytfetch.os.replace = real
+            ytfetch._out, ytfetch.HEAD_MIN_MS, ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK, self.srv.data = old
+        return [json.loads(x) for x in buf.getvalue().splitlines()], out, src, res, snap
+
+    def test_whole_audio(self):
+        """BCS: with a fragment index the head is the whole audio from the start, filled in as it comes: at the end the
+        very bytes flatten_m4a makes of the download, in the same file the player opened"""
+        dash = os.path.join(self.tmp, 'dash.m4a')
+        ff('-i', clip(TMP), '-map', '0:a:0', '-c', 'copy', '-frag_duration', '5000000', '-movflags',
+           '+dash+global_sidx+empty_moov+default_base_moof', dash)
+        self.no_mfra(dash)
+        evs, out, src, res, snap = self.whole(dash)
+        heads = [e for e in evs if e['ev'] == 'audio_head']
+        self.assertEqual(len(heads), 1, evs)
+        self.assertIs(heads[0].get('whole'), True, evs)
+        more = [e['ms'] for e in evs if e['ev'] == 'audio_more']
+        self.assertTrue(more and more == sorted(more) and more[0] > heads[0]['ms'] and more[-1] >= 59000, more)
+        head, flat = os.path.join(out, 'audio.head.m4a'), os.path.join(out, 'flat.m4a')
+        self.assertEqual(res, {'whole': head})
+        self.assertEqual(os.stat(head).st_ino, snap['ino'], 'the file the player has open')
+        ytfetch.flatten_m4a(src, flat, udta=ytfetch.tags_udta('T', 'C'))
+        with open(head, 'rb') as f, open(flat, 'rb') as g:
+            done, want = f.read(), g.read()
+        self.assertEqual(done, want)
+        # as first handed over: full size, the header final, the sound right up to what audio_head says, zeros after
+        self.assertEqual(len(snap['head']), len(want))
+        n = next(i for i in range(len(want)) if snap['head'][i] != want[i])
+        first = os.path.join(out, 'first.m4a')
+        with open(first, 'wb') as f:
+            f.write(snap['head'])
+        ok = subprocess.run([FF, '-v', 'error', '-xerror', '-t', str(heads[0]['ms'] / 1000 - 1), '-i', first, '-f', 'null', '-'],
+                            capture_output=True, text=True)
+        self.assertEqual((ok.returncode, ok.stderr), (0, ''), n)
+        self.assertEqual(packets(first, 'a:0'), packets(flat, 'a:0'), 'every sample is in the header from the start')
+
+    def test_whole_audio_resume_and_off(self):
+        dash = os.path.join(self.tmp, 'dash2.m4a')
+        ff('-i', clip(TMP), '-map', '0:a:0', '-c', 'copy', '-frag_duration', '5000000', '-movflags',
+           '+dash+global_sidx+empty_moov+default_base_moof', dash)
+        self.no_mfra(dash)
+        evs, _, _, res, _ = self.whole(dash, start_ms=30000)
+        h = next(e for e in evs if e['ev'] == 'audio_head')
+        self.assertTrue(h.get('whole') and h['ms'] >= 40000 and res, evs)
+        evs, _, _, res, _ = self.whole(dash, no_whole=True)
+        self.assertFalse(res or any(e.get('whole') for e in evs))
+        evs, _, _, res, _ = self.whole(self.a)   # no index: a head
+        self.assertTrue(any(e['ev'] == 'audio_head' and 'whole' not in e for e in evs) and not res, evs)
+
     def test_audio_ranged_resume_head_holds_the_resume_point(self):
         # BCS: a resume (--start-ms) - the head holds the resume point and HEAD_MIN_MS past it, so the player does not
         # wait at it for the whole audio; near the end it is a head as from 0 (the service plays such a video again)

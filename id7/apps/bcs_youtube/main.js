@@ -2094,7 +2094,7 @@ mgu.run({
             // BCS: loading - the video's thumbnail over the whole screen, dimmed, under everything else
             const loadTh = model.state === 'preparing' && model.id ? (model.thumbs[model.id] || (model.wantThumb(model.id), null)) : null;
             const loadPic = loadTh && cv.place ? slot(model.id, loadTh) : null;
-            // BCS: and its sharp 640x360 picture (cap bigthumb) for the card, and for the background when it has come
+            // BCS: and its 480x270 picture (cap bigthumb) for the card, and for the background when it has come
             if (model.state === 'preparing' && model.id) model.wantBigThumb(model.id);
             const bigTh = model.state === 'preparing' && model.bigThumb && model.bigThumb.id === model.id ? model.bigThumb : null;
             const bigPic = bigTh && cv.place ? slot('big:' + model.id, bigTh) : null;
@@ -2187,7 +2187,7 @@ mgu.run({
                 // BCS: what is loading - its thumbnail (the ring over it), the title, the channel and the length beside it
                 const p = Math.max(0, Math.min(100, model.pct || 0)), it = model.item(model.id) || {};
                 const ty = 112, by2 = SH - 62;
-                // BCS: sharp - the card is 640x360 screen pixels when it fits (its picture 1:1, at whole pixels); the text at
+                // BCS: sharp - the card is 640x360 screen pixels when it fits (at whole pixels); the text at
                 // the font atlases' own pixel sizes (44 / 48 for Chinese and Korean, 32, 24), so no glyph is resampled
                 const snap = (n) => Math.round(n * s) / s, px = (n) => (n - 0.01) / s;
                 const fitW = Math.min(Math.round(SW * 0.38), Math.floor(Math.max(96, by2 - 54 - ty) * 16 / 9));
