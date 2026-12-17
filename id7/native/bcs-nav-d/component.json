@@ -1,7 +1,7 @@
 {
   "id": "bcs-nav-d",
   "kind": "tool",
-  "version": "0.6.3",
+  "version": "0.8.0",
   "license": "GPL-3.0-or-later",
   "title": "BCS NAV service",
   "description": "The car side of BCS NAV: the phone's map full size between the cluster's dials, the turn card and arrival time on the HUD, BCS TUBE's picture on the cluster and the HUD while parked. Draws through bcs-nav-render; reads the navigation's guidance (bcs-nav-guide). Controlled by the BCS NAV app over /run/bcs-nav-d/ctl.sock",
@@ -108,6 +108,21 @@
     {
       "path": "LICENSE",
       "from": "../../LICENSE",
+      "mode": "0644"
+    },
+    {
+      "path": "vitals.js",
+      "from": "vitals.js",
+      "mode": "0644"
+    },
+    {
+      "path": "vitals_font.json",
+      "from": "vitals_font.json",
+      "mode": "0644"
+    },
+    {
+      "path": "vendor/cluster_render_text.js",
+      "from": "vendor/cluster_render_text.js",
       "mode": "0644"
     }
   ],

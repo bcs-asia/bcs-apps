@@ -21,6 +21,8 @@
 const mgu = require('./kit/mgu');
 const { setImage } = require('./kit/record');
 const Parked = require('./kit/parked');
+const Vitals = require('./vitals');   // 1.4.0: speed, gear, driving mode for full size
+const Bc = require('./bc');   // 1.5.0: the on-board computer page, following the BC button
 const BCS_LOGO = require('./bcs_logo');
 const M = require('./model');
 const { WazeClusterControl, LineSocket } = require('./waze_cluster_control');
@@ -47,6 +49,18 @@ mgu.run({
 
         /* ---------- the parts ---------- */
         const parked = Parked.watch(ctx, log, { strict: true });
+        const vitals = Vitals.watch(ctx, log, () => parked.speed());
+        const bc = Bc.watch(ctx, log, settings);
+        // 1.4.0: speed, gear and driving mode to bcs-nav-d (drawn where the cluster has them, in full size): on a change,
+        // at most 4 times a second, and every 2 s so it knows they are fresh
+        let vitalsSent = '', vitalsAt = 0, bcPage = '';
+        setInterval(() => {
+            try {
+                const v = Object.assign(vitals.now(), { bc: bc.now() }), j = JSON.stringify(v), t = Date.now();
+                if (bc.page() !== bcPage) { bcPage = bc.page(); kick(); }
+                if (j !== vitalsSent || t - vitalsAt >= 2000) { vitalsSent = j; vitalsAt = t; svc.send(Object.assign({ cmd: 'vitals' }, v)); }
+            } catch (e) { log.error('vitals', e); }
+        }, 250);
         const env = process.env;   // (the tests' sockets)
         const woc = new WazeClusterControl({ log: log, renderPath: env.BCS_WOC_RENDER, patchPath: env.BCS_WOC_PATCH, pendingPath: env.BCS_WOC_PENDING, aaPendingPath: env.BCS_WOC_AA_PENDING });
         const svc = new Clusterd({ socket: env.BCS_CLUSTER_SOCK });
@@ -268,6 +282,9 @@ mgu.run({
             if (on && !video) button(cv, W - 40 - 200, ry - 4, 200, 52, 'Example', 'act:example', () => { svc.send({ cmd: 'example' }); woc.showTurnCardExample(); });
             ry += 70;
             toggle(cv, 'hud_card', rx, ry, 'Turn card & ETA on the HUD', s.hud_card, s.hud !== 'video' && mapOn, () => set('hud_card', !s.hud_card));
+            // 1.4.0: full size draws the car's speed, driving mode and gear where the cluster's own are (it hides them)
+            ry += 70;
+            toggle(cv, 'vitals', rx, ry, 'Speed & gear in full size', s.vitals, s.cluster === 'map' && s.size === 'full', () => set('vitals', !s.vitals));
             // 1.3.3: BCS NAV off as a whole (other developers' cluster themes can use the cluster); a second press within
             // 4 s turns it off
             if (woc.bcsPower() === 'on') {
@@ -278,6 +295,15 @@ mgu.run({
                 }, sure);
             }
             ry += 70;
+            // 1.5.0: the on-board computer page drawn under the gear follows the BC button; the arrows set it to the
+            // page the cluster shows, where the two differ (pages turned off in iDrive)
+            if (s.cluster === 'map' && s.size === 'full' && s.vitals) {
+                const bt = 'On-board computer: ' + bc.name();
+                cv.text(fit(cv, bt, 25, rw - 140, LIT), rx, ry + 31, 25, C.text, LIT);
+                key(cv, W - 40 - 128, ry - 2, 56, 'left', 'act:bc:prev', () => { bc.step(-1); }, true);
+                key(cv, W - 40 - 56, ry - 2, 56, 'right', 'act:bc:next', () => { bc.step(1); }, true);
+                ry += 70;
+            }
 
             const lines = [];
             lines.push(['CarPlay map: ' + woc.statusText().replace(/^Status: /, ''), C.text]);
@@ -308,7 +334,7 @@ mgu.run({
             // the bottom line: what to know about the choice made
             const room = footer(cv, x0, bottom) - x0;
             const note = M.anyVideo(s) && M.videoLine(svc.status) ? M.videoLine(svc.status)
-                : s.cluster === 'map' && s.size === 'full' ? 'Full size: the map fills the middle and fades into the dials (Cockpit+\'s full view). The cluster hides its own side displays meanwhile.'
+                : s.cluster === 'map' && s.size === 'full' ? 'Full size: the map fills the middle and fades into the dials (Cockpit+\'s full view); BCS NAV draws the speed, driving mode, gear and on-board computer (BC button).'
                     : on ? 'Set Instrument cluster › Central display area to Map view for the map.' : 'BCS NAV is off: the cluster and the HUD show BMW\'s own content.';
             if (note) cv.text(fit(cv, note, 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
         }

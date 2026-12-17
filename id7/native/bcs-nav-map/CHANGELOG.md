@@ -1,5 +1,26 @@
 # Changelog
 
+## BCS NAV 1.5.0 (bcs-nav-d 0.8.0)
+
+- Full size's right side follows the BC button: under the driving mode and gear, the on-board computer page the
+  cluster shows (range, average consumption, average speed, trip distance, trip time, date, oil temperature). The
+  app reads KombiIF's BC selection (statusActivationInstrumentPackBC) and values, CDS's oil temperature, and the
+  BC button on the turn signal lever where the selection is not read (Cockpit+'s decoding); each new selection
+  number is the next page, a number seen before is its page, and what was learned is kept. Where the car's list
+  differs, the app's "On-board computer" arrows set the page shown and learning starts again from it.
+- Drawn as the cluster draws them: no boxes or lines, a soft shade behind each side, and a distance-field font
+  (Inter Display SemiBold) sharp from the 26 px labels to the 80 px speed.
+- Fix: 1.4.0's gear and driving mode would not have shown: the app had not declared VehicleInformation, MDrive and
+  FES in app.json "signals" (the kit reads only declared interfaces). Declared now, with KombiIF, CDS and Light.
+## BCS NAV 1.4.0 (bcs-nav-d 0.7.0)
+
+- Full size draws the car's speed (left) and driving mode and gear (right), where the cluster has its own: it takes
+  them off while the full-size map is on the panel. The app reads them (vitals.js: Vehicle2's speed,
+  VehicleInformation's gear, FES's driving mode, MDrive's S/M program; Cockpit+'s decoding) and sends them on a
+  change, at most 4 a second; bcs-nav-d draws them with bcs-nav-render's text layers (one font atlas from Inter
+  Display, a speed change sends its digits). The app's "Speed & gear in full size" (on by default).
+- HUD: the turn card and ETA where the HUD shows (its top rows and the rows under y 355 are not seen): at the right,
+  ending at y 355, 1.2x at the standard size; the HUD page's size keys scale it, its arrows move it.
 ## BCS NAV 1.3.3
 
 - Turn BCS NAV off (and on) from its app: patchd's bcs-power stops and disables all BCS NAV services (not patchd,

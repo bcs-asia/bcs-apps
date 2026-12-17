@@ -14,7 +14,7 @@
  * Inputs
  *   the app       /run/bcs-nav-d/ctl.sock (0660, group tm_oap_app), newline-delimited JSON:
  *                   {"cmd":"hello","app":"1.0.0"}
- *                   {"cmd":"set","cluster":"map|video|off","hud":"map|video|off","size":"normal|full","ring_inset":-60..60,"edge":"tight"|"normal"|"wide",
+ *                   {"cmd":"set","cluster":"map|video|off","hud":"map|video|off","size":"normal|full","ring_inset":-60..60,"edge":"tight"|"normal"|"wide","vitals":true|false,
  *                    "card":"top|bottom|off","hud_card":true|false,
  *                    "hud_pct":0|30..85,"hud_x":-400..400,"hud_y":-400..400}   (saved; any subset)
  *                   {"cmd":"drive","parked":true|false}   the app's heartbeat, at least once every 2 s; video only
@@ -35,6 +35,7 @@ const path = require('path');
 const L = require('./layout.js');
 const { FrameFile } = require('./mgvf.js');
 const { Heartbeat } = require('./heartbeat.js');
+const { Vitals } = require('./vitals.js');   // 1.4.0: full size's speed, driving mode, gear
 const { ClusterRender } = require('./vendor/cluster_render_client.js');
 
 const VERSION = (() => { try { return require('./component.json').version; } catch (e) { return '0.0.0'; } })();
@@ -98,6 +99,7 @@ class Service {
         this.heart = new Heartbeat();   // the turn card beats as the turn comes closer (heartbeat.js)
         this.beatScale = 1;
         this.cr = new ClusterRender('bcs_nav', o.crSock);
+        this.vit = new Vitals(this.cr, log);
         // (the client makes our layers, their pixels and the host again by itself after a reconnect: kept here as they are)
         this.cr.on('ready', () => { this.crUp = true; this.targets = this.cr.targets || ''; log('bcs-nav-render: ' + this.targets); this.apply(); });
         this.cr.on('disconnected', () => { this.crUp = false; this.push(); });
@@ -165,7 +167,7 @@ class Service {
         switch (m && m.cmd) {
         case 'hello': log('app ' + String(m.app || '?')); this.send(c, this.statusOf()); return;
         case 'set': {
-            const next = L.clean(Object.assign({}, this.s, pick(m, ['cluster', 'hud', 'size', 'card', 'hud_card', 'hud_pct', 'hud_x', 'hud_y', 'ring_inset', 'sides', 'edge'])));
+            const next = L.clean(Object.assign({}, this.s, pick(m, ['cluster', 'hud', 'size', 'card', 'hud_card', 'hud_pct', 'hud_x', 'hud_y', 'ring_inset', 'sides', 'edge', 'vitals'])));
             if (JSON.stringify(next) !== JSON.stringify(this.s)) {
                 this.s = next;
                 writeJson(this.settingsFile, this.s);
@@ -175,7 +177,12 @@ class Service {
             this.push();
             return;
         }
+        case 'vitals':
+            this.vit.take(m, Date.now());
+            if (this.crUp) this.vit.draw(this.vitalsWanted(), Date.now());
+            return;
         case 'drive':
+            if (this.crUp) this.vit.draw(this.vitalsWanted(), Date.now());   // 1.4.0: stale values go
             this.driveAt = Date.now();
             if (this.parked !== (m.parked === true)) { this.parked = m.parked === true; log(this.parked ? 'parked' : 'moving'); this.apply(); }
             return;
@@ -294,9 +301,13 @@ class Service {
 
     hide(name) { const l = this.layers[name]; if (l) this.cr.set(l.ref, { visible: 0 }); }
 
+    /* 1.4.0: full size's own speed, driving mode and gear: with the map at full size, the setting on */
+    vitalsWanted() { return !this.locked && this.s.cluster === 'map' && this.s.size === 'full' && this.s.vitals !== false; }
+
     apply() {
         if (!this.crUp) { this.push(); return; }
         const p = this.planNow();
+        this.vit.draw(this.vitalsWanted(), Date.now());
         // the backdrop between the dials (full size)
         if (p.full) {
             const r = p.full;
