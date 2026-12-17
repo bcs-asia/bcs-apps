@@ -1,5 +1,11 @@
 # Changelog
 
+## BCS NAV 1.8.1 (bcs-nav-d 0.11.1)
+
+- Album picture missing on the media page: one that comes in pieces was thrown away when the app asked for it again
+  meanwhile. Its pieces now count in any order; it is asked for once more when the page comes up.
+- A track without a picture shows a note tile; the app's status says why there is none ("Album picture: ...").
+
 ## BCS NAV 1.8.0 (bcs-nav-d 0.11.0)
 
 - Full size's right side: four pages, the BC button the next: media (album picture, title, artist, time), power

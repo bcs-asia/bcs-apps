@@ -80,7 +80,7 @@ mgu.run({
         function sendLogs() {
             if (logsState && logsState.sending) return;
             const extra = ['BCS NAV ' + APP_VERSION, 'settings ' + JSON.stringify(s), woc.statusText(), woc.aaStatusText ? woc.aaStatusText() : '',
-                woc.mapText(), 'bcs-nav-d ' + JSON.stringify(svc.status || null), 'locked ' + lock.locked()].join('\n');
+                woc.mapText(), 'bcs-nav-d ' + JSON.stringify(svc.status || null), 'locked ' + lock.locked(), 'album picture: ' + right.media.coverWhy + ' / ' + (right.artWhy() || 'shown or not wanted')].join('\n');
             if (logs) logs.close();
             logsState = { sending: true };
             logs = new LineSocket({ path: LOGS_SOCK, log: log, onMessage: (m) => {
@@ -312,6 +312,8 @@ mgu.run({
                 if (on && !video) lines.push([M.guideLine(svc.status), C.dim]);
                 if (svc.status.full !== 'off' && svc.status.full !== 'live' && svc.status.full !== 'video' && s.size === 'full')
                     lines.push(['Full size: ' + (svc.status.full_reason || svc.status.full), C.amber]);
+                const aw = right.artWhy();   // 1.8.1
+                if (aw) lines.push(['Album picture: ' + aw, C.amber]);
             }
             lines.slice(0, 6).forEach(([t, c], i) => cv.text(fit(cv, t, 22, rw, LIT), rx, ry + 8 + i * 30, 22, c, LIT));
             // one action where the map needs one

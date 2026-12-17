@@ -182,6 +182,13 @@ class Right {
             pos: isNum(m.elapsedSec) ? Math.floor(m.elapsedSec) : null, dur: isNum(m.totalSec) && m.totalSec > 0 ? Math.floor(m.totalSec) : null };
     }
 
+    /* 1.8.1: why the media page has no album picture ('' when it has one, or the page is not up) */
+    artWhy() {
+        const m = this.media;
+        if (!this.want || m.cover || !m.snapshot(Date.now(), false).active) return '';
+        return m.coverWhy + (m._hmiSub && m._hmiSub.error ? '; media signal: ' + m._hmiSub.error : '');
+    }
+
     /* bcs-nav-d came back: it has no picture */
     resend() { this.artSent = ''; }
 }

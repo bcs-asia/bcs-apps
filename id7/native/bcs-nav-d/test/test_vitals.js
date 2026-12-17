@@ -47,6 +47,7 @@ let px = 0; cr.pixels = () => { px++; return true; };
 v.right.takeArt({ id: 'a', w: 112, px: id.toString('base64') });
 v.draw(true, 1500); v.draw(true, 1500);
 assert.strictEqual(px, 1, 'the cover drawn once');
+assert.ok(v.right.vis.get(v.right.pages.media.art) && !v.right.vis.get(v.right.pages.media.note), 'the cover in the note tile\'s place');
 let asked = 0;
 v.right.o.titlePicture = (t, a, w, cb) => { asked++; cb(Buffer.alloc(RS.TITLE.w * RS.TITLE.h * 4)); };
 show({ page: 'media', title: '\u7a3b\u9999', artist: 'Jay', pos: 1, dur: 9, art: 'a' }, 1600); v.draw(true, 1600);

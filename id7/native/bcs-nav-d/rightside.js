@@ -81,6 +81,20 @@ function carPixels() {
     return px;
 }
 
+/* 1.8.1: the tile where a track has no album picture: a note on dark grey */
+function notePixels() {
+    const px = Buffer.alloc(ART * ART * 4), cov = (d) => Math.max(0, Math.min(1, 0.5 - d));
+    const box = (x, y, x0, y0, x1, y1) => Math.max(x0 - x, x - x1, y0 - y, y - y1);
+    for (let y = 0; y < ART; y++)
+        for (let x = 0; x < ART; x++) {
+            const X = x + 0.5, Y = y + 0.5, i = (y * ART + x) * 4;
+            const a = Math.max(cov(Math.hypot((X - 43) / 1.25, Y - 76) - 8), cov(Math.hypot((X - 69) / 1.25, Y - 70) - 8),
+                cov(box(X, Y, 49, 36, 53, 76)), cov(box(X, Y, 75, 30, 79, 70)), cov(box(X, Y + (X - 49) * 6 / 26, 49, 36, 79, 45)));
+            px[i] = Math.round(38 + 132 * a); px[i + 1] = Math.round(38 + 132 * a); px[i + 2] = Math.round(42 + 134 * a); px[i + 3] = 235;
+        }
+    return px;
+}
+
 function clock(sec) {
     const s = Math.max(0, Math.floor(sec)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, two = (n) => (n < 10 ? '0' : '') + n;
     return h ? h + ':' + two(m) + ':' + two(s % 60) : m + ':' + two(s % 60);
@@ -158,7 +172,7 @@ class RightSide {
     make(page) {
         const solid = (c) => Buffer.from(c);
         if (page === 'media') return {
-            art: this.image(P.art, ART, ART, null), title: this.text(P.title, WHITE, 'left', 40), artist: this.text(P.artist, GREY, 'left', 40),
+            art: this.image(P.art, ART, ART, null), note: this.image(P.art, ART, ART, notePixels()), title: this.text(P.title, WHITE, 'left', 40), artist: this.text(P.artist, GREY, 'left', 40),
             titlePic: this.image(P.titlePic, TITLE.w, TITLE.h, null), track: this.image(P.track, 1, 1, solid([150, 152, 160, 130])),
             fill: this.image(P.track, 1, 1, solid([236, 30, 46, 255]), 'nearest', Z + 1), pos: this.text(P.pos, WHITE, 'left', 8), dur: this.text(P.dur, GREY, 'right', 8),
         };
@@ -194,6 +208,7 @@ class RightSide {
         const have = this.art && this.art.id === r.art;
         if (have && this.artDrawn !== r.art) { this.cr.pixels(L.art, null, this.art.px); this.artDrawn = r.art; }
         this.show(L.art, !!have);
+        this.show(L.note, !have);
         const none = !r.title, title = none ? 'No media playing' : r.title;
         const key = title + '\n' + r.artist, plain = Array.from(title + r.artist).every((c) => F.text.glyphs.has(c.codePointAt(0)));
         if (key !== this.titleKey) {
@@ -247,4 +262,4 @@ class RightSide {
     }
 }
 
-module.exports = { RightSide, clean, barPixels, barStep, carPixels, clock, fit, ART, TITLE, TEXT_W, BAR, P, SHADE };
+module.exports = { RightSide, clean, notePixels, barPixels, barStep, carPixels, clock, fit, ART, TITLE, TEXT_W, BAR, P, SHADE };
