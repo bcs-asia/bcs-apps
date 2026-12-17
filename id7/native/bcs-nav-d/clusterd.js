@@ -132,6 +132,7 @@ class Service {
         try { fs.unlinkSync(this.o.wantFile); } catch (e) { /* none */ }
         if (this.server) this.server.close();
         this.cr.close();
+        if (this.tube) this.tube.cr.close();
         this.frames.close();
     }
 
@@ -223,8 +224,8 @@ class Service {
         return {
             ev: 'status', version: VERSION, settings: this.s, locked: this.locked, render: this.crUp ? 'up' : 'down',
             targets: this.targets, parked: this.parkedNow(),
-            video: this.s.cluster !== 'video' && this.s.hud !== 'video' ? 'off' : p.video.length ? 'showing' : p.why || 'waiting',
-            full: p.host ? (this.hosting.state || 'asked') : p.full ? 'video' : 'off', full_reason: p.host ? this.hosting.reason : '',
+            video: this.s.cluster !== 'video' && this.s.hud !== 'video' ? 'off' : p.video.length || p.tube ? 'showing' : p.why || 'waiting',
+            full: p.host ? (this.hosting.state || 'asked') : 'off', full_reason: p.host ? this.hosting.reason : '',
             guide: c ? { kind: c.kind, distance: c.distance, road: c.road, arrival: c.arrival, remaining: c.remaining, dist_left: c.dist_left } : null,
             guide_running: this.cardMtime > 0, guide_from: this.cardFrom,
         };
@@ -306,11 +307,13 @@ class Service {
             const high = (n) => Number.isInteger(n) && n >= L.CARD.h && n <= L.CARD.maxH ? n : L.CARD.h, h = high(j.h), hudH = high(j.hud_h);
             if (rgba.length === L.CARD.w * h * 4) {
                 const eta = Buffer.from(j.eta || '', 'base64'), hud = Buffer.from(j.hud || '', 'base64');
+                const hudOk = hud.length === L.CARD.w * hudH * 4, foot = hudOk && Number.isInteger(j.hud_eta_h) && j.hud_eta_h > 0 && j.hud_eta_h <= hudH - L.CARD.h ? j.hud_eta_h : 0;
                 card = { kind: j.kind, distance: j.distance || '', road: j.road || '', arrival: j.arrival || '', remaining: j.remaining || '',
-                    dist_left: j.dist_left || '', rgba: rgba, h: h, hud: hud.length === L.CARD.w * hudH * 4 ? hud : rgba, hudH: hud.length === L.CARD.w * hudH * 4 ? hudH : h, compact: compact.length === L.CARD.w * L.CARD.compactH * 4 ? compact : null,
+                    dist_left: j.dist_left || '', rgba: rgba, h: h, hud: hudOk ? hud : rgba, hudH: hudOk ? hudH - foot : h, hudFoot: foot, compact: compact.length === L.CARD.w * L.CARD.compactH * 4 ? compact : null,
                     eta: eta.length === L.CARD.w * L.CARD.etaH * 4 && hasInk(eta) ? eta : null };
             }
         }
+        if (card) this.hudPictures(card);
         const wasHud = this.card ? this.card.hud : null;
         const was = this.card ? this.card.rgba : null, wasEta = this.card ? this.card.eta : null;
         this.card = card;
@@ -341,9 +344,12 @@ class Service {
 
     /* full size's speed and on-board computer page. 1.6.0: only over our map live on the panel (1.5.0 drew them with
      * the map off too, over the cluster's own, and held the panel, which takes the cluster's own right side off) */
-    vitalsWanted() { return !this.locked && this.s.cluster === 'map' && this.s.size === 'full' && this.mapLive && this.hosted && this.hosting.state === 'live'; }
+    vitalsWanted() { return !this.locked && this.s.size === 'full' && (this.s.cluster === 'map' ? this.mapLive : !!this.tube) && this.hosted && this.hosting.state === 'live'; }
 
     apply() {
+        // the picture's shape changes with the size asked: shown again from its first frame in the new one
+        const wide = this.s.cluster === 'video' && this.s.size === 'full';
+        if (wide !== this.frames.wide) { this.frames.wide = wide; this.frames.size = null; this.video = null; }
         if (!this.crUp) { this.push(); return; }
         const p = this.planNow();
         // the backdrop between the dials (full size)
@@ -352,9 +358,6 @@ class Service {
             const ref = this.layer('bg', 'bg2', () => this.cr.image({ target: 'panel', klass: 'content', z: 0, x: r.x, y: r.y, w: r.w, h: r.h, iw: 8, ih: 8, sampling: 'nearest', visible: 1 }));
             if (ref) { this.cr.set(ref, { x: r.x, y: r.y, w: r.w, h: r.h, visible: 1 }); if (!this.layers.bg.sent) { this.cr.pixels(ref, null, CLEAR); this.layers.bg.sent = true; } }
         } else this.hide('bg');
-        // 1.1.0: the map inside the meter rings: an effect over it erases (alpha 0) what lies outside the rings and
-        // in the windows, so the cluster's own rings, needles and readouts show there (layout.js RING)
-        this.ringLayer(p.ring);
         // the map hosted there
         if (p.host) {
             const r = p.host.rect, q = p.host.part;
@@ -367,43 +370,27 @@ class Service {
         // the cards
         this.cardLayer('fullTop', p.fullCard && !p.fullCard.compact ? p.fullCard : null, 'panel', false);
         this.cardLayer('fullBottom', p.fullCard && p.fullCard.compact ? p.fullCard : null, 'panel', true);
-        this.cardLayer('hudCard', p.hudCard, 'hud', false, 'hud');   // 1.7.0: its own picture
+        // 1.8.3: the turn and the arrival line each its own picture, dark behind the words over the phone's map
+        if (this.card && this.card.hudDark !== this.hudDark()) this.hudPictures(this.card);
+        this.hudLayer('hudCard', p.hudCard, this.card && this.card.hudTurn, 20);
+        this.hudLayer('hudEta', p.hudEta, this.card && this.card.hudEta, 21);
         this.cardLayer('mapCard', p.mapCard, 'map', false);   // 1.3.1: the guide's card in normal size
         this.etaLayer('mapEta', p.mapEta, 'map');
         this.etaLayer('fullEta', p.fullEta, 'panel');
         // BCS TUBE's picture
-        ['map', 'panel', 'hud'].forEach((t) => {
+        this.tubeLayer(p.tube);
+        ['map', 'hud'].forEach((t) => {
             const v = p.video.find((x) => x.target === t), name = 'video_' + t;
-            if (!v || !this.video) { this.hide(name); return; }
+            // 1.8.3: dropped, not hidden: the display holds two videos, and hidden ones kept the phone's map off it
+            // ("too many video buffers on the display", seen on the car)
+            if (!v || !this.video) { this.layer(name, ''); return; }
             const vw = this.video.w, vh = this.video.h;
             const ref = this.layer(name, t + ':' + vw + 'x' + vh, () => this.cr.video({ target: t, klass: 'overlay', z: 10, x: v.rect.x, y: v.rect.y, w: v.rect.w, h: v.rect.h,
-                vw: vw, vh: vh, fps: this.o.videoFps, exclusive: t === 'panel' ? 0 : 1, contend: t === 'map' ? 1 : 0, visible: 1 }));
+                vw: vw, vh: vh, fps: this.o.videoFps, exclusive: 1, contend: t === 'map' ? 1 : 0, visible: 1 }));
             if (ref) this.cr.set(ref, { x: v.rect.x, y: v.rect.y, w: v.rect.w, h: v.rect.h, visible: 1 });
         });
         this.touchWant();
         this.push();
-    }
-
-    /* The erasing effect of full size (layout.js RING_FS), over the map and BCS TUBE's picture (z 15), under the
-     * cards (19, 20). "Destination out": the colour and alpha below it kept at one minus its alpha. On a renderer
-     * without render state (an older hello) it would draw black there instead: not drawn then. */
-    ringLayer(rect) {
-        if (!rect || !this.cr.renderState) { this.hide('ring'); return; }
-        const key = 'ring:' + rect.x + ',' + rect.y + ',' + rect.w + 'x' + rect.h + ':' + this.s.ring_inset + ':' + this.s.sides;
-        const ref = this.layer('ring', key, () => this.cr.effect({ target: 'panel', klass: 'overlay', z: 15, x: rect.x, y: rect.y, w: rect.w, h: rect.h,
-            fs: L.RING_FS, blend_src: 'zero', blend_dst: 'one_minus_src_alpha', blend_src_alpha: 'zero', blend_dst_alpha: 'one_minus_src_alpha',
-            visible: 1 }));
-        if (!ref) return;
-        if (this.layers.ring.sent !== key) {
-            const u = L.ringUniforms(rect, this.s.ring_inset, this.s.sides);
-            Object.keys(u).forEach((n) => {
-                const v = u[n];
-                if (Array.isArray(v)) this.cr.uniform(ref, n, v);
-                else this.cr.uniform(ref, n, v.v, { type: v.type });
-            });
-            this.layers.ring.sent = key;
-        }
-        this.cr.set(ref, { visible: 1 });
     }
 
     /* the ETA strip (BCS NAV 1.0.2): as a card layer, never beating */
@@ -416,14 +403,50 @@ class Service {
         if (this.layers[name].px !== this.card.eta) { this.cr.pixels(ref, null, this.card.eta); this.layers[name].px = this.card.eta; }
     }
 
-    cardLayer(name, rect, target, compact, picture) {
+    /* 1.8.3: BCS TUBE's picture in full size. The renderer draws through a host's dial mask only what another client marks
+     * as the hosted target's picture (PROTOCOL.md "Hosting from layers"), as bcs-nav-map does for the map: so it has a
+     * connection of its own, there only while it shows */
+    tubeLayer(r) {
+        if (!r || !this.video) { if (this.tube) { this.tube.cr.close(); this.tube = null; } return; }
+        const key = this.video.w + 'x' + this.video.h;
+        if (!this.tube) {
+            this.tube = { cr: new ClusterRender('bcs_nav_tube', this.o.crSock), ref: 0, key: '' };
+            this.tube.cr.on('refused', (op, ref, reason) => log('bcs-nav-render refused BCS TUBE\'s ' + op + ': ' + reason));
+            this.tube.cr.connect();
+        }
+        if (this.tube.key === key) return;
+        if (this.tube.ref) this.tube.cr.drop(this.tube.ref);
+        this.tube.key = key;
+        this.tube.ref = this.tube.cr.video({ target: 'panel', hosted: 'map', klass: 'content', z: 0, x: r.x, y: r.y, w: r.w, h: r.h,
+            vw: this.video.w, vh: this.video.h, fps: this.o.videoFps, contend: 0, visible: 1 });
+    }
+
+    /* the HUD's two pictures (layout.js hudPicture), made when the card or the dark plate changes */
+    hudDark() { return this.s.hud === 'map'; }
+    hudPictures(c) {
+        c.hudDark = this.hudDark();
+        c.hudTurn = L.hudPicture(c.hud, 0, c.hudH, 0, c.hudDark);
+        c.hudEta = c.hudFoot ? L.hudPicture(c.hud, c.hudH, c.hudH + c.hudFoot, (L.HUD_ETA_H - c.hudFoot) / 2, c.hudDark) : null;
+    }
+
+    /* it beats about its right foot (px, py), so it never grows out of what the windscreen shows or onto the speed */
+    hudLayer(name, r, pic, z) {
+        if (!r || !pic) { this.hide(name); return; }
+        const ih = pic.px.length / 4 / L.CARD.w, at = { x: r.x, y: r.y, w: r.w, h: r.h, px: L.HUD_CARD_W * r.k, py: r.h, visible: 1 };
+        const ref = this.layer(name, 'hud:' + ih, () => this.cr.image(Object.assign({ target: 'hud', klass: 'overlay', z: z, iw: L.CARD.w, ih: ih, sampling: 'bilinear' }, at)));
+        if (!ref) return;
+        this.cr.set(ref, at);
+        if (this.layers[name].px !== pic.px) { this.cr.pixels(ref, null, pic.px); this.layers[name].px = pic.px; }
+    }
+
+    cardLayer(name, rect, target, compact) {
         if (!rect || !this.card || (compact && !this.card.compact)) { this.hide(name); return; }
-        const ih = compact ? L.CARD.compactH : picture === 'hud' ? this.card.hudH : this.card.h;
+        const ih = compact ? L.CARD.compactH : this.card.h;
         const ref = this.layer(name, target + ':' + ih, () => this.cr.image({ target: target, klass: 'overlay', z: 20, x: rect.x, y: rect.y, w: rect.w, h: rect.h,
             iw: L.CARD.w, ih: ih, sampling: 'bilinear', visible: 1 }));
         if (!ref) return;
         this.cr.set(ref, { x: rect.x, y: rect.y, w: rect.w, h: rect.h, visible: 1 });
-        const px = picture ? this.card[picture] : compact ? this.card.compact : this.card.rgba;
+        const px = compact ? this.card.compact : this.card.rgba;
         if (this.layers[name].px !== px) { this.cr.pixels(ref, null, px); this.layers[name].px = px; }
     }
 
@@ -438,8 +461,9 @@ class Service {
     /* every video tick: a new frame goes to each video layer shown; the picture stopping hides them */
     tick() {
         const now = Date.now();
-        const want = (this.s.cluster === 'video' || this.s.hud === 'video') && !this.locked;
-        if (!want) { if (this.video) { this.video = null; this.apply(); } return; }
+        const parked = this.parkedNow(now);   // 1.8.3: moving: no frame is read or made smaller for nothing
+        const want = (this.s.cluster === 'video' || this.s.hud === 'video') && !this.locked && parked;
+        if (!want) { if (this.video || this.lastParked !== parked) { this.lastParked = parked; this.video = null; this.apply(); } return; }
         const f = this.frames.next(now);
         const moving = this.frames.moving(now);
         const size = moving && this.frames.size ? { w: this.frames.size.w, h: this.frames.size.h } : null;
@@ -448,9 +472,10 @@ class Service {
         this.lastParked = this.parkedNow(now);
         if (!f || !this.crUp) return;
         this.frameNo++;
-        ['map', 'panel', 'hud'].forEach((t) => {
+        if (this.tube && this.tube.ref && this.tube.cr.frameBytes(this.tube.ref) === f.atlas.length) this.tube.cr.frame(this.tube.ref, f.atlas, this.frameNo);
+        ['map', 'hud'].forEach((t) => {
             const l = this.layers['video_' + t];
-            if (l && this.cr.frameBytes(l.ref) === f.atlas.length && this.planNow().video.some((x) => x.target === t)) this.cr.frame(l.ref, f.atlas, this.frameNo);
+            if (l && this.cr.frameBytes(l.ref) === f.atlas.length) this.cr.frame(l.ref, f.atlas, this.frameNo);
         });
     }
 

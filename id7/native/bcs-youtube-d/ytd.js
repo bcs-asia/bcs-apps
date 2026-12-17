@@ -26,10 +26,10 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.20';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.21';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
-const BUILT = '2026-12-14';
+const BUILT = '2026-12-17';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
 const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore', 'bigthumb'];   // BCS: captions, searchmore, feedmore, bigthumb
@@ -1910,6 +1910,8 @@ Daemon.prototype.start = async function () {
     if (this.childFetch && this.fetchUid === null) { try { this.fetchUid = pickFetchUid(this.opts); } catch (e) { this.log('internet uid: ' + e.message); } }
     this.timers.push(setInterval(() => this.guard(() => this.watchdog()), 1000));
     this.timers.push(setInterval(() => this.guard(() => this.clusterTick()), 1000));   // BCS NAV's ask (clusterWants)
+    this.clearNow();     // what a killed run left
+    this.timers.push(setInterval(() => this.guard(() => this.nowTick()), 1000));       // BCS NAV's media page
     this.timers.push(setInterval(() => this.guard(() => this.keepWarm()), this.opts.tickMs));
     this.timers.push(setInterval(() => this.guard(() => this.lockSocket()), this.opts.tickMs));   // a reinstall can change the app's uid
     this.ytdlpNext = Date.now() + this.opts.ytdlpFirstMs;
@@ -1965,8 +1967,9 @@ Daemon.prototype.listen = function () {
 // the uid MainApp's registry gives BCS TUBE's app (apps/bcs_youtube.json userId), null if it cannot be read or is
 // not an app's: an integer (or all-digit string) inside MainApp's app uid ranges (unchecked while those are unknown),
 // never the fetch uid
-Daemon.prototype.appUid = function () {
-    const f = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps', 'bcs_youtube.json');
+// (app: another app's id, BCS NAV's for nowTick)
+Daemon.prototype.appUid = function (app) {
+    const f = path.join(this.opts.oapRoot, 'oap_12201', 'data', 'apps', (app || 'bcs_youtube') + '.json');
     const e = this.regOk(f) ? readJson(f) : null;
     const v = e && e.userId;
     const u = typeof v === 'number' || typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN;
@@ -2692,6 +2695,7 @@ Daemon.prototype.setState = function (s) {
     if (s !== 'paused' && this.micHeld) { clearTimeout(this.micHeld.timer); this.micHeld = null; }   // played, stopped, failed: no longer the hold's pause
     this.state = s;
     this.sendState();
+    this.nowTick();
 };
 Daemon.prototype.sendState = function (pct) {
     this.buffering = this.isBuffering();
@@ -3105,22 +3109,33 @@ Daemon.prototype.thumb = async function (id) {
 const BIG_BYTES = 640 * 360 * 4, BIG_KEEP = 12;
 Daemon.prototype.bigThumb = async function (id) {
     if (!isVid(id)) return this.emit({ ev: 'error', msg: 'bad id' });
+    let data;
+    try { data = await this.bigData(id); } catch (e) { this.log('big thumb ' + id + ': ' + e.message); return undefined; }
+    return this.emit({ ev: 'thumb', id: id, w: 640, h: 360, rgba: data.toString('base64'), big: true });
+};
+// (the app's loading screen and BCS NAV's picture ask for the same one at the same moment: fetched once)
+Daemon.prototype.bigData = function (id) {
+    const have = this.bigNow;
+    if (have && have.id === id) return have.p;
+    const p = this.bigFetch(id), mine = this.bigNow = { id: id, p: p };
+    const gone = () => { if (this.bigNow === mine) this.bigNow = null; };
+    p.then(gone, gone);
+    return p;
+};
+Daemon.prototype.bigFetch = async function (id) {
     const bdir = path.join(this.opts.cacheDir, 'thumbs', 'big'), bf = path.join(bdir, id + '.rgba');
     let data = readFetchFile(bf, (n) => n === BIG_BYTES);
-    if (!data) {
-        try {
-            const i = this.thumbN++ % this.thumbQ.length;
-            const p = this.thumbQ[i].then(() => this.thumbFetch(['--big', id], BIG_BYTES));
-            this.thumbQ[i] = p.catch(() => {});
-            data = await p;
-        } catch (e) { this.log('big thumb ' + id + ': ' + e.message); return undefined; }
-        try {
-            mkdirp(bdir); fs.chmodSync(bdir, 0o700); fs.writeFileSync(bf, data, { mode: 0o600 });
-            const old = fs.readdirSync(bdir).map((f) => ({ f, t: fs.statSync(path.join(bdir, f)).mtimeMs })).sort((x, y) => y.t - x.t).slice(BIG_KEEP);
-            old.forEach((o) => { try { fs.unlinkSync(path.join(bdir, o.f)); } catch (e) { /* gone */ } });
-        } catch (e) { this.log('big thumb cache: ' + e.message); }
-    }
-    return this.emit({ ev: 'thumb', id: id, w: 640, h: 360, rgba: data.toString('base64'), big: true });
+    if (data) return data;
+    const i = this.thumbN++ % this.thumbQ.length;
+    const p = this.thumbQ[i].then(() => this.thumbFetch(['--big', id], BIG_BYTES));
+    this.thumbQ[i] = p.catch(() => {});
+    data = await p;
+    try {
+        mkdirp(bdir); fs.chmodSync(bdir, 0o700); fs.writeFileSync(bf, data, { mode: 0o600 });
+        const old = fs.readdirSync(bdir).map((f) => ({ f, t: fs.statSync(path.join(bdir, f)).mtimeMs })).sort((x, y) => y.t - x.t).slice(BIG_KEEP);
+        old.forEach((o) => { try { fs.unlinkSync(path.join(bdir, o.f)); } catch (e) { /* gone */ } });
+    } catch (e) { this.log('big thumb cache: ' + e.message); }
+    return data;
 };
 // id's thumb: the cached one, else fetched (thumb.js) and kept in thumbs/ (a download's stays there, offline too)
 Daemon.prototype.thumbData = async function (id) {
@@ -3835,6 +3850,81 @@ Daemon.prototype.applyVideo = function () {
     this.lastProgress = Date.now(); this.played = 0;
     this.toYtdec('video ' + (on ? 1 : 0));
 };
+
+// ---- 0.5.21: what plays, for BCS NAV's media page on the instrument cluster
+// BMW's own media signals do not carry our title and picture there, so they go straight to BCS NAV: now.json {id, title,
+// channel, state: preparing|playing|held|paused, pos, dur (ms), at (monoMs of pos), pic} and, once there, the picture
+// now-<id>.rgb (the thumbnail's middle square, NOW_PIC px, RGB), beside ctl.sock (/run: RAM). Both are BCS NAV's app uid's
+// alone (0600), as ctl.sock is our own app's: no other app learns what is watched. BCS NAV not installed: nothing is
+// written. now.json is written on a change (a seek too), not every second: BCS NAV counts on from pos.
+const NOW_PIC = 372;   // BCS NAV's media_tracker.js COVER_SIDE
+Daemon.prototype.nowDir = function () { return path.dirname(this.opts.sock); };
+Daemon.prototype.clearNow = function () {
+    this.nowSaid = null;
+    this.nowPic = null;
+    const d = this.nowDir();
+    let l = [];
+    try { l = fs.readdirSync(d); } catch (e) { return; }
+    l.filter((f) => /^now(-[\w-]{11})?\.(json|rgb)(\.tmp)?$/.test(f)).forEach((f) => { try { fs.unlinkSync(path.join(d, f)); } catch (e) { /* gone */ } });
+};
+Daemon.prototype.writeNow = function (name, data, uid) {
+    const f = path.join(this.nowDir(), name), tmp = f + '.tmp';
+    try { fs.unlinkSync(tmp); } catch (e) { /* none */ }
+    fs.writeFileSync(tmp, data, { mode: 0o600, flag: 'wx' });
+    fs.chownSync(tmp, uid, 0);
+    fs.renameSync(tmp, f);
+};
+Daemon.prototype.nowTick = function () {
+    const c = this.cur, t = Date.now();
+    if (!c || ['preparing', 'playing', 'paused'].indexOf(this.state) < 0) { if (this.nowSaid) this.clearNow(); return; }
+    if (!this.navAt || t - this.navAt >= 5000) { this.navAt = t; this.navUid = this.appUid('bcs_nav'); }   // (installed or removed meanwhile)
+    if (this.navUid === null) { if (this.nowSaid) this.clearNow(); return; }
+    try {
+        let was = this.nowSaid;
+        if (was && (was.id !== c.id || was.uid !== this.navUid)) { this.clearNow(); was = null; }
+        // the title and channel: in the video's folder once it is fetched
+        const m = was && was.named ? was : readMeta(c.dir, c.id), named = !!(was && was.named) || m.title !== c.id;
+        const held = !this.ticking || t - this.lastTickAt > 3000 || this.isBuffering();
+        const n = { id: c.id, title: named ? hudText(m.title) : hudText(c.title !== c.id ? c.title : ''), channel: hudText(m.channel),
+            state: this.state === 'playing' && held ? 'held' : this.state, dur: this.total > 1 && !this.headFile && !this.head ? this.total : c.durationMs || 0,
+            pic: this.nowPic === c.id ? c.id : '' };
+        const at = monoMs(), pos = Math.round(n.state === 'playing' ? this.elapsed + t - this.lastTickAt : this.elapsed) || 0;
+        const key = JSON.stringify(n), due = was ? was.pos + (n.state === 'playing' ? at - was.at : 0) : 0;
+        if (!was || was.key !== key || Math.abs(due - pos) > 1500) {
+            this.writeNow('now.json', JSON.stringify(Object.assign({}, n, { pos: pos, at: at })), this.navUid);
+            this.nowSaid = { id: c.id, uid: this.navUid, named: named, title: m.title, channel: m.channel, key: key, pos: pos, at: at, asked: was ? was.asked : false };
+            this.nowErr = null;
+        }
+        if (!this.nowSaid.asked) { this.nowSaid.asked = true; this.nowPicture(c.id).catch((e) => this.log('BCS NAV picture: ' + e.message)); }
+    } catch (e) {   // never a fault: playing goes on
+        if (e.message !== this.nowErr) this.log('BCS NAV now playing: ' + e.message);
+        this.nowErr = e.message;
+    }
+};
+// the picture: the loading screen's big one, else the tile's small one (kept with a download: offline too)
+Daemon.prototype.nowPicture = async function (id) {
+    const data = await this.bigData(id).catch(() => this.thumbData(id));
+    if (!this.nowSaid || this.nowSaid.id !== id) return;   // another video meanwhile
+    const size = data.length === BIG_BYTES ? [640, 360] : THUMB_SIZES[data.length];
+    this.writeNow('now-' + id + '.rgb', squareRgb(data, size[0], size[1], NOW_PIC), this.nowSaid.uid);
+    this.nowPic = id;
+    this.nowTick();
+};
+// RGBA w x h -> its middle square (h x h) as n x n RGB, smooth
+function squareRgb(px, w, h, n) {
+    const out = Buffer.alloc(n * n * 3), k = h / n, x0 = (w - h) / 2;
+    const at = (i) => { const v = Math.max(0, Math.min(h - 1, (i + 0.5) * k - 0.5)), a = Math.floor(v); return [a, Math.min(h - 1, a + 1), v - a]; };
+    const xs = [];
+    for (let x = 0; x < n; x++) xs.push(at(x));
+    for (let y = 0, o = 0; y < n; y++) {
+        const v = xs[y], r0 = v[0] * w + x0, r1 = v[1] * w + x0, fy = v[2];
+        for (let x = 0; x < n; x++) {
+            const u = xs[x], fx = u[2], a = (r0 + u[0]) * 4, b = (r0 + u[1]) * 4, c = (r1 + u[0]) * 4, d = (r1 + u[1]) * 4;
+            for (let i = 0; i < 3; i++) out[o++] = (px[a + i] * (1 - fx) + px[b + i] * fx) * (1 - fy) + (px[c + i] * (1 - fx) + px[d + i] * fx) * fy + 0.5;
+        }
+    }
+    return out;
+}
 
 // zoom while playing: ytdec again at the clock with the other mode (the sound plays on)
 Daemon.prototype.setFill = function (on) {
