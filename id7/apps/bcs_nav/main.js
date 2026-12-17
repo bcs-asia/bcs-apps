@@ -283,7 +283,7 @@ mgu.run({
             ry += 70;
             button(cv, rx, ry - 4, 320, 52, 'HUD size & position', 'go:hud', () => { mode = 'hud'; }, true);
             // 1.8.0: the torque's unit on the right side's power page
-            button(cv, rx + 340, ry - 4, 250, 52, 'Torque: ' + (s.torque === 'nm' ? 'Nm' : 'lb-ft'), 'act:torque', () => set('torque', s.torque === 'nm' ? 'lbft' : 'nm'));
+            button(cv, rx + 336, ry - 4, 218, 52, 'Torque: ' + (s.torque === 'nm' ? 'Nm' : 'lb-ft'), 'act:torque', () => set('torque', s.torque === 'nm' ? 'lbft' : 'nm'));
             // 1.3.3: BCS NAV off as a whole (other developers' cluster themes can use the cluster); a second press within
             // 4 s turns it off
             if (woc.bcsPower() === 'on') {
