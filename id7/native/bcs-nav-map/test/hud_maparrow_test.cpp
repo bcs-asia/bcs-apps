@@ -244,6 +244,93 @@ int main()
             Rect hole;
             ok("a plain arrow: no roundabout", !find_roundabout(arrow, 85, 90, &ed, &hole));
         }
+        {   /* 1.8.5: Waze's destination, a map pin, was read as a roundabout (its middle as the ring's) */
+            const unsigned iw = 85, ih = 90;
+            typedef std::vector<uint8_t> Icon;
+            /* a pin: head radius R, its point at tip x R under the middle; in it: 0 nothing, 1 a round hole, 2 a small
+             * one, 3 an outline with a dot, 4 chequers */
+            auto pin = [&](double cx, double cy, double R, double tip, int in) {
+                Icon v((size_t)iw * ih, 0);
+                const double th = std::acos(1 / tip), ny = std::cos(th), nx = std::sin(th);   /* the tangent's touch */
+                auto inside = [&](double x, double y, double q) {
+                    const double dx = std::fabs(x - cx), dy = y - cy;
+                    if (std::hypot(dx, dy) <= q) return true;
+                    return dy > q * ny && dy < q * tip && dx * nx + dy * ny <= q;
+                };
+                for (unsigned y = 0; y < ih; y++)
+                    for (unsigned x = 0; x < iw; x++) {
+                        const double d = std::hypot(x - cx, y - cy);
+                        bool k = inside(x, y, R);
+                        if (in == 1 && d < 0.5 * R) k = false;
+                        if (in == 2 && d < 0.3 * R) k = false;
+                        if (in == 3 && inside(x, y, 0.82 * R) && d > 0.3 * R) k = false;
+                        if (in == 4 && d < 0.7 * R && ((int)((x + 200 - cx) / (R / 3)) + (int)((y + 200 - cy) / (R / 3))) % 2) k = false;
+                        v[(size_t)y * iw + x] = k;
+                    }
+                return v;
+            };
+            int wrong = 0, n = 0;
+            for (double R : {15.0, 20.0, 26.0, 30.0})
+                for (double tip : {1.35, 1.5, 1.8, 2.0})
+                    for (int in = 0; in < 5; in++) {
+                        if (R * (1 + tip) > 86) continue;
+                        n++;
+                        const IconShape s = icon_shape(pin(42.3, R + 2.4, R, tip, in), iw, ih);
+                        if (s != IconShape::Pin) wrong++, std::printf("  pin R %.0f tip %.2f in %d: %d\n", R, tip, in, (int)s);
+                    }
+            ok("map pins of " + std::to_string(n) + " shapes: the destination", n > 60 && !wrong);
+            /* rings, thin and thick, a digit in some, the exit all the way round: never a pin */
+            wrong = n = 0;
+            for (double rin : {9.0, 12.0, 15.0})
+                for (double th : {3.0, 5.0, 8.0})
+                    for (int deg = -150; deg <= 150; deg += 15)
+                        for (int digit = 0; digit < 2; digit++) {
+                            Icon v((size_t)iw * ih, 0);
+                            const double cx = 42, cy = 44, ro = rin + th, a = deg * M_PI / 180, half = std::max(2.0, th / 2), end = ro + 15;
+                            for (unsigned y = 0; y < ih; y++)
+                                for (unsigned x = 0; x < iw; x++) {
+                                    const double dx = x - cx, dy = cy - y, d = std::hypot(dx, dy);
+                                    const double al = dx * std::sin(a) + dy * std::cos(a), ac = std::fabs(-dx * std::cos(a) + dy * std::sin(a));
+                                    v[(size_t)y * iw + x] = (d >= rin && d <= ro) || (std::fabs(dx) <= half && y > cy + ro - 2 && y < cy + ro + 20) ||
+                                        (al > ro - 2 && al < end - 8 && ac <= half) || (al >= end - 10 && al <= end && ac <= (end - al) * 0.9) ||
+                                        (digit && std::fabs(dx) <= 1.5 && std::fabs(dy) <= 4.5);
+                                }
+                            n++;
+                            const IconShape s = icon_shape(v, iw, ih);
+                            if (s != IconShape::Roundabout) wrong++, std::printf("  ring in %.0f thick %.0f exit %d digit %d: %d\n", rin, th, deg, digit, (int)s);
+                        }
+            ok("rings with an exit, " + std::to_string(n) + " of them: roundabouts", !wrong);
+            /* a chequered flag on its pole */
+            Icon fl((size_t)iw * ih, 0);
+            for (unsigned y = 0; y < ih; y++)
+                for (unsigned x = 0; x < iw; x++) {
+                    if (x >= 14 && x < 18 && y >= 8 && y < 84) fl[(size_t)y * iw + x] = 1;
+                    if (x >= 18 && x < 74 && y >= 8 && y < 48) {
+                        const bool rim = y < 10 || y >= 46 || x >= 72;
+                        fl[(size_t)y * iw + x] = rim || ((x - 18) / 14 + (y - 8) / 10) % 2;
+                    }
+                }
+            ok("a chequered flag: the destination", icon_shape(fl, iw, ih) == IconShape::Flag);
+            /* the whole way: the pin on a real photographed card, beside its distance */
+            Gray g;
+            if (read_pgm("test/data/carplay-card-450m-shield.pgm", &g)) {
+                const CardConfig cc = place_card(CardConfig(), locate_card(g.px.data(), g.w, g.h));
+                for (int in : {0, 1, 4}) {
+                    Gray c = g;
+                    const Icon v = pin(42, 30, 26, 1.8, in);
+                    for (unsigned y = 0; y < cc.icon.h; y++)
+                        for (unsigned x = 0; x < cc.icon.w; x++)
+                            c.px[(size_t)(cc.icon.y + y) * c.w + cc.icon.x + x] =
+                                x < iw && y < ih && v[(size_t)y * iw + x] ? 235 : g.px[(size_t)cc.icon.y * g.w + cc.icon.x];
+                    Templates t2;
+                    std::string lg2;
+                    t2.load_dir("hud-templates", &lg2);
+                    CardReader rd(cc, &t2);
+                    const Reading r = rd.read(c.px.data(), c.w, c.h);
+                    ok("the card with a pin " + std::to_string(in) + ": " + r.maneuver + ", " + r.distance, r.maneuver == "arrive" && !r.roundabout && r.distance == "450 m");
+                }
+            } else ok("the photographed card: read", false);
+        }
         std::vector<uint8_t> map((size_t)W * H, 228);
         for (size_t i = 0; i < map.size(); i += 7) map[i] = 140;   /* Waze's day map, no card */
         ok("no card on the map: none found", !locate_card(map.data(), W, H).found());

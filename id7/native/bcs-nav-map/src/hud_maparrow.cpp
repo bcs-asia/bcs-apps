@@ -281,6 +281,88 @@ bool find_roundabout(const std::vector<uint8_t> &fg, unsigned w, unsigned h, int
     return true;
 }
 
+IconShape icon_shape(const std::vector<uint8_t> &fg, unsigned w, unsigned h)
+{
+    if (w < 16 || h < 16 || fg.size() < (size_t)w * h)
+        return IconShape::Arrow;
+    const size_t n = (size_t)w * h;
+    /* the background in parts: part 1 reaches the edge, the others are holes */
+    struct Hole { size_t n; unsigned x0, y0, x1, y1; };
+    std::vector<uint8_t> out(n, 0), seen(n, 0);
+    std::vector<Hole> holes;
+    std::vector<unsigned> st;
+    auto fill = [&](unsigned s, bool outside) {
+        Hole q{0, w, h, 0, 0};
+        seen[s] = 1;
+        st.assign(1, s);
+        while (!st.empty()) {
+            const unsigned i = st.back(), x = i % w, y = i / w;
+            st.pop_back();
+            out[i] = outside;
+            q.n++;
+            q.x0 = std::min(q.x0, x), q.x1 = std::max(q.x1, x), q.y0 = std::min(q.y0, y), q.y1 = std::max(q.y1, y);
+            auto go = [&](bool in, unsigned j) { if (in && !fg[j] && !seen[j]) seen[j] = 1, st.push_back(j); };
+            go(x > 0, i - 1), go(x + 1 < w, i + 1), go(y > 0, i - w), go(y + 1 < h, i + w);
+        }
+        return q;
+    };
+    for (unsigned i = 0; i < n; i++)
+        if ((i < w || i >= n - w || i % w == 0 || i % w == w - 1) && !fg[i] && !seen[i]) fill(i, true);
+    for (unsigned i = 0; i < n; i++)
+        if (!fg[i] && !seen[i]) holes.push_back(fill(i, false));
+    /* the largest circle inside the silhouette (chamfer distance, 3 a pixel) */
+    std::vector<int> d(n);
+    int top = 0;
+    size_t at = 0;
+    for (size_t i = 0; i < n; i++) d[i] = out[i] ? 0 : 1 << 20;
+    auto near = [&](size_t i, long x, long y, int c) { d[i] = std::min(d[i], (x < 0 || y < 0 || x >= (long)w || y >= (long)h ? 0 : d[(size_t)y * w + x]) + c); };
+    for (long y = 0; y < (long)h; y++)
+        for (long x = 0; x < (long)w; x++) { const size_t i = (size_t)y * w + x; near(i, x - 1, y, 3), near(i, x, y - 1, 3), near(i, x - 1, y - 1, 4), near(i, x + 1, y - 1, 4); }
+    for (long y = (long)h - 1; y >= 0; y--)
+        for (long x = (long)w - 1; x >= 0; x--) {
+            const size_t i = (size_t)y * w + x;
+            near(i, x + 1, y, 3), near(i, x, y + 1, 3), near(i, x + 1, y + 1, 4), near(i, x - 1, y + 1, 4);
+            if (d[i] > top) top = d[i], at = i;
+        }
+    const double r = top / 3.0;
+    if (r < 0.12 * h)
+        return IconShape::Arrow;   /* no disc: strokes */
+    /* (several pixels share the largest distance: their middle) */
+    double cx = 0, cy = 0, cn = 0;
+    for (size_t i = 0; i < n; i++)
+        if (d[i] >= top - 1 && std::hypot((double)(i % w) - (double)(at % w), (double)(i / w) - (double)(at / w)) < 0.5 * r) cx += i % w, cy += i / w, cn++;
+    cx /= cn, cy /= cn;
+    const Hole *ring = nullptr;
+    size_t cells = 0;
+    for (const Hole &q : holes) {
+        cells += q.n * 200 >= n;
+        if (std::hypot(0.5 * (q.x0 + q.x1) - cx, 0.5 * (q.y0 + q.y1) - cy) <= 0.35 * r && std::min(q.x1 - q.x0, q.y1 - q.y0) + 1 >= 0.8 * r) ring = &q;
+    }
+    /* out of the circle: an arm (anywhere but straight down), and how wide the part straight down is, row by row */
+    size_t arm = 0;
+    std::vector<unsigned> foot;
+    for (unsigned y = 0; y < h; y++) {
+        unsigned row = 0;
+        for (unsigned x = 0; x < w; x++) {
+            if (out[(size_t)y * w + x]) continue;
+            const double dx = x - cx, dy = y - cy;
+            const bool down = dy > 0 && std::fabs(dx) <= 0.47 * dy;   /* 25 degrees */
+            if (!down && dx * dx + dy * dy > 1.69 * r * r) arm++;
+            if (down && dy > 1.05 * r) row++;
+        }
+        if (row) foot.push_back(row);
+    }
+    if (arm >= std::max<size_t>(6, n / 1000)) {
+        if (ring) return IconShape::Roundabout;
+        return cells >= 3 ? IconShape::Flag : IconShape::Arrow;
+    }
+    /* a pin's point gets narrower all the way; a ring's way in is as wide at its end */
+    const size_t k = foot.size();
+    if (k >= 3 && k >= 0.12 * r && foot[k * 3 / 4] <= 0.65 * foot[k / 4])
+        return IconShape::Pin;
+    return ring ? IconShape::Roundabout : cells >= 3 ? IconShape::Flag : IconShape::Arrow;
+}
+
 static bool dark_run(const uint8_t *row, unsigned w, int *l, int *r)
 {
     int best_l = -1, best_r = -1, cur_l = -1, last = -100;
@@ -521,6 +603,7 @@ Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
     std::vector<uint8_t> fg;
     if (!crop(y, w, h, c_.icon, &g) || !binarise_fg(g, &fg)) return none;
     for (size_t i = 0; i < fg.size(); i++) g.px[i] = fg[i] ? 255 : 0;
+    const IconShape shape = icon_shape(fg, g.w, g.h);   /* 1.8.5 */
     MapArrowConfig mc;
     mc.car_x = g.w / 2;
     mc.car_y = g.h - 1;
@@ -528,14 +611,17 @@ Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
     MapArrowReader arrow(mc);
     Reading r = arrow.read(g.px.data(), g.w, g.h);
     angle_ = arrow.angle();
+    if (shape == IconShape::Pin) r.maneuver = "straight", r.score = 1;   /* (a filled pin is no arrow: still a card) */
     if (r.maneuver.empty()) return none;
     /* the card's fork (keep, exit) reads 50 degrees, its turn 83 (the car,
      * 2026-11-04); the map's perspective flattens turns, so only here */
     r.maneuver = turn_label(angle_, 65);
-    {   /* BCS NAV: a roundabout: its exit's turn for the label, the exit's number read in its ring */
+    if (shape == IconShape::Pin || shape == IconShape::Flag) {
+        r.maneuver = "arrive";   /* 1.8.5: Waze's destination (its pin was read as a ring: a roundabout) */
+    } else {   /* BCS NAV: a roundabout: its exit's turn for the label, the exit's number read in its ring */
         int ed = 0;
         Rect hole;
-        if (find_roundabout(fg, g.w, g.h, &ed, &hole)) {
+        if (shape == IconShape::Roundabout && find_roundabout(fg, g.w, g.h, &ed, &hole)) {
             r.roundabout = true;
             r.exit_deg = ed;
             r.maneuver = std::abs(ed) > 150 ? (ed > 0 ? "uturn_right" : "uturn_left") : turn_label((float)ed, 65);

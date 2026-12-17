@@ -1,5 +1,13 @@
 # Changelog
 
+## BCS NAV 1.8.5 (bcs-nav-map 0.21.7, bcs-nav-d 0.11.4)
+
+- Waze's destination on the turn card and BMW's guidance: a chequered flag. Waze shows a map pin there, and the hole in
+  any icon was taken for a roundabout's ring. A roundabout is now a ring with an arm leaving it; a round head with a
+  point under it, or a chequered flag, is the destination.
+- Passed while CarPlay is hidden, the destination is the end: no turn read off the map after it.
+- Not tested on a car.
+
 ## BCS NAV 1.8.4 (the app alone; the tools as in 1.8.3)
 
 - Power page: when the power or the torque drops, its number and bar stay at the highest reading for 1 second, then go
