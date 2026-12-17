@@ -163,7 +163,7 @@ function fake(sock, hello) {
     await tap('set:size:full');
     await until(() => svcState.settings.size === 'full', 2000, 'full size');
     f = await frame();
-    assert.ok(/Full size: the map fills the middle/.test(f) && /Full size: edge into the dials/.test(f), 'the full-size note and its edge choice (1.3.0)');
+    assert.ok(/Full size: the map fades into the dials/.test(f) && /Full size: edge into the dials/.test(f), 'the full-size note and its edge choice (1.3.0)');
     await tap('set:edge:wide');
     await until(() => svcState.settings.edge === 'wide', 2000, 'bcs-nav-d told: a wide edge');
     await tap('set:edge:tight');
