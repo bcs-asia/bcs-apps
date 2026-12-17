@@ -11,8 +11,9 @@ const CHOICES = {
     card: [['top', 'On'], ['off', 'Off']],   // 1.0.2: always at the top (1.0.1's 'bottom' reads as 'top')
     // 1.3.0: full size's edge into the dials (Cockpit+'s mask fade: 36 / 52 / 84 px)
     edge: [['tight', 'Tight'], ['normal', 'Normal'], ['wide', 'Wide']],
+    torque: [['lbft', 'lb-ft'], ['nm', 'Nm']],   // 1.8.0: the power page's unit
 };
-const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0, sides: false, edge: 'tight', vitals: true };
+const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0, sides: false, edge: 'tight', torque: 'lbft', vitals: true };
 const RING = { step: 6, max: 60 };   // full size's fit to the meter rings: px a press, +-
 // the HUD's size (0: Standard, else 30..85 % in steps of 5) and place (from the centre, 10 px a press, +-400):
 // the same numbers BCS NAV Map keeps for its HUD map, so the map, BCS TUBE's picture and the turn card agree
@@ -43,6 +44,7 @@ function clean(get) {
         ring_inset: int('ring_inset', -RING.max, RING.max),
         sides: false,
         edge: pick('edge'),
+        torque: pick('torque'),
         vitals: true,   // 1.6.0: no switch any more
         hud_pct: Number.isInteger(pct) && pct >= HUD.min && pct <= HUD.max ? pct : 0,
         hud_x: int('hud_x', -HUD.moveMax, HUD.moveMax), hud_y: int('hud_y', -HUD.moveMax, HUD.moveMax) };

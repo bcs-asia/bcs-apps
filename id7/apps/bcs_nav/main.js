@@ -21,7 +21,7 @@
 const mgu = require('./kit/mgu');
 const { setImage } = require('./kit/record');
 const Parked = require('./kit/parked');
-const Bc = require('./bc');   // 1.5.0: the on-board computer page, following the BC button
+const { Right } = require('./right');   // 1.8.0: full size's right side, stepped by the BC button
 const BCS_LOGO = require('./bcs_logo');
 const M = require('./model');
 const { WazeClusterControl, LineSocket } = require('./waze_cluster_control');
@@ -48,22 +48,24 @@ mgu.run({
 
         /* ---------- the parts ---------- */
         const parked = Parked.watch(ctx, log, { strict: true });
-        const bc = Bc.watch(ctx, log, settings);
-        // the speed and the on-board computer page to bcs-nav-d (drawn over a live full-size map): on a change,
-        // at most 4 times a second, and every 2 s so it knows they are fresh
-        let vitalsSent = '', vitalsAt = 0;
+        let svc = null;
+        const right = new Right(ctx, log, settings, { active: () => !!(svc && svc.status && svc.status.full === 'live'), onArt: (a) => svc.send(Object.assign({ cmd: 'art' }, a)) });
+        // the speed and the right side's page to bcs-nav-d (drawn over a live full-size map): on a change, at most
+        // 8 times a second (torque and power), and every 2 s so it knows they are fresh; nothing while it is not live
+        let vitalsSent = '', vitalsAt = 0, vitalsTick = 0;
         setInterval(() => {
             try {
-                const k = parked.speed(), v = { kmh: typeof k === 'number' && isFinite(k) && k >= 0 && k < 400 ? Math.round(k) : null, bc: bc.now() }, j = JSON.stringify(v), t = Date.now();
+                if (!svc || (++vitalsTick % 2 && right.page !== 'power')) return;
+                const k = parked.speed(), v = { kmh: typeof k === 'number' && isFinite(k) && k >= 0 && k < 400 ? Math.round(k) : null, right: right.now(s.torque === 'lbft') }, j = JSON.stringify(v), t = Date.now();
                 if (j !== vitalsSent || t - vitalsAt >= 2000) { vitalsSent = j; vitalsAt = t; svc.send(Object.assign({ cmd: 'vitals' }, v)); }
             } catch (e) { log.error('vitals', e); }
-        }, 250);
+        }, 125);
         const env = process.env;   // (the tests' sockets)
         const woc = new WazeClusterControl({ log: log, renderPath: env.BCS_WOC_RENDER, patchPath: env.BCS_WOC_PATCH, pendingPath: env.BCS_WOC_PENDING, aaPendingPath: env.BCS_WOC_AA_PENDING });
-        const svc = new Clusterd({ socket: env.BCS_CLUSTER_SOCK });
+        svc = new Clusterd({ socket: env.BCS_CLUSTER_SOCK });
         const lock = new StoreLock({ dir: ctx.dataDir, log: log, socket: env.BCS_UPDATER_SOCK });
         const blocked = () => lock.locked() || !agreed();
-        svc.onConnect = () => [{ cmd: 'hello', app: APP_VERSION }, { cmd: 'lock', on: blocked() }, Object.assign({ cmd: 'set' }, s)];
+        svc.onConnect = () => right.resend() || [{ cmd: 'hello', app: APP_VERSION }, { cmd: 'lock', on: blocked() }, Object.assign({ cmd: 'set' }, s)];
         woc.on('change', kick);
         svc.on('status', kick).on('up', kick).on('down', kick);
         lock.on('change', () => { svc.send({ cmd: 'lock', on: blocked() }); if (lock.locked()) mode = 'lock'; else if (mode === 'lock') mode = agreed() ? 'main' : 'risk'; sync(true); kick(); });
@@ -280,6 +282,8 @@ mgu.run({
             toggle(cv, 'hud_card', rx, ry, 'Turn card & ETA on the HUD', s.hud_card, s.hud !== 'video' && mapOn, () => set('hud_card', !s.hud_card));
             ry += 70;
             button(cv, rx, ry - 4, 320, 52, 'HUD size & position', 'go:hud', () => { mode = 'hud'; }, true);
+            // 1.8.0: the torque's unit on the right side's power page
+            button(cv, rx + 336, ry - 4, 218, 52, 'Torque: ' + (s.torque === 'nm' ? 'Nm' : 'lb-ft'), 'act:torque', () => set('torque', s.torque === 'nm' ? 'lbft' : 'nm'));
             // 1.3.3: BCS NAV off as a whole (other developers' cluster themes can use the cluster); a second press within
             // 4 s turns it off
             if (woc.bcsPower() === 'on') {
@@ -319,7 +323,7 @@ mgu.run({
             // the bottom line: what to know about the choice made
             const room = footer(cv, x0, bottom) - x0;
             const note = M.anyVideo(s) && M.videoLine(svc.status) ? M.videoLine(svc.status)
-                : s.cluster === 'map' && s.size === 'full' ? 'Full size: the map fades into the dials. With the map off, the cluster is all BMW\'s own.'
+                : s.cluster === 'map' && s.size === 'full' ? 'Full size: the map fades into the dials. BC button: media, power, temperatures, tyres.'
                     : on ? 'Set Instrument cluster › Central display area to Map view for the map.' : 'BCS NAV is off: the cluster and the HUD show BMW\'s own content.';
             if (note) cv.text(fit(cv, note, 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
         }

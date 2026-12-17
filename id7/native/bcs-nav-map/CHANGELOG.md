@@ -1,5 +1,13 @@
 # Changelog
 
+## BCS NAV 1.8.0 (bcs-nav-d 0.11.0)
+
+- Full size's right side: four pages, the BC button the next: media (album picture, title, artist, time), power
+  (crankshaft torque and the power it makes, as slanted bars), oil / coolant / transmission temperature, tyre pressures
+  and temperatures. They replace 1.5.0's copies of the cluster's on-board computer pages.
+- The oil read 48 C too high (the car sends + 48).
+- Reading only: the signals' decoding and the media reader are Cockpit+'s (Hyperionism/idrive7-cockpit-plus).
+
 ## BCS NAV 1.7.0 (bcs-nav-map 0.21.4, bcs-nav-d 0.10.0)
 
 - HUD: the turn, the road and the arrival time in one small card without a frame, in the bottom right corner beside

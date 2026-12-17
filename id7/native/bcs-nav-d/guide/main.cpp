@@ -27,6 +27,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -34,6 +35,7 @@
 #include <string>
 #include <vector>
 
+#include "card_font.h"
 #include "card_pack.h"
 #include "guidance_link.h"
 #include "log.h"
@@ -41,6 +43,28 @@
 #include "bcs_card_file.h"
 
 namespace {
+
+/* BCS NAV 1.8.0: a track's title (white) over its artist (grey), each cut to max_w pixels, kTurnCardW x kTurnCardH
+ * RGBA, for the cluster's media page: names in scripts only the card's font packs have */
+void title_picture(const std::string &title, const std::string &artist, int max_w, std::vector<uint8_t> *px)
+{
+    const int W = (int)woc::kTurnCardW, H = (int)woc::kTurnCardH;
+    px->assign((size_t)W * H * 4, 0);
+    const uint8_t col[2][3] = {{247, 245, 250}, {168, 168, 176}};
+    for (int line = 0; line < 2; line++)
+        for (const woc::CardRun &run : woc::card_line(woc::card_font_road(), line ? artist : title, max_w < 20 ? 20 : max_w > W ? W : max_w, nullptr)) {
+            const woc::CardGlyph &g = *run.g;
+            const int gx = (run.x16 + 8) / 16 + g.x, gy = (line ? 49 : 20) + run.dy + g.y;
+            for (int y = 0; y < g.h; y++)
+                for (int x = 0; x < g.w; x++) {
+                    const uint8_t a = woc::card_glyph_px(*run.f, g, x, y);
+                    if (!a || gx + x < 0 || gx + x >= W || gy + y < 0 || gy + y >= H) continue;
+                    uint8_t *p = &(*px)[((size_t)(gy + y) * W + gx + x) * 4];
+                    if (a <= p[3]) continue;
+                    p[0] = col[line][0]; p[1] = col[line][1]; p[2] = col[line][2]; p[3] = a;
+                }
+        }
+}
 
 volatile sig_atomic_t g_stop = 0;
 void on_signal(int) { g_stop = 1; }
@@ -114,6 +138,17 @@ int main(int argc, char **argv)
         woc::card_pack_dir("");
         mkdir(argv[2], 0755);
         return write_card(argv[2], 1, m, 1, 0) ? 0 : 1;
+    }
+    if (argc == 6 && std::string(argv[1]) == "--title") {   // BCS NAV 1.8.0: --title FILE title artist width
+        cld::log_name = "bcs-nav-guide";
+        woc::card_pack_dir("");
+        std::vector<uint8_t> px;
+        title_picture(argv[3], argv[4], atoi(argv[5]), &px);
+        const std::string tmp = std::string(argv[2]) + ".new";
+        FILE *f = fopen(tmp.c_str(), "wb");
+        if (!f) return 1;
+        const bool ok = fwrite(px.data(), 1, px.size(), f) == px.size();
+        return fclose(f) == 0 && ok && rename(tmp.c_str(), argv[2]) == 0 ? 0 : 1;
     }
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
