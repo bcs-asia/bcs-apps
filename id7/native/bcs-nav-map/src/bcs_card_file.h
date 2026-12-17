@@ -6,7 +6,7 @@
  *   {"seq":N,"kind":"left","distance":"200 m","road":"Jalan Ampang","arrival":"18:42","remaining":"12 min",
  *    "dist_left":"18 km","guiding":1,"provider":1,"w":360,"h":56,"rgba":"<base64>","compact":"<base64 w*34*4>",
  *    "eta_h":30,"eta":"<base64 w*30*4>","hud_h":56,"hud":"<base64 w*hud_h*4>"}   (hud: 1.7.0, render_hud_card;
- * h and hud_h: 56 to 128, higher for a road in several lines: 1.8.2)
+ * h and hud_h: 56 to 160, higher for a road in several lines: 1.8.2)
  * kind "none" and no pixels while there is no manoeuvre. */
 #ifndef BCS_CARD_FILE_H
 #define BCS_CARD_FILE_H

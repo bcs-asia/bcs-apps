@@ -185,7 +185,7 @@ function vignette(w, h) {
     }
     return { w: iw, h: ih, px: px };
 }
-const CARD = { w: 360, h: 56, compactH: 34, etaH: 30, maxH: 128 };   // the card and the ETA strip (bcs-nav-map turn_card.h)
+const CARD = { w: 360, h: 56, compactH: 34, etaH: 30, maxH: 160 };   // the card and the ETA strip (bcs-nav-map turn_card.h)
 
 const SOURCES = ['map', 'video', 'off'];   // 1.1.0: each display has its own: the cluster's, the HUD's
 const SIZES = ['normal', 'full'];
@@ -286,7 +286,7 @@ function hudBox(hud, s) {
  * corner, hud_x / hud_y move it.
  * 1.8.2: above the speed, never on it: on the car (1.8.0, 2026-12-17) the card lay over BMW's speed, the line over the
  * speed 36 px under the card's top. Whatever place is kept, its bottom stays at HUD_BOTTOM or higher (y 326). */
-const HUD_BOTTOM = 0.679, HUD_RIGHT = 0.845, HUD_CARD_W = 336;
+const HUD_BOTTOM = 0.679, HUD_RIGHT = 0.845, HUD_CARD_W = 300;
 function hudCard(hud, s, cardH) {
     const c = clean(s);
     const k = (hud.w >= 800 ? 1 : 0.75) * (c.hud_pct ? c.hud_pct / 57 : 1);
@@ -297,11 +297,12 @@ function hudCard(hud, s, cardH) {
     return { x: at.x, y: at.y, w: w, h: h };   // (w past the content is clear)
 }
 
-/* The ETA strip (BCS NAV 1.0.2): at the bottom of the full rect, as big as the card is there. */
-function fullEta(rect, cardH) {
-    // 1.0.4: right under the card at the top, as on the normal map, the bottom kept clear of the position arrow
-    const c = fullCard(rect, 'top', cardH), w = c.w, h = even(CARD.etaH * c.w / CARD.w);
-    return { x: c.x, y: c.y + c.h + 6, w: w, h: h };
+/* The ETA strip in full size. 1.8.2: at the map's foot, under the phone's own position arrow (its lower end at about
+ * y 546 on the car's photo) and above the cluster's bottom bar; 1.0.4-1.8.1 had it under the card, which is higher now. */
+const FULL_ETA_Y = 558, MAP_ETA_Y = 410;
+function fullEta(rect) {
+    const c = fullCard(rect, 'top');
+    return { x: c.x, y: FULL_ETA_Y, w: c.w, h: even(CARD.etaH * c.w / CARD.w) };
 }
 /* The turn card in full size: top (two lines) or bottom (compact, one line), centred in the full rect. */
 function fullCard(rect, where, cardH) {
@@ -353,7 +354,7 @@ function plan(input) {
         out.host = { rect: Object.assign({}, FULLVIEW), part: fullviewPart(input.targets), mask_mode: 1, mask_feather: EDGES[s.edge] };
         // 1.3.1: under the cluster's M logo (top middle; the card's top over it on the car): 36 px lower
         const cardBox = { x: 560, y: 86 + 36, w: 800, h: 520 };   // the middle the mask keeps whole
-        if (s.card !== 'off' && input.card) { out.fullCard = fullCard(cardBox, 'top', input.card.h); out.fullEta = fullEta(cardBox, input.card.h); }
+        if (s.card !== 'off' && input.card) { out.fullCard = fullCard(cardBox, 'top', input.card.h); out.fullEta = fullEta(cardBox); }
     }
     // 1.3.1: normal size: BCS NAV Map draws its own card on the map; when only the guide has a turn (the navigation's,
     // read by bcs-nav-guide: full size and the HUD showed it, the normal map did not), it is drawn here, where BCS NAV
@@ -363,7 +364,7 @@ function plan(input) {
     if (s.cluster === 'map' && s.size === 'normal' && s.card !== 'off' && input.card) {
         const k = 1.35, w = even(CARD.w * k), h = even((input.card.h || CARD.h) * k);
         out.mapCard = { x: 544 - w / 2, y: 50, w: w, h: h, compact: false };   // centred as BCS NAV Map's (x 364 + 180)
-        out.mapEta = { x: out.mapCard.x, y: 50 + h + 6, w: w, h: even(CARD.etaH * k) };
+        out.mapEta = { x: out.mapCard.x, y: MAP_ETA_Y, w: w, h: even(CARD.etaH * k) };
     }
     // the HUD: BCS TUBE's picture there, or (map) the card over BCS NAV Map's HUD map / on its own
     if (s.hud === 'video' && video) out.video.push({ target: 'hud', rect: fit(input.video.w, input.video.h, hudBox(hud, s)) });

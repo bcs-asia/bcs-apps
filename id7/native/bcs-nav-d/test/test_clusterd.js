@@ -104,7 +104,7 @@ function mgvf(file, w, h, seq, format) {
     const c0 = L.hudCard(hud, {}), c1 = L.hudCard(hud, { hud_x: -30, hud_y: -20 });
     assert.ok(c1.x === c0.x - 30 && c1.y === c0.y - 20, 'the HUD card moves with the HUD');
     assert.strictEqual(L.hudCard(hud, { hud_y: -400 }).y, 0, 'the card kept inside');
-    assert.deepStrictEqual(L.hudCard(hud, {}), { x: 340, y: 270, w: 360, h: 56 }, '1.8.2: at the right, above BMW\'s speed and its line (y 334), seen whole (to x 682)');
+    assert.deepStrictEqual(L.hudCard(hud, {}), { x: 376, y: 270, w: 360, h: 56 }, '1.8.2: at the right, above BMW\'s speed and its line (y 334), seen whole (to x 682)');
     [[-110, 10], [0, 400], [-400, 60]].forEach((p) => [0, 30, 85].forEach((pct) => { const c = L.hudCard(hud, { hud_pct: pct, hud_x: p[0], hud_y: p[1] }); assert.ok(c.y + c.h <= 326, 'never on the speed'); }));
     assert.ok(L.hudCard(hud, {}).y >= 96, 'the card in the part of the HUD that shows (y 96 and below seen on the car)');
     const pv = L.plan({ s: { cluster: 'off', hud: 'video', hud_pct: 50 }, parked: true, video: { w: 1280, h: 720 }, targets: 'hud:800x480' });

@@ -654,8 +654,11 @@ void render_eta_strip(const Maneuver &m, std::vector<uint8_t> *rgba)
 void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *tall)
 {
     const int pitch = 23;
-    const std::vector<std::string> roads = wrap(card_font_road(), road_of(m), (int)kHudW - 58, tall ? 4 : 1);
-    const unsigned th = kTurnCardH + (roads.size() > 1 ? (unsigned)(roads.size() - 1) * pitch : 0);
+    const CardFont &df = card_font_distance(), &rf = card_font_road();
+    const std::vector<std::string> roads = wrap(rf, road_of(m), (int)kHudW - 58, 4);
+    const bool eta = !(m.arrival.empty() && m.remaining.empty() && m.dist_left.empty());
+    const int rows = (int)roads.size() + (eta ? 1 : 0);   /* under the distance */
+    const unsigned th = kTurnCardH + (rows > 1 ? (unsigned)(rows - 1) * pitch : 0);
     if (tall) *tall = th;
     rgba->assign((size_t)kTurnCardW * th * 4, 0);
     if (m.kind == Maneuver::None)
@@ -670,16 +673,13 @@ void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *ta
     for (size_t i = 0; i < rgba->size(); i += 4)   /* only the arrow is drawn yet */
         for (int k = 0; k < 3; k++)
             (*rgba)[i + k] = (uint8_t)((*rgba)[i + k] * ac[k] / 255);
-    const CardFont &df = card_font_distance(), &rf = card_font_road();
     const int tx = 58, end_x = (int)kHudW, base1 = 23, base2 = 48;
-    int dw = 0;
-    const std::vector<CardRun> dist = card_line(df, m.distance, end_x - tx, &dw);
+    const std::vector<CardRun> dist = card_line(df, m.distance, end_x - tx, nullptr);
     draw_line(&c, dist, tx, base1, ac[0], ac[1], ac[2]);
-    const std::string road = road_of(m);
-    /* the arrival time, the time left and the distance left, as many as fit beside the distance */
+    /* the arrival time, the time left and the distance left, as many as fit, under the road */
     struct Part { std::vector<CardRun> runs; int w; bool first; };
     std::vector<Part> parts;
-    const int dot = 12, room = road.empty() ? end_x - tx : end_x - tx - dw - 14;
+    const int dot = 15, room = end_x - tx;
     int total = 0;
     for (const std::string *t : {&m.arrival, &m.remaining, &m.dist_left}) {
         int w = 0;
@@ -692,8 +692,8 @@ void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *ta
         total += add;
         parts.push_back(Part{runs, w, t == &m.arrival});
     }
-    int x = road.empty() ? tx : end_x - total;
-    const int base = road.empty() ? base2 : base1;
+    int x = tx;
+    const int base = base2 + (int)roads.size() * pitch;
     for (size_t i = 0; i < parts.size(); i++) {
         if (i) {   /* a small dot between */
             for (int yy = base - 8; yy < base - 5; yy++)
