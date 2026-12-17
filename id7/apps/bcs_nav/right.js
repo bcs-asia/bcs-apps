@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 BCS Automotive Solutions
+/*
+ * BCS NAV 1.8.0: full size's right side (drawn by bcs-nav-d's rightside.js): four pages the BC button steps through.
+ *
+ *   media   what plays: title, artist, time, album picture (media_tracker.js)
+ *   power   crankshaft torque, and the power it makes at the engine's speed
+ *   temps   oil, coolant, transmission
+ *   tyres   pressures (in the unit the car is set to) and temperatures
+ *
+ * The signals and their decoding are Cockpit+'s (Hyperionism/idrive7-cockpit-plus, signals.js), read on real cars:
+ *   CDS statusEngineSpeed2: x 0.25 rpm; statusEngineTemperature, BasicDataSet valueTemperatureTransmissionOil: - 48 C
+ *   (1.5.0-1.7.0 showed the oil without it: 138 for 90); FES statusActualValueTorque2: x 0.5 - 1023.5 Nm;
+ *   TPMS: pressure x 0.1 in the car's unit, temperature - 40.
+ * The BC button: the cluster's selection (KombiIF statusActivationInstrumentPackBC) changes with each press; where it
+ * is never seen, the stalk's bit 0x40 (a tap). A press counts only while our full-size map is up: else the button is
+ * the cluster's own page alone. This only listens: nothing here is ever sent to the car.
+ */
+'use strict';
+
+const { MediaTracker } = require('./media_tracker');
+
+const PAGES = ['media', 'power', 'temps', 'tyres'];
+const TAP_MS = 1200;
+const STALE_MS = 3000;         // torque and engine speed: the car sends them many times a second
+const NM_LBFT = 0.737562;
+// a bar's full scale: the first step over what the car has shown (kept), so any engine fills it sensibly
+const NM_STEPS = [300, 450, 600, 800, 1000, 1300], HP_STEPS = [200, 350, 500, 650, 850, 1100];
+
+const isNum = (x) => typeof x === 'number' && isFinite(x);
+
+function rpmOf(raw) { return isNum(raw) && raw >= 0 && raw < 65535 && raw * 0.25 < 12000 ? raw * 0.25 : null; }
+function torqueOf(raw) { return isNum(raw) && raw >= 0 && raw < 4095 ? raw * 0.5 - 1023.5 : null; }
+function tempOf(raw) { return isNum(raw) && raw > 0 && raw < 255 && raw - 48 <= 200 ? raw - 48 : null; }
+/* metric Nm and rpm to mechanical hp; nothing below 0 (overrun) */
+function hpOf(nm, rpm) { return nm === null || rpm === null ? null : Math.max(0, nm * rpm / 7120.9); }
+function scaleOf(steps, peak) { return steps.find((s) => peak <= s) || steps[steps.length - 1]; }
+
+/* a tyre's pressure, the car's raw: { v, unit } (the units' ranges for a car's tyre do not meet) */
+function pressureOf(raw) {
+    if (!isNum(raw) || raw <= 0 || raw >= 65532) return null;
+    const v = raw * 0.1;
+    if (v >= 0.4 && v < 6.6) return { v: v, unit: 'bar' };
+    if (v >= 6.6 && v < 65) return { v: v, unit: 'psi' };
+    if (v >= 65 && v <= 600) return { v: v, unit: 'kPa' };
+    return null;
+}
+function pressureText(p) { return !p ? '' : p.unit === 'bar' ? p.v.toFixed(1) : String(Math.round(p.v)); }
+/* a tyre temperature, in the car's unit */
+function tyreTempOf(raw, fahrenheit) {
+    if (!isNum(raw) || raw <= 0 || raw >= 255) return '';
+    const v = raw - 40;
+    return v < -40 || v > (fahrenheit ? 250 : 150) ? '' : Math.round(v) + (fahrenheit ? '\u00b0F' : '\u00b0C');
+}
+
+class Right {
+    constructor(ctx, log, settings, o) {
+        this.log = log;
+        this.settings = settings;
+        this.active = (o && o.active) || (() => false);
+        this.onArt = (o && o.onArt) || (() => {});
+        const kept = settings ? settings.get('right_page') : null;
+        this.page = PAGES.indexOf(kept) >= 0 ? kept : 'media';
+        const peak = (k) => { const v = settings ? settings.get(k) : null; return isNum(v) && v > 0 && v < 3000 ? v : 0; };
+        this.peakNm = peak('peak_nm');
+        this.peakHp = peak('peak_hp');
+        this.nm = null; this.nmAt = 0;
+        this.rpm = null; this.rpmAt = 0;
+        this.oil = null; this.coolant = null; this.gearbox = null;
+        this.tp = {}; this.tt = {}; this.target = {};
+        this.fahrenheit = false;
+        this.sel = null;
+        this.down = false; this.downAt = 0;
+        this.media = new MediaTracker({ onMediaChange: () => {} });
+        this.artSent = '';
+        this.watch(ctx);
+        try { this.media.start(ctx, log, { skipStalk: true }); } catch (e) { if (log) log.info('media: ' + (e.message || e)); }
+    }
+
+    next(why) {
+        this.page = PAGES[(PAGES.indexOf(this.page) + 1) % PAGES.length];
+        if (this.log) this.log.info('right side: ' + why + ' -> ' + this.page);
+        clearTimeout(this.saveTimer);   // a burst of presses: one write
+        this.saveTimer = setTimeout(() => { try { this.settings.set('right_page', this.page); } catch (e) { /* kept for this run */ } }, 2000);
+        if (this.saveTimer.unref) this.saveTimer.unref();
+    }
+
+    selection(v) {
+        const n = v && typeof v === 'object' ? v.statusActivationInstrumentPackBC : null;
+        if (!isNum(n) || n < 0 || n >= 2147483647) return;
+        const first = this.sel === null, changed = this.sel !== n;
+        this.sel = n;
+        if (!first && changed && this.active()) this.next('BC selection ' + n);
+    }
+
+    stalk(v) {
+        if (this.sel !== null) return;
+        const raw = v && typeof v === 'object' ? v.operationColumnStalks : v, t = Date.now();
+        if (!isNum(raw) || raw < 0 || raw >= 255) return;
+        const down = (raw & 0x40) !== 0;
+        if (down && !this.down) this.downAt = t;
+        if (!down && this.down && t - this.downAt <= TAP_MS && this.active()) this.next('BC button');
+        this.down = down;
+    }
+
+    corner(into, v, name) {
+        if (!v || typeof v !== 'object') return;
+        ['FL', 'FR', 'RL', 'RR'].forEach((c) => { const x = v[name + c + 'H']; if (isNum(x)) into[c] = x; });
+    }
+
+    watch(ctx) {
+        const sig = ctx && ctx.signals, log = this.log;
+        const w = (iface, handlers, opts) => {
+            if (!sig || typeof sig.watch !== 'function') return;
+            try {
+                const p = sig.watch(iface, '1', handlers, log, opts);
+                if (p && typeof p.then === 'function') p.then((s) => log && log.info('right side: ' + iface.split('.').pop() + ' ' + (s && s.error ? 'error: ' + s.error : 'subscribed'))).catch(() => {});
+            } catch (e) { if (log) log.info('right side: ' + iface + ': ' + (e.message || e)); }
+        };
+        w('de.bmw.infotainment.KombiIF', { statusKombiSelection: (v) => this.selection(v) });
+        w('de.bmw.body.Light', { IndicatorSteeringColumn: (v) => this.stalk(v) });
+        w('de.bmw.infotainment.vehicle.CDS', {
+            statusEngineSpeed2: (v) => { const r = rpmOf(v && v.actualValueRPMEngineCrankshaft); if (r !== null) { this.rpm = r; this.rpmAt = Date.now(); } },
+            statusEngineTemperature: (v) => {
+                const o = tempOf(v && v.temperatureEngineOilDrive), c = tempOf(v && v.temperatureEngineDrive);
+                if (o !== null) this.oil = o;
+                if (c !== null) this.coolant = c;
+            },
+        });
+        w('de.bmw.infotainment.drivingexcitement.FES', {
+            statusActualValueTorque2: (v) => { const t = torqueOf(v && v.actualValueTorqueCrankshaft); if (t !== null) { this.nm = t; this.nmAt = Date.now(); } },
+        });
+        w('de.bmw.infrastructure.analytics.BasicDataSet', {
+            basicDataSet: (v) => { const t = tempOf(v && v.valueTemperatureTransmissionOil); if (t !== null) this.gearbox = t; },
+        });
+        w('de.bmw.infotainment.vehicle.Vehicle', {
+            statusNewCurrentUnitsStatusExt: (v) => {
+                const u = v && (v.unitOfMeasurementTemperature !== undefined ? v.unitOfMeasurementTemperature : v.temperature);
+                if (u !== undefined && u !== null) this.fahrenheit = u === 2 || /FAHRENHEIT|DEG_F|^F$/i.test(String(u));
+            },
+        });
+        w('de.bmw.infotainment.vehicle.TPMS', {
+            statusTyrePressure: (v) => this.corner(this.tp, v, 'actualValuePressureTyre'),
+            statusTyreTemperature: (v) => this.corner(this.tt, v, 'actualValueTemperatureTyre'),
+            statusTargetTyrePressure: (v) => this.corner(this.target, v, 'targetPressureTyre'),
+        }, { pollMs: 30000 });   // (a car may not announce these)
+    }
+
+    keepPeak(key, v) {
+        if (v <= this[key] * 1.02) return;
+        const steps = key === 'peakNm' ? NM_STEPS : HP_STEPS, was = scaleOf(steps, this[key]);
+        this[key] = v;
+        if (scaleOf(steps, v) !== was && this.settings) try { this.settings.set(key === 'peakNm' ? 'peak_nm' : 'peak_hp', Math.round(v)); } catch (e) { /* kept for this run */ }
+    }
+
+    /* the page for bcs-nav-d; lbft: the torque's unit */
+    now(lbft, t) {
+        t = t || Date.now();
+        const on = this.active();
+        const want = on && this.page === 'media';
+        if (want !== this.want) { this.want = want; this.media.setWantCover(want); }
+        // (the peaks are followed on every page, so the bars' scale is right when it shows)
+        const nm = this.nm !== null && t - this.nmAt < STALE_MS ? Math.max(0, this.nm) : null;
+        const hp = nm !== null && this.rpm !== null && t - this.rpmAt < STALE_MS ? hpOf(nm, this.rpm) : null;
+        if (nm !== null) this.keepPeak('peakNm', nm);
+        if (hp !== null) this.keepPeak('peakHp', hp);
+        if (this.page === 'power') return { page: 'power', tu: lbft ? 'lb-ft' : 'Nm',
+            tq: nm === null ? null : Math.round(lbft ? nm * NM_LBFT : nm), tf: nm === null ? 0 : Math.round(nm / scaleOf(NM_STEPS, this.peakNm) * 100) / 100,
+            hp: hp === null ? null : Math.round(hp), pf: hp === null ? 0 : Math.round(hp / scaleOf(HP_STEPS, this.peakHp) * 100) / 100 };
+        const deg = (x) => x === null ? '--' : Math.round(x) + '\u00b0C';
+        if (this.page === 'temps') return { page: 'temps', rows: [['OIL', deg(this.oil)], ['COOLANT', deg(this.coolant)], ['TRANSMISSION', deg(this.gearbox)]] };
+        if (this.page === 'tyres') {
+            const all = ['FL', 'FR', 'RL', 'RR'], ps = all.map((c) => pressureOf(this.tp[c])), unit = (ps.find((p) => p) || {}).unit || '';
+            return { page: 'tyres', unit: unit, t: all.map((c, i) => {
+                const p = ps[i], g = pressureOf(this.target[c]);
+                return [pressureText(p), tyreTempOf(this.tt[c], this.fahrenheit), !!(p && g && p.unit === g.unit && p.v < g.v * 0.85)];
+            }) };
+        }
+        const m = this.media.snapshot(t, false), cover = m.cover;
+        if (want && cover && cover.id !== this.artSent && this.onArt({ id: cover.id, w: cover.w, px: cover.d.toString('base64') })) this.artSent = cover.id;
+        return { page: 'media', title: m.active ? m.title : '', artist: m.active ? m.artist : '', art: m.active && cover ? cover.id : '',
+            pos: isNum(m.elapsedSec) ? Math.floor(m.elapsedSec) : null, dur: isNum(m.totalSec) && m.totalSec > 0 ? Math.floor(m.totalSec) : null };
+    }
+
+    /* bcs-nav-d came back: it has no picture */
+    resend() { this.artSent = ''; }
+}
+
+module.exports = { Right, PAGES, rpmOf, torqueOf, tempOf, hpOf, scaleOf, pressureOf, pressureText, tyreTempOf, NM_STEPS, HP_STEPS };

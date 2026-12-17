@@ -104,7 +104,7 @@ class Service {
         this.heart = new Heartbeat();   // the turn card beats as the turn comes closer (heartbeat.js)
         this.beatScale = 1;
         this.cr = new ClusterRender('bcs_nav', o.crSock);
-        this.vit = new Vitals(this.cr, log);
+        this.vit = new Vitals(this.cr, log, { titlePicture: (t, a, w, cb) => this.titlePicture(t, a, w, cb) });
         // (the client makes our layers, their pixels and the host again by itself after a reconnect: kept here as they are)
         this.cr.on('ready', () => { this.crUp = true; this.targets = this.cr.targets || ''; log('bcs-nav-render: ' + this.targets); this.apply(); });
         this.cr.on('disconnected', () => { this.crUp = false; this.push(); });
@@ -153,7 +153,7 @@ class Service {
         let buf = '';
         c.on('data', (d) => {
             buf += d;
-            if (buf.length > 16384) { c.destroy(); return; }
+            if (buf.length > 262144) { c.destroy(); return; }   // (1.8.0: an album picture is 67 KB)
             let i;
             while ((i = buf.indexOf('\n')) >= 0) {
                 const line = buf.slice(0, i).trim();
@@ -185,6 +185,10 @@ class Service {
         }
         case 'vitals':
             this.vit.take(m, Date.now());
+            if (this.crUp) this.vit.draw(this.vitalsWanted(), Date.now());
+            return;
+        case 'art':   // 1.8.0: the album picture, once a track
+            this.vit.right.takeArt(m);
             if (this.crUp) this.vit.draw(this.vitalsWanted(), Date.now());
             return;
         case 'drive':
@@ -224,6 +228,16 @@ class Service {
             guide: c ? { kind: c.kind, distance: c.distance, road: c.road, arrival: c.arrival, remaining: c.remaining, dist_left: c.dist_left } : null,
             guide_running: this.cardMtime > 0, guide_from: this.cardFrom,
         };
+    }
+
+    /* 1.8.0: a title and artist in a script the text atlas lacks, drawn once by the guide from the card's font packs */
+    titlePicture(title, artist, w, cb) {
+        const file = path.join(this.o.exampleDir, 'title.rgba');
+        try { fs.mkdirSync(this.o.exampleDir); } catch (e) { /* there */ }
+        require('child_process').execFile(this.o.guideBin, ['--title', file, title, artist, String(w)], { timeout: 5000 }, (err) => {
+            if (err) { log('title: ' + err.message); cb(null); return; }
+            fs.readFile(file, (e, px) => cb(e ? null : px));
+        });
     }
 
     /* an example card for 10 s (the app's Show example): drawn by the guide's --example, no navigation needed */

@@ -1,0 +1,86 @@
+// BCS NAV 1.8.0: full size's right side (apps/bcs_nav/right.js): decoding, the BC button, the pages, the cover
+'use strict';
+const assert = require('assert');
+const path = require('path');
+const zlib = require('zlib');
+const A = path.join(__dirname, '..', '..', 'apps', 'bcs_nav');
+const R = require(path.join(A, 'right.js'));
+assert.strictEqual(R.tempOf(138), 90, 'the car\'s 138 is 90 C');
+assert.strictEqual(R.tempOf(255), null);
+assert.strictEqual(R.torqueOf(2047), 0);
+assert.strictEqual(R.torqueOf(4095), null);
+assert.strictEqual(R.rpmOf(24000), 6000);
+assert.ok(Math.abs(R.hpOf(750, 5700) - 600.3) < 1, '750 Nm at 5700 rpm: about 600 hp');
+assert.strictEqual(R.hpOf(-40, 3000), 0, 'overrun: 0');
+assert.deepStrictEqual([24, 350, 2400].map((x) => R.pressureText(R.pressureOf(x)) + R.pressureOf(x).unit), ['2.4bar', '35psi', '240kPa']);
+assert.strictEqual(R.pressureOf(65535), null);
+assert.strictEqual(R.tyreTempOf(72, false), '32\u00b0C');
+
+/* a small PNG, for the cover */
+function png(n, c) {
+    const raw = Buffer.alloc((n * 4 + 1) * n);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) raw.set(c, y * (n * 4 + 1) + 1 + x * 4);
+    const chunk = (t, d) => { const b = Buffer.alloc(12 + d.length); b.writeUInt32BE(d.length, 0); b.write(t, 4); d.copy(b, 8); return b; };
+    const h = Buffer.alloc(13); h.writeUInt32BE(n, 0); h.writeUInt32BE(n, 4); h[8] = 8; h[9] = 6;
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', h), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+(async () => {
+    const H = {}, kept = {}, art = [];
+    const ctx = { signals: { watch: async (i, inst, h) => { H[i] = h; return {}; } } };
+    const settings = { get: (k) => kept[k], set: (k, v) => { kept[k] = v; } };
+    let live = false;
+    const r = new R.Right(ctx, null, settings, { active: () => live, onArt: (a) => { art.push(a); return true; } });
+    const sel = (n) => H['de.bmw.infotainment.KombiIF'].statusKombiSelection({ statusActivationInstrumentPackBC: n });
+    const spec = require(path.join(A, 'app.json')).signals;
+    Object.keys(H).forEach((i) => { assert.ok(spec[i], i + ' declared'); Object.keys(H[i]).forEach((f) => assert.ok(spec[i][f], i + '.' + f + ' declared')); });
+
+    sel(5); sel(6);
+    assert.strictEqual(r.page, 'media', 'our map not up: the button is the cluster\'s alone');
+    // what plays; the cover decoded only while the page is up
+    const hm = H['de.bmw.infotainment.hmi.hmimediastate.HmiMediaState'];
+    r.media.hmiMeta = { title: 'Shape of You', artist: 'Ed Sheeran', explicitTitle: true, album: '', trackId: 1, shape: 't' };
+    r.media.time = { elapsedSec: 84, totalSec: 225, atMs: Date.now() };
+    const pic = png(64, [200, 40, 30, 255]);
+    hm.coverArt({ coverArtId: 7, totalSize: pic.length, offset: 0, coverArt: pic });
+    await new Promise((f) => setTimeout(f, 120));
+    r.now(true);
+    assert.ok(!r.media.cover && !art.length, 'not up: nothing decoded');
+    live = true;
+    r.now(true);
+    await new Promise((f) => setTimeout(f, 120));
+    const m = r.now(true);
+    assert.deepStrictEqual([m.page, m.title, m.artist, m.pos, m.dur], ['media', 'Shape of You', 'Ed Sheeran', 84, 225]);
+    assert.ok(art.length === 1 && art[0].id === m.art && Buffer.from(art[0].px, 'base64').length === 112 * 112 * 4, 'the cover, once');
+    r.now(true);
+    assert.strictEqual(art.length, 1);
+    r.resend(); r.now(true);
+    assert.strictEqual(art.length, 2, 'the service came back: again');
+
+    sel(7);
+    assert.strictEqual(r.page, 'power', 'a press: the next page');
+    sel(7);
+    assert.strictEqual(r.page, 'power', 'the same number again: nothing');
+    assert.deepStrictEqual([r.now(true).tq, r.now(true).hp], [null, null], 'nothing known yet');
+    H['de.bmw.infotainment.drivingexcitement.FES'].statusActualValueTorque2({ actualValueTorqueCrankshaft: 2047 + 800 });
+    H['de.bmw.infotainment.vehicle.CDS'].statusEngineSpeed2({ actualValueRPMEngineCrankshaft: 12000 });
+    const p = r.now(true), q = r.now(false);
+    assert.deepStrictEqual([p.tq, p.tu, p.hp, q.tq, q.tu], [295, 'lb-ft', 169, 400, 'Nm']);
+    assert.ok(p.tf > 0.8 && p.tf <= 1 && kept.peak_nm === 400, 'the bar\'s scale follows the car\'s peak');
+    assert.strictEqual(r.now(true, Date.now() + 4000).tq, null, 'stale: no number');
+
+    sel(8);
+    H['de.bmw.infotainment.vehicle.CDS'].statusEngineTemperature({ temperatureEngineDrive: 137, temperatureEngineOilDrive: 138 });
+    H['de.bmw.infrastructure.analytics.BasicDataSet'].basicDataSet({ valueTemperatureTransmissionOil: 126 });
+    assert.deepStrictEqual(r.now(true).rows, [['OIL', '90\u00b0C'], ['COOLANT', '89\u00b0C'], ['TRANSMISSION', '78\u00b0C']]);
+    sel(9);
+    const T = H['de.bmw.infotainment.vehicle.TPMS'];
+    T.statusTyrePressure({ actualValuePressureTyreFLH: 24, actualValuePressureTyreFRH: 25, actualValuePressureTyreRLH: 19, actualValuePressureTyreRRH: 26 });
+    T.statusTargetTyrePressure({ targetPressureTyreFLH: 24, targetPressureTyreFRH: 24, targetPressureTyreRLH: 26, targetPressureTyreRRH: 26 });
+    T.statusTyreTemperature({ actualValueTemperatureTyreFLH: 72, actualValueTemperatureTyreFRH: 73, actualValueTemperatureTyreRLH: 74, actualValueTemperatureTyreRRH: 75 });
+    assert.deepStrictEqual(r.now(true), { page: 'tyres', unit: 'bar', t: [['2.4', '32\u00b0C', false], ['2.5', '33\u00b0C', false], ['1.9', '34\u00b0C', true], ['2.6', '35\u00b0C', false]] });
+    sel(10);
+    assert.strictEqual(r.page, 'media', 'round again');
+    r.media.stop();
+    console.log('ok   app: the right side: decoding, four pages by the BC button, the cover');
+    process.exit(0);
+})().catch((e) => { console.error(e); process.exit(1); });

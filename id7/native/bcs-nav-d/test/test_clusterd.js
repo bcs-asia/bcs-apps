@@ -159,7 +159,7 @@ function mgvf(file, w, h, seq, format) {
     const tellHost = (state) => { const b = Buffer.from(JSON.stringify({ ev: 'hosting', target: 'map', into: 'panel', state: state, reason: '' })); const m = Buffer.alloc(5 + b.length); m.writeUInt32LE(b.length + 1, 0); m[4] = 0x4a; b.copy(m, 5); r.conn.write(m); };
     const mapIs = (state, reason) => fs.writeFileSync(F('map-status.json'), JSON.stringify({ ev: 'status', state: state, reason: reason || '' }));
     const panelSeen = () => r.msgs.filter((m) => m.op === 'layer' && m.target === 'panel').some((m) => r.lastSet(m.ref).visible !== 0);
-    const beat = setInterval(() => say({ cmd: 'vitals', kmh: 52, bc: { label: 'RANGE', value: '412 km' } }), 200);
+    const beat = setInterval(() => say({ cmd: 'vitals', kmh: 52, right: { page: 'temps', rows: [['OIL', '90\u00b0C']] } }), 200);
     mapIs('idle', 'Waiting for the phone');
     say({ cmd: 'set', size: 'full' });
     await sleep(1500);

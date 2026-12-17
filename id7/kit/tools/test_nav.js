@@ -47,7 +47,7 @@ function fake(sock, hello) {
         const get = (o) => (k) => o[k];
         assert.deepStrictEqual(M.clean(get({})), M.DEFAULTS, 'nothing saved: the defaults');
         assert.deepStrictEqual(M.clean(get({ cluster: 'video', hud: 'x', size: 'full', card: 'off', hud_card: false })),
-            { cluster: 'video', hud: 'off', size: 'full', card: 'off', hud_card: false, ring_inset: 0, sides: false, edge: 'tight', vitals: true, hud_pct: 0, hud_x: 0, hud_y: 0 }, 'an unknown value: its default');
+            { cluster: 'video', hud: 'off', size: 'full', card: 'off', hud_card: false, ring_inset: 0, sides: false, edge: 'tight', torque: 'lbft', vitals: true, hud_pct: 0, hud_x: 0, hud_y: 0 }, 'an unknown value: its default');
         // 1.0.x settings: one source, where it showed
         const old = M.clean(get({ source: 'video', show: 'both' }));
         assert.ok(old.cluster === 'video' && old.hud === 'video', '1.0.x both: each display');
@@ -169,11 +169,11 @@ function fake(sock, hello) {
     await tap('set:edge:tight');
     await until(() => svcState.settings.edge === 'tight', 2000, 'and back');
     shot('3-main-full-both');
-    // the speed and on-board computer page go to bcs-nav-d (drawn in full size)
+    // the speed and right side go to bcs-nav-d (drawn in full size)
     await until(() => svc.cmds('vitals').length > 0, 3000, 'vitals sent to bcs-nav-d');
     const vm = svc.cmds('vitals').slice(-1)[0];
-    assert.ok('kmh' in vm && vm.bc && vm.bc.label === 'RANGE' && !('gear' in vm), 'vitals: kmh, the page');
-    console.log('ok   app: the speed and on-board computer page sent to bcs-nav-d');
+    assert.ok('kmh' in vm && vm.right && vm.right.page === 'media' && !('bc' in vm), 'vitals: kmh, the right side\'s page');
+    console.log('ok   app: the speed and right side sent to bcs-nav-d');
     // 1.3.3: BCS NAV off as a whole: two presses, patchd told; its off page; on again (the fake patchd's status follows)
     const prevOnMsg = patch.onMsg;
     patch.onMsg = (m, c) => { if (m.cmd === 'bcs-power') ps.bcs_power = m.on ? 'on' : 'off'; if (prevOnMsg) prevOnMsg(m, c); };

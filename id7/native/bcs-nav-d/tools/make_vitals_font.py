@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy.ndimage import distance_transform_edt
 
 CHARS = ('0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
-         './:-,%\u00b0\u00d8')
+         './:-,%\u00b0\u00d8\'"&()!?+#*_;@[]=$')
 SIZE, LINE, SDF, K = 48, 50, 8, 4   # K: the masks are drawn K times as big and reduced
 PAD = SDF
 
