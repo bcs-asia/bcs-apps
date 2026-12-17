@@ -1,5 +1,17 @@
 # Changelog
 
+## BCS NAV 1.5.0 (bcs-nav-d 0.8.0)
+
+- Full size's right side follows the BC button: under the driving mode and gear, the on-board computer page the
+  cluster shows (range, average consumption, average speed, trip distance, trip time, date, oil temperature). The
+  app reads KombiIF's BC selection (statusActivationInstrumentPackBC) and values, CDS's oil temperature, and the
+  BC button on the turn signal lever where the selection is not read (Cockpit+'s decoding); each new selection
+  number is the next page, a number seen before is its page, and what was learned is kept. Where the car's list
+  differs, the app's "On-board computer" arrows set the page shown and learning starts again from it.
+- Drawn as the cluster draws them: no boxes or lines, a soft shade behind each side, and a distance-field font
+  (Inter Display SemiBold) sharp from the 26 px labels to the 80 px speed.
+- Fix: 1.4.0's gear and driving mode would not have shown: the app had not declared VehicleInformation, MDrive and
+  FES in app.json "signals" (the kit reads only declared interfaces). Declared now, with KombiIF, CDS and Light.
 ## BCS NAV 1.4.0 (bcs-nav-d 0.7.0)
 
 - Full size draws the car's speed (left) and driving mode and gear (right), where the cluster has its own: it takes
