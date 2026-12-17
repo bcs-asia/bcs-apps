@@ -1,5 +1,12 @@
 # Changelog
 
+## BCS NAV 1.8.4 (the app alone; the tools as in 1.8.3)
+
+- Power page: when the power or the torque drops, its number and bar stay at the highest reading for 1 second, then go
+  down slowly (a whole bar in 4 seconds) to the reading. A reading over the shown one, standing or going down, takes it
+  up again at once. A short peak between two pictures counts too.
+- Not tested on a car.
+
 ## BCS NAV 1.8.3 (bcs-nav-map 0.21.6, bcs-nav-d 0.11.3; needs BCS TUBE 1.0.16, bcs-youtube-d 0.5.21)
 
 - Media page: BCS TUBE's title, channel, time and picture. The car's media signals do not bring them (its sound goes

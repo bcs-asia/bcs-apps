@@ -65,7 +65,7 @@ mgu.run({
             if (!svc || kmhTimer || M.dashSpeed(kmh) === kmhSent) return;
             kmhTimer = setTimeout(() => { kmhTimer = null; sendVitals(); }, Math.max(0, 50 - (Date.now() - kmhAt)));
         };
-        setInterval(() => { if (svc && (!(++vitalsTick % 2) || right.page === 'power')) sendVitals(); }, 125);
+        setInterval(() => { if (svc && (!(++vitalsTick % 2) || right.page === 'power')) { sendVitals(); if (right.falling()) setTimeout(sendVitals, 62); } }, 125);   // (1.8.4: a bar going down: 16 a second)
         const env = process.env;   // (the tests' sockets)
         const woc = new WazeClusterControl({ log: log, renderPath: env.BCS_WOC_RENDER, patchPath: env.BCS_WOC_PATCH, pendingPath: env.BCS_WOC_PENDING, aaPendingPath: env.BCS_WOC_AA_PENDING });
         svc = new Clusterd({ socket: env.BCS_CLUSTER_SOCK });

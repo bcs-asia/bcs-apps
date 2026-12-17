@@ -25,6 +25,9 @@ const PAGES = ['media', 'power', 'temps', 'tyres'];
 const TAP_MS = 1200;
 const STALE_MS = 3000;         // torque and engine speed: the car sends them many times a second
 const NM_LBFT = 0.737562;
+// 1.8.4: the power page's numbers and bars stay at the highest reading, then go down slowly (Hold)
+const HOLD_MS = 1000, FALL_MS = 4000;   // FALL_MS: from a bar's full end to its start
+const STEADY_MS = 300;
 // a bar's full scale: the first step over what the car has shown (kept), so any engine fills it sensibly
 const NM_STEPS = [300, 450, 600, 800, 1000, 1300], HP_STEPS = [200, 350, 500, 650, 850, 1100];
 
@@ -36,6 +39,32 @@ function tempOf(raw) { return isNum(raw) && raw > 0 && raw < 255 && raw - 48 <= 
 /* metric Nm and rpm to mechanical hp; nothing below 0 (overrun) */
 function hpOf(nm, rpm) { return nm === null || rpm === null ? null : Math.max(0, nm * rpm / 7120.9); }
 function scaleOf(steps, peak) { return steps.find((s) => peak <= s) || steps[steps.length - 1]; }
+
+/* 1.8.4: a reading as it is shown. Up: at once. Down: the highest stays for HOLD_MS, then goes down evenly (full: the
+ * bar's whole scale, in FALL_MS) until it meets the reading. A reading over the shown one, standing or on its way down,
+ * takes it up again and starts a new hold. */
+class Hold {
+    constructor() { this.clear(); }
+
+    clear() { this.v = null; this.at = 0; this.highAt = 0; this.falling = false; this.metAt = 0; }
+
+    feed(v, full, t) {
+        if (v === null) { this.clear(); return null; }
+        const dt = Math.max(0, t - this.at);
+        this.at = t;
+        if (this.v === null || v > this.v || (v === this.v && !this.falling)) { this.v = v; this.highAt = t; this.falling = false; this.metAt = 0; return v; }
+        // (the part of this step after the hold's end alone counts)
+        const down = Math.min(dt, t - this.highAt - HOLD_MS);
+        if (down <= 0) return this.v;
+        this.falling = true;
+        this.v = Math.max(v, this.v - full * down / FALL_MS);
+        // met: it goes down with the reading; a new hold only once the reading stands still, or rises
+        if (this.v > v) this.metAt = 0;
+        else if (!this.metAt || this.metV !== v) { this.metAt = t; this.metV = v; }
+        else if (t - this.metAt >= STEADY_MS) { this.falling = false; this.highAt = t; this.metAt = 0; }
+        return this.v;
+    }
+}
 
 /* a tyre's pressure, the car's raw: { v, unit } (the units' ranges for a car's tyre do not meet) */
 function pressureOf(raw) {
@@ -74,6 +103,7 @@ class Right {
         this.peakHp = peak('peak_hp');
         this.nm = null; this.nmAt = 0;
         this.rpm = null; this.rpmAt = 0;
+        this.holdNm = new Hold(); this.holdHp = new Hold();
         this.oil = null; this.coolant = null; this.gearbox = null;
         this.tp = {}; this.tt = {}; this.target = {};
         this.fahrenheit = false;
@@ -130,7 +160,7 @@ class Right {
         w('de.bmw.infotainment.KombiIF', { statusKombiSelection: (v) => this.selection(v) });
         w('de.bmw.body.Light', { IndicatorSteeringColumn: (v) => this.stalk(v) });
         w('de.bmw.infotainment.vehicle.CDS', {
-            statusEngineSpeed2: (v) => { const r = rpmOf(v && v.actualValueRPMEngineCrankshaft); if (r !== null) { this.rpm = r; this.rpmAt = Date.now(); } },
+            statusEngineSpeed2: (v) => { const r = rpmOf(v && v.actualValueRPMEngineCrankshaft); if (r !== null) { this.rpm = r; this.rpmAt = Date.now(); this.power(this.rpmAt); } },
             statusEngineTemperature: (v) => {
                 const o = tempOf(v && v.temperatureEngineOilDrive), c = tempOf(v && v.temperatureEngineDrive);
                 if (o !== null) this.oil = o;
@@ -138,7 +168,7 @@ class Right {
             },
         });
         w('de.bmw.infotainment.drivingexcitement.FES', {
-            statusActualValueTorque2: (v) => { const t = torqueOf(v && v.actualValueTorqueCrankshaft); if (t !== null) { this.nm = t; this.nmAt = Date.now(); } },
+            statusActualValueTorque2: (v) => { const t = torqueOf(v && v.actualValueTorqueCrankshaft); if (t !== null) { this.nm = t; this.nmAt = Date.now(); this.power(this.nmAt); } },
         });
         w('de.bmw.infrastructure.analytics.BasicDataSet', {
             basicDataSet: (v) => { const t = tempOf(v && v.valueTemperatureTransmissionOil); if (t !== null) this.gearbox = t; },
@@ -163,6 +193,21 @@ class Right {
         if (scaleOf(steps, v) !== was && this.settings) try { this.settings.set(key === 'peakNm' ? 'peak_nm' : 'peak_hp', Math.round(v)); } catch (e) { /* kept for this run */ }
     }
 
+    /* 1.8.4: torque and power as shown, fed by every reading (a short peak between two pictures counts) and by now() */
+    power(t) {
+        const nm = this.nm !== null && t - this.nmAt < STALE_MS ? Math.max(0, this.nm) : null;
+        const hp = nm !== null && this.rpm !== null && t - this.rpmAt < STALE_MS ? hpOf(nm, this.rpm) : null;
+        // (the peaks are followed on every page, so the bars' scale is right when it shows)
+        if (nm !== null) this.keepPeak('peakNm', nm);
+        if (hp !== null) this.keepPeak('peakHp', hp);
+        const fn = scaleOf(NM_STEPS, this.peakNm), fh = scaleOf(HP_STEPS, this.peakHp);
+        const a = this.holdNm.feed(nm, fn, t), b = this.holdHp.feed(hp, fh, t);
+        return { nm: a, nf: a === null ? 0 : a / fn, hp: b, hf: b === null ? 0 : b / fh };
+    }
+
+    /* the power page is up and a bar is on its way down: main.js sends twice as often, for an even movement */
+    falling() { return this.page === 'power' && (this.holdNm.falling || this.holdHp.falling) && this.active(); }
+
     /* the page for bcs-nav-d; lbft: the torque's unit */
     now(lbft, t) {
         t = t || Date.now();
@@ -175,14 +220,10 @@ class Right {
         this.tubeOn = !!tube;
         // (the car's cover is decoded only where it shows)
         if ((want && !tube) !== this.wantCar) { this.wantCar = want && !tube; this.media.setWantCover(this.wantCar); }
-        // (the peaks are followed on every page, so the bars' scale is right when it shows)
-        const nm = this.nm !== null && t - this.nmAt < STALE_MS ? Math.max(0, this.nm) : null;
-        const hp = nm !== null && this.rpm !== null && t - this.rpmAt < STALE_MS ? hpOf(nm, this.rpm) : null;
-        if (nm !== null) this.keepPeak('peakNm', nm);
-        if (hp !== null) this.keepPeak('peakHp', hp);
+        const w = this.power(t), nm = w.nm, hp = w.hp, part = (f) => Math.round(Math.min(1, f) * 200) / 200;
         if (this.page === 'power') return { page: 'power', tu: lbft ? 'lb-ft' : 'Nm',
-            tq: nm === null ? null : Math.round(lbft ? nm * NM_LBFT : nm), tf: nm === null ? 0 : Math.round(nm / scaleOf(NM_STEPS, this.peakNm) * 100) / 100,
-            hp: hp === null ? null : Math.round(hp), pf: hp === null ? 0 : Math.round(hp / scaleOf(HP_STEPS, this.peakHp) * 100) / 100 };
+            tq: nm === null ? null : Math.round(lbft ? nm * NM_LBFT : nm), tf: part(w.nf),
+            hp: hp === null ? null : Math.round(hp), pf: part(w.hf) };
         const deg = (x) => x === null ? '--' : Math.round(x) + '\u00b0C';
         if (this.page === 'temps') return { page: 'temps', rows: [['OIL', deg(this.oil)], ['COOLANT', deg(this.coolant)], ['TRANSMISSION', deg(this.gearbox)]] };
         if (this.page === 'tyres') {
@@ -215,4 +256,4 @@ class Right {
     resend() { this.artSent = ''; }
 }
 
-module.exports = { Right, PAGES, rpmOf, torqueOf, tempOf, hpOf, scaleOf, pressureOf, pressureText, tyreTempOf, NM_STEPS, HP_STEPS };
+module.exports = { Right, Hold, HOLD_MS, FALL_MS, PAGES, rpmOf, torqueOf, tempOf, hpOf, scaleOf, pressureOf, pressureText, tyreTempOf, NM_STEPS, HP_STEPS };
