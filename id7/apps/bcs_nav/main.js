@@ -47,19 +47,25 @@ mgu.run({
         const kick = () => { dirty = true; if (viewLoop && viewLoop.kick) viewLoop.kick(); };
 
         /* ---------- the parts ---------- */
-        const parked = Parked.watch(ctx, log, { strict: true });
+        let newSpeed = () => {};
+        const parked = Parked.watch(ctx, log, { strict: true, onSpeed: (k) => newSpeed(k) });
         let svc = null;
         const right = new Right(ctx, log, settings, { active: () => !!(svc && svc.status && svc.status.full === 'live'), onArt: (a) => svc.send(Object.assign({ cmd: 'art' }, a)) });
         // the speed and the right side's page to bcs-nav-d (drawn over a live full-size map): on a change, at most
-        // 8 times a second (torque and power), and every 2 s so it knows they are fresh; nothing while it is not live
-        let vitalsSent = '', vitalsAt = 0, vitalsTick = 0;
-        setInterval(() => {
+        // 8 times a second (torque and power), and every 2 s so it knows they are fresh; nothing while it is not live.
+        // 1.8.2: a new speed at once (as it comes from the car, at most every 50 ms), not at the next 250 ms tick
+        let vitalsSent = '', vitalsAt = 0, vitalsTick = 0, kmhSent = null, kmhAt = 0, kmhTimer = null;
+        const sendVitals = () => {
             try {
-                if (!svc || (++vitalsTick % 2 && right.page !== 'power')) return;
-                const k = parked.speed(), v = { kmh: typeof k === 'number' && isFinite(k) && k >= 0 && k < 400 ? Math.round(k) : null, right: right.now(s.torque === 'lbft') }, j = JSON.stringify(v), t = Date.now();
-                if (j !== vitalsSent || t - vitalsAt >= 2000) { vitalsSent = j; vitalsAt = t; svc.send(Object.assign({ cmd: 'vitals' }, v)); }
+                const k = M.dashSpeed(parked.speed()), v = { kmh: k, right: right.now(s.torque === 'lbft') }, j = JSON.stringify(v), t = Date.now();
+                if (j !== vitalsSent || t - vitalsAt >= 2000) { vitalsSent = j; vitalsAt = t; kmhSent = k; kmhAt = t; svc.send(Object.assign({ cmd: 'vitals' }, v)); }
             } catch (e) { log.error('vitals', e); }
-        }, 125);
+        };
+        newSpeed = (kmh) => {
+            if (!svc || kmhTimer || M.dashSpeed(kmh) === kmhSent) return;
+            kmhTimer = setTimeout(() => { kmhTimer = null; sendVitals(); }, Math.max(0, 50 - (Date.now() - kmhAt)));
+        };
+        setInterval(() => { if (svc && (!(++vitalsTick % 2) || right.page === 'power')) sendVitals(); }, 125);
         const env = process.env;   // (the tests' sockets)
         const woc = new WazeClusterControl({ log: log, renderPath: env.BCS_WOC_RENDER, patchPath: env.BCS_WOC_PATCH, pendingPath: env.BCS_WOC_PENDING, aaPendingPath: env.BCS_WOC_AA_PENDING });
         svc = new Clusterd({ socket: env.BCS_CLUSTER_SOCK });

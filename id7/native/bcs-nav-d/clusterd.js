@@ -153,7 +153,7 @@ class Service {
         let buf = '';
         c.on('data', (d) => {
             buf += d;
-            if (buf.length > 262144) { c.destroy(); return; }   // (1.8.0: an album picture is 67 KB)
+            if (buf.length > 1048576) { c.destroy(); return; }   // (1.8.2: an album picture is 418 KB)
             let i;
             while ((i = buf.indexOf('\n')) >= 0) {
                 const line = buf.slice(0, i).trim();

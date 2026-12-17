@@ -55,6 +55,7 @@ function fake(sock, hello) {
         assert.strictEqual(M.clean(get({ hud_pct: 12, hud_x: 999 })).hud_pct, 0, 'a size out of range: Standard');
         assert.strictEqual(M.hudPctStep(0, 1), 60, 'Standard and bigger: 60 %');
         assert.strictEqual(M.hudPctStep(0, -1), 55, 'smaller: 55 %');
+        assert.deepStrictEqual([0, 0.5, 50, 100, null].map(M.dashSpeed), [0, 0, 53, 104, null], 'the speed as BMW shows it');
         assert.deepStrictEqual(M.hudMove(395, 0, 'right'), [400, 0], 'kept within 400 px');
         assert.strictEqual(M.next('cluster', 'map'), 'video');
         assert.strictEqual(M.next('cluster', 'off'), 'map', 'round again');

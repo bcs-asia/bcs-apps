@@ -50,6 +50,13 @@ function clean(get) {
         hud_x: int('hud_x', -HUD.moveMax, HUD.moveMax), hud_y: int('hud_y', -HUD.moveMax, HUD.moveMax) };
 }
 
+/* 1.8.2: the car's real speed as BMW's dial and HUD show it, a little above (Cockpit+'s curve for BMW's: 2.5 % and
+ * 1.5 km/h); 1.4.0-1.8.1 showed the real speed, so always less than the HUD */
+function dashSpeed(kmh) {
+    if (typeof kmh !== 'number' || !isFinite(kmh) || kmh < 0 || kmh >= 400) return null;
+    return kmh < 0.8 ? 0 : Math.round(kmh * 1.025 + 1.5);
+}
+
 /* the HUD's size one step smaller (dir -1) or bigger (+1); Standard (0) counts as about 57 % */
 function hudPctStep(pct, dir) {
     const cur = pct || HUD.standard;
@@ -153,4 +160,4 @@ function guideLine(svc) {
     return 'Next: ' + [g.distance, g.road].filter(Boolean).join(' · ') + (eta ? '   ' + eta : '');
 }
 
-module.exports = { CHOICES, DEFAULTS, AGREED, DISCLAIMER, HUD, clean, next, wocShow, headline, videoLine, guideLine, where, hudPctStep, hudMove, hudSizeText, hudPosText, mapAdvice, directionsLine, anyOn, anyMap, anyVideo, RING };
+module.exports = { dashSpeed, CHOICES, DEFAULTS, AGREED, DISCLAIMER, HUD, clean, next, wocShow, headline, videoLine, guideLine, where, hudPctStep, hudMove, hudSizeText, hudPosText, mapAdvice, directionsLine, anyOn, anyMap, anyVideo, RING };

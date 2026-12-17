@@ -32,6 +32,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -45,25 +47,39 @@
 namespace {
 
 /* BCS NAV 1.8.0: a track's title (white) over its artist (grey), each cut to max_w pixels, kTurnCardW x kTurnCardH
- * RGBA, for the cluster's media page: names in scripts only the card's font packs have */
+ * RGBA, for the cluster's media page (1.8.2: the title bigger): names in scripts only the card's font packs have */
 void title_picture(const std::string &title, const std::string &artist, int max_w, std::vector<uint8_t> *px)
 {
     const int W = (int)woc::kTurnCardW, H = (int)woc::kTurnCardH;
     px->assign((size_t)W * H * 4, 0);
     const uint8_t col[2][3] = {{247, 245, 250}, {168, 168, 176}};
-    for (int line = 0; line < 2; line++)
-        for (const woc::CardRun &run : woc::card_line(woc::card_font_road(), line ? artist : title, max_w < 20 ? 20 : max_w > W ? W : max_w, nullptr)) {
+    max_w = max_w < 20 ? 20 : max_w > W ? W : max_w;
+    for (int line = 0; line < 2; line++) {
+        const float k = line ? 1.0f : 1.3f;   // the title bigger (only the road's face has every script)
+        std::vector<uint8_t> a((size_t)W * H, 0);   // the line's own coverage, its base at 24
+        for (const woc::CardRun &run : woc::card_line(woc::card_font_road(), line ? artist : title, (int)(max_w / k), nullptr)) {
             const woc::CardGlyph &g = *run.g;
-            const int gx = (run.x16 + 8) / 16 + g.x, gy = (line ? 49 : 20) + run.dy + g.y;
+            const int gx = (run.x16 + 8) / 16 + g.x, gy = 24 + run.dy + g.y;
             for (int y = 0; y < g.h; y++)
                 for (int x = 0; x < g.w; x++) {
-                    const uint8_t a = woc::card_glyph_px(*run.f, g, x, y);
-                    if (!a || gx + x < 0 || gx + x >= W || gy + y < 0 || gy + y >= H) continue;
-                    uint8_t *p = &(*px)[((size_t)(gy + y) * W + gx + x) * 4];
-                    if (a <= p[3]) continue;
-                    p[0] = col[line][0]; p[1] = col[line][1]; p[2] = col[line][2]; p[3] = a;
+                    if (gx + x < 0 || gx + x >= W || gy + y < 0 || gy + y >= H) continue;
+                    uint8_t &q = a[(size_t)(gy + y) * W + gx + x];
+                    q = std::max(q, woc::card_glyph_px(*run.f, g, x, y));
                 }
         }
+        auto at = [&](int x, int y) { return x < 0 || y < 0 || x >= W || y >= H ? 0.0f : (float)a[(size_t)y * W + x]; };
+        const int base = line ? 49 : 25, y0 = line ? 31 : 0, y1 = line ? H : 31;
+        for (int y = y0; y < y1; y++)
+            for (int x = 0; x < W; x++) {
+                const float sx = (x + 0.5f) / k - 0.5f, sy = (y - base + 0.5f) / k + 24 - 0.5f;
+                const int ix = (int)std::floor(sx), iy = (int)std::floor(sy);
+                const float fx = sx - ix, fy = sy - iy;
+                const float v = (at(ix, iy) * (1 - fx) + at(ix + 1, iy) * fx) * (1 - fy) + (at(ix, iy + 1) * (1 - fx) + at(ix + 1, iy + 1) * fx) * fy;
+                if (v < 1) continue;
+                uint8_t *p = &(*px)[((size_t)y * W + x) * 4];
+                p[0] = col[line][0]; p[1] = col[line][1]; p[2] = col[line][2]; p[3] = (uint8_t)(v + 0.5f);
+            }
+    }
 }
 
 volatile sig_atomic_t g_stop = 0;

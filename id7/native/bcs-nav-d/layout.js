@@ -283,14 +283,17 @@ function hudBox(hud, s) {
  * picture from about x 120 to 682 and down to about y 355; BMW's speed is at x 215-345, y 329-374. So the card stands
  * at the right of the speed, in the bottom right corner: x 364-676, y 298-354, one pixel to one (1.4.0-1.6.0: y 248-355
  * with a frame and a strip, over the road ahead and cut at the right). hud_pct (57 the standard) scales it from that
- * corner, hud_x / hud_y move it. */
-const HUD_BOTTOM = 0.738, HUD_RIGHT = 0.845, HUD_CARD_W = 312;
+ * corner, hud_x / hud_y move it.
+ * 1.8.2: above the speed, never on it: on the car (1.8.0, 2026-12-17) the card lay over BMW's speed, the line over the
+ * speed 36 px under the card's top. Whatever place is kept, its bottom stays at HUD_BOTTOM or higher (y 326). */
+const HUD_BOTTOM = 0.679, HUD_RIGHT = 0.845, HUD_CARD_W = 312;
 function hudCard(hud, s) {
     const c = clean(s);
     const k = (hud.w >= 800 ? 1 : 0.75) * (c.hud_pct ? c.hud_pct / 57 : 1);
     const w = even(CARD.w * k), h = even(CARD.h * k), seen = even(HUD_CARD_W * k);
     const x = Math.round(hud.w * HUD_RIGHT) - seen, y = Math.round(hud.h * HUD_BOTTOM) - h;
     const at = keepIn({ x: even(x), y: even(y), w: seen, h: h }, hud, c.hud_x, c.hud_y);
+    at.y = Math.min(at.y, Math.max(0, even(y)));
     return { x: at.x, y: at.y, w: w, h: h };   // (w past the content is clear)
 }
 

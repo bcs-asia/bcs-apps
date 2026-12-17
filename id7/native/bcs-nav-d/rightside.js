@@ -17,22 +17,29 @@ const { Text } = require('./vendor/cluster_render_text.js');
 
 const Z = 26;
 const WHITE = [0.97, 0.96, 0.98, 1], GREY = [0.66, 0.66, 0.69, 1], RED = [1, 0.27, 0.3, 1];
-const ART = 112;               // the album picture's side, px (right.js sends it so)
+const ART = 280;               // the album picture's side, px (media_tracker.js COVER_SIDE; 1.8.2: 2.5 times 1.8.0's 112)
+const NOTE = 140;              // the note tile's own side, stretched to ART
 const TITLE = { w: 360, h: 56 };   // bcs-nav-guide --title's picture, its text in TEXT_W
-const TEXT_W = 232;
+const TEXT_W = 340;            // the title's and artist's room
+const PIC = 1.6;               // the guide's title picture stretched: its title and artist as big as the atlas's
 const BAR = { w: 170, h: 20, slant: 9 };
-const X0 = 1227, X1 = 1548;    // the column: the mirror of the speed's
-const SHADE = { x: 1150, y: 236, w: 500, h: 280 };
+const X0 = 1227;               // the column: the mirror of the speed's
+const MX = 1240, MY = 166;     // media: the picture, the words under it; right of the turn card (to x 1212), under the dial's 5
+const TX = 1342;               // temperatures: the names and values, their symbols left of them
+const ICON = 56;
+// the dark patch behind each page
+const SHADES = { media: { x: 1150, y: 425, w: 500, h: 175 }, temps: { x: 1180, y: 205, w: 440, h: 320 } };
+const SHADE = { x: 1150, y: 236, w: 520, h: 280 };
 const P = {
-    art: { x: X0, y: 318, w: ART, h: ART },
-    title: { x: 1354, y: 320, w: TEXT_W, h: 28 }, artist: { x: 1354, y: 352, w: TEXT_W, h: 24 },
-    titlePic: { x: 1354, y: 320, w: TITLE.w, h: TITLE.h },
-    track: { x: 1354, y: 392, w: TEXT_W, h: 4 },
-    pos: { x: 1354, y: 404, w: 110, h: 24 }, dur: { x: 1354 + TEXT_W - 110, y: 404, w: 110, h: 24 },
+    art: { x: MX, y: MY, w: ART, h: ART },
+    title: { x: MX, y: MY + 285, w: TEXT_W, h: 39 }, artist: { x: MX, y: MY + 325, w: TEXT_W, h: 32 },
+    titlePic: { x: MX, y: MY + 281, w: Math.round(TITLE.w * PIC), h: Math.round(TITLE.h * PIC) },
+    track: { x: MX, y: MY + 363, w: ART, h: 5 },
+    pos: { x: MX, y: MY + 371, w: 140, h: 34 }, dur: { x: MX + ART - 140, y: MY + 371, w: 140, h: 34 },
     bar1: { x: 1249, y: 330, w: BAR.w, h: BAR.h }, bar2: { x: X0, y: 386, w: BAR.w, h: BAR.h },
-    num1: { x: 1432, y: 326, w: 130, h: 28 }, num2: { x: 1410, y: 382, w: 130, h: 28 },
-    unit1: { x: 1432, y: 328, w: 70, h: 26 }, unit2: { x: 1410, y: 384, w: 70, h: 26 },
-    rows: [308, 356, 404],
+    num1: { x: 1432, y: 323, w: 150, h: 34 }, num2: { x: 1410, y: 379, w: 150, h: 34 },
+    unit1: { x: 1432, y: 329, w: 84, h: 28 }, unit2: { x: 1410, y: 385, w: 84, h: 28 },
+    rows: [244, 326, 408],
     car: { x: 1364, y: 322, w: 48, h: 104 },
 };
 
@@ -83,14 +90,45 @@ function carPixels() {
 
 /* 1.8.1: the tile where a track has no album picture: a note on dark grey */
 function notePixels() {
-    const px = Buffer.alloc(ART * ART * 4), cov = (d) => Math.max(0, Math.min(1, 0.5 - d));
+    const px = Buffer.alloc(NOTE * NOTE * 4), k = NOTE / 112, cov = (d) => Math.max(0, Math.min(1, 0.5 - d * k));
     const box = (x, y, x0, y0, x1, y1) => Math.max(x0 - x, x - x1, y0 - y, y - y1);
-    for (let y = 0; y < ART; y++)
-        for (let x = 0; x < ART; x++) {
-            const X = x + 0.5, Y = y + 0.5, i = (y * ART + x) * 4;
+    for (let y = 0; y < NOTE; y++)
+        for (let x = 0; x < NOTE; x++) {
+            const X = (x + 0.5) / k, Y = (y + 0.5) / k, i = (y * NOTE + x) * 4;
             const a = Math.max(cov(Math.hypot((X - 43) / 1.25, Y - 76) - 8), cov(Math.hypot((X - 69) / 1.25, Y - 70) - 8),
                 cov(box(X, Y, 49, 36, 53, 76)), cov(box(X, Y, 75, 30, 79, 70)), cov(box(X, Y + (X - 49) * 6 / 26, 49, 36, 79, 45)));
             px[i] = Math.round(38 + 132 * a); px[i + 1] = Math.round(38 + 132 * a); px[i + 2] = Math.round(42 + 134 * a); px[i + 3] = 235;
+        }
+    return px;
+}
+
+/* 1.8.2: the symbols cars use for these (ISO 2575), drawn here: an oil can with its drop; a thermometer in water;
+ * a gear wheel with a thermometer. White, ICON px square */
+function iconPixels(kind) {
+    const px = Buffer.alloc(ICON * ICON * 4);
+    const seg = (x, y, a, b, c, d, r) => { const t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (y - b) * (d - b)) / ((c - a) * (c - a) + (d - b) * (d - b) || 1))); return Math.hypot(x - a - t * (c - a), y - b - t * (d - b)) - r; };
+    const path = (x, y, p, r) => { let m = 99; for (let i = 0; i + 3 < p.length; i += 2) m = Math.min(m, seg(x, y, p[i], p[i + 1], p[i + 2], p[i + 3], r)); return m; };
+    const thermo = (x, y, cx, top, bulb, r) => Math.min(seg(x, y, cx, top, cx, bulb, r), Math.hypot(x - cx, y - bulb) - r * 2.1);
+    const wave = (x, y, x0, x1, y0) => x < x0 || x > x1 ? 99 : Math.abs(y - y0 - 2.6 * Math.sin((x - x0) * Math.PI / 7)) * 0.75 - 1.9;
+    const shapes = {
+        oil: (x, y) => Math.min(
+            path(x, y, [13, 26, 36, 26, 51, 18, 38, 41, 14, 41, 13, 26], 2.1),          // the can and its spout
+            path(x, y, [13, 29, 5, 25, 4, 19, 9, 18, 14, 24], 1.9),                     // the handle
+            path(x, y, [24, 25, 24, 19], 2), path(x, y, [18, 18, 30, 18], 2),           // the cap
+            Math.hypot(x - 51, y - 33) - 3.4, path(x, y, [51, 27, 51, 32], 1.3)),                   // the drop
+        coolant: (x, y) => Math.min(thermo(x, y, 28, 7, 32, 3),
+            path(x, y, [33, 8, 40, 8], 1.7), path(x, y, [33, 15, 40, 15], 1.7), path(x, y, [33, 22, 40, 22], 1.7),
+            wave(x, y, 4, 18, 36), wave(x, y, 38, 52, 36), wave(x, y, 7, 49, 47)),
+        gearbox: (x, y) => {
+            const dx = x - 28, dy = y - 28, r = Math.hypot(dx, dy), q = Math.PI / 4, a = Math.atan2(dy, dx) + q / 2, t = Math.abs(a - Math.floor(a / q) * q - q / 2) * r;
+            return Math.min(Math.abs(r - 18.5) - 2.3, Math.max(t - 3.6, 18 - r, r - 26), thermo(x, y, 28, 18, 34, 2.3));
+        },
+    };
+    for (let y = 0; y < ICON; y++)
+        for (let x = 0; x < ICON; x++) {
+            const i = (y * ICON + x) * 4;
+            px[i] = px[i + 1] = px[i + 2] = 248;
+            px[i + 3] = Math.round(255 * Math.max(0, Math.min(1, 0.5 - shapes[kind](x + 0.5, y + 0.5))));
         }
     return px;
 }
@@ -122,7 +160,7 @@ function clean(r) {
 }
 
 class RightSide {
-    /* fonts(): { text, digits, textRef, digitsRef } or null; o.titlePicture(title, artist, cb(rgba | null)) */
+    /* fonts(): { text, digits, bold, textRef, digitsRef, boldRef } or null; o.titlePicture(title, artist, cb(rgba | null)) */
     constructor(cr, fonts, o) {
         this.cr = cr;
         this.fonts = fonts;
@@ -163,27 +201,34 @@ class RightSide {
         return ref;
     }
 
-    text(r, color, align, n, digits) {
-        const F = this.fonts();
-        return new Text(this.cr, digits ? F.digits : F.text, digits ? F.digitsRef : F.textRef,
+    /* font: 'digits' (squared), 'bold' (capitals and units) or the text's */
+    text(r, color, align, n, font) {
+        const F = this.fonts(), f = font || 'text';
+        return new Text(this.cr, F[f], F[f + 'Ref'],
             { target: 'panel', klass: 'overlay', z: Z, x: r.x, y: r.y, w: r.w, h: r.h, align: align || 'left', color: color, maxGlyphs: n || 12, visible: 0 });
     }
 
     make(page) {
         const solid = (c) => Buffer.from(c);
         if (page === 'media') return {
-            art: this.image(P.art, ART, ART, null), note: this.image(P.art, ART, ART, notePixels()), title: this.text(P.title, WHITE, 'left', 40), artist: this.text(P.artist, GREY, 'left', 40),
-            titlePic: this.image(P.titlePic, TITLE.w, TITLE.h, null), track: this.image(P.track, 1, 1, solid([150, 152, 160, 130])),
+            art: this.image(P.art, ART, ART, null), note: this.image(P.art, NOTE, NOTE, notePixels(), 'bilinear'), title: this.text(P.title, WHITE, 'left', 40), artist: this.text(P.artist, GREY, 'left', 40),
+            titlePic: this.image(P.titlePic, TITLE.w, TITLE.h, null, 'bilinear'), track: this.image(P.track, 1, 1, solid([150, 152, 160, 130])),
             fill: this.image(P.track, 1, 1, solid([236, 30, 46, 255]), 'nearest', Z + 1), pos: this.text(P.pos, WHITE, 'left', 8), dur: this.text(P.dur, GREY, 'right', 8),
         };
         if (page === 'power') { this.bar = [-1, -1]; return {
             bar1: this.image(P.bar1, BAR.w, BAR.h, null), bar2: this.image(P.bar2, BAR.w, BAR.h, null),
-            num1: this.text(P.num1, WHITE, 'left', 4, true), num2: this.text(P.num2, WHITE, 'left', 4, true),
-            unit1: this.text(P.unit1, WHITE, 'left', 6), unit2: this.text(P.unit2, WHITE, 'left', 6),
+            num1: this.text(P.num1, WHITE, 'left', 4, 'digits'), num2: this.text(P.num2, WHITE, 'left', 4, 'digits'),
+            unit1: this.text(P.unit1, WHITE, 'left', 8, 'bold'), unit2: this.text(P.unit2, WHITE, 'left', 8, 'bold'),
         }; }
         if (page === 'temps') {
             const L = {};
-            P.rows.forEach((y, i) => { L['l' + i] = this.text({ x: X0, y: y + 5, w: 200, h: 26 }, GREY, 'left', 16); L['v' + i] = this.text({ x: X1 - 130, y: y, w: 130, h: 36 }, WHITE, 'right', 8); });
+            // 1.8.2: the power page's bold squared digits, the symbol and the name of each
+            P.rows.forEach((y, i) => {
+                L['i' + i] = this.image({ x: TX - ICON - 18, y: y + 8, w: ICON, h: ICON }, ICON, ICON, iconPixels(['oil', 'coolant', 'gearbox'][i]));
+                L['l' + i] = this.text({ x: TX, y: y, w: 230, h: 26 }, WHITE, 'left', 16, 'bold');
+                L['v' + i] = this.text({ x: TX, y: y + 27, w: 150, h: 44 }, WHITE, 'left', 4, 'digits');
+                L['u' + i] = this.text({ x: TX, y: y + 34, w: 70, h: 34 }, WHITE, 'left', 8, 'bold');
+            });
             return L;
         }
         const L = { car: this.image(P.car, P.car.w, P.car.h, carPixels()), unit: this.text({ x: 1328, y: 290, w: 120, h: 24 }, GREY, 'center', 4) };
@@ -214,7 +259,7 @@ class RightSide {
         if (key !== this.titleKey) {
             this.titleKey = key;
             if (plain) { L.title.set(fit(F.text, title, P.title.h, TEXT_W)); L.artist.set(fit(F.text, r.artist, P.artist.h, TEXT_W)); }
-            else if (this.o.titlePicture) this.o.titlePicture(title, r.artist, TEXT_W, (px) => {
+            else if (this.o.titlePicture) this.o.titlePicture(title, r.artist, Math.floor(TEXT_W / PIC), (px) => {
                 if (this.titleKey !== key || !px || px.length !== TITLE.w * TITLE.h * 4) return;
                 this.cr.pixels(L.titlePic, null, px);
                 this.titlePic = key;
@@ -226,14 +271,15 @@ class RightSide {
         const timed = !none && r.pos !== null && r.dur > 0;
         if (timed) {
             L.pos.set(clock(Math.min(r.pos, r.dur))); L.dur.set(clock(r.dur));
-            const w = Math.max(1, Math.round(TEXT_W * Math.min(1, r.pos / r.dur)));
+            const w = Math.max(1, Math.round(P.track.w * Math.min(1, r.pos / r.dur)));
             if (w !== this.fillW) { this.fillW = w; this.cr.set(L.fill, { w: w }); }
         }
         [L.track, L.fill, L.pos, L.dur].forEach((x) => this.show(x, timed));
     }
 
     power(L, r, F) {
-        [[L.bar1, L.num1, L.unit1, r.tq, r.tf, r.tu, P.num1, P.unit1], [L.bar2, L.num2, L.unit2, r.hp, r.pf, 'hp', P.num2, P.unit2]].forEach((q, i) => {
+        // 1.8.2: the power above, the torque under it
+        [[L.bar1, L.num1, L.unit1, r.hp, r.pf, 'hp', P.num1, P.unit1], [L.bar2, L.num2, L.unit2, r.tq, r.tf, r.tu, P.num2, P.unit2]].forEach((q, i) => {
             const step = barStep(q[4]);
             if (this.bar[i] !== step) { this.bar[i] = step; this.cr.pixels(q[0], null, barPixels(step * 2 / BAR.w)); }
             const s = q[3] === null ? '' : String(Math.round(q[3]));
@@ -244,11 +290,15 @@ class RightSide {
         });
     }
 
-    temps(L, r) {
+    temps(L, r, F) {
         P.rows.forEach((y, i) => {
-            const row = r.rows[i];
-            if (row) { L['l' + i].set(row[0]); L['v' + i].set(row[1] || '--'); }
-            this.show(L['l' + i], !!row); this.show(L['v' + i], !!row);
+            const row = r.rows[i], m = row && /^(\d+)(.*)$/.exec(row[1]);   // (below 0 or not known: all in the unit's place)
+            if (row) {
+                L['l' + i].set(row[0]); L['v' + i].set(m ? m[1] : ''); L['u' + i].set(m ? m[2] : row[1] || '--');
+                const x = Math.round(TX + (m ? F.digits.measure(m[1], 44).width + 4 : 0));
+                if (this['_tx' + i] !== x) { this['_tx' + i] = x; this.cr.set(L['u' + i].ref, { x: x }); }
+            }
+            ['i', 'l', 'v', 'u'].forEach((k) => this.show(L[k + i], !!row));
         });
     }
 
@@ -262,4 +312,4 @@ class RightSide {
     }
 }
 
-module.exports = { RightSide, clean, notePixels, barPixels, barStep, carPixels, clock, fit, ART, TITLE, TEXT_W, BAR, P, SHADE };
+module.exports = { SHADES, iconPixels, ICON, NOTE, RightSide, clean, notePixels, barPixels, barStep, carPixels, clock, fit, ART, TITLE, TEXT_W, BAR, P, SHADE };

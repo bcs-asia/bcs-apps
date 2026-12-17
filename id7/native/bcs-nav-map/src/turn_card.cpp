@@ -627,17 +627,20 @@ void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba)
     if (m.kind == Maneuver::None)
         return;
     Canvas c{rgba, kTurnCardH};
-    /* the distance: white, amber within 300 m, red within 100 m */
+    /* the distance: blue, amber within 300 m, red within 100 m */
     const int zone = beat_zone(distance_m(m.distance));
-    const uint8_t near_[2][3] = {{255, 172, 40}, {255, 70, 80}};
-    const uint8_t *dc = zone >= 2 ? near_[zone - 2] : nullptr;
+    /* BCS NAV 1.8.2: the cluster card's colours again: the arrow and the distance blue, amber, red; the time blue */
+    static const uint8_t kAcc[3][3] = {{0, 200, 255}, {255, 172, 40}, {255, 70, 80}};
+    const uint8_t *ac = kAcc[zone >= 2 ? zone - 1 : 0];
     draw_icon(&c, m, 0, 4, 48);
+    for (size_t i = 0; i < rgba->size(); i += 4)   /* only the arrow is drawn yet */
+        for (int k = 0; k < 3; k++)
+            (*rgba)[i + k] = (uint8_t)((*rgba)[i + k] * ac[k] / 255);
     const CardFont &df = card_font_distance(), &rf = card_font_road();
     const int tx = 58, end_x = (int)kHudW, base1 = 23, base2 = 48;
     int dw = 0;
     const std::vector<CardRun> dist = card_line(df, m.distance, end_x - tx, &dw);
-    if (dc) draw_line(&c, dist, tx, base1, dc[0], dc[1], dc[2]);
-    else draw_line(&c, dist, tx, base1, 255, 255, 255);
+    draw_line(&c, dist, tx, base1, ac[0], ac[1], ac[2]);
     const std::string road = road_of(m);
     /* the arrival time, the time left and the distance left, as many as fit beside the distance */
     struct Part { std::vector<CardRun> runs; int w; bool first; };
@@ -664,7 +667,7 @@ void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba)
                     c.blend(xx, yy, 170, 178, 190, 1);
             x += dot;
         }
-        if (parts[i].first) draw_line(&c, parts[i].runs, x, base, 255, 255, 255);
+        if (parts[i].first) draw_line(&c, parts[i].runs, x, base, kAcc[0][0], kAcc[0][1], kAcc[0][2]);
         else draw_line(&c, parts[i].runs, x, base, 216, 221, 229);
         x += parts[i].w;
     }

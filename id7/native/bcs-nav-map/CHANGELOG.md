@@ -1,5 +1,15 @@
 # Changelog
 
+## BCS NAV 1.8.2 (bcs-nav-map 0.21.5, bcs-nav-d 0.11.2)
+
+- Media page: the album picture 2.5 times as big (280 px), the title, artist and time bigger, under it on a darker shade.
+- Power page: hp above, torque under it. Temperatures in the same bold squared digits, each with its symbol and
+  its name.
+- Full size's speed as BMW's dial and HUD show it (a little above the real speed it showed), and drawn as soon as the
+  car sends it.
+- HUD: the card stands above BMW's speed and cannot be moved onto it; its arrow, distance and arrival time are in
+  colour again (blue, the arrow and distance amber within 300 m, red within 100 m).
+
 ## BCS NAV 1.8.1 (bcs-nav-d 0.11.1)
 
 - Album picture missing on the media page: one that comes in pieces was thrown away when the app asked for it again

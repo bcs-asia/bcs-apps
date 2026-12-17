@@ -29,16 +29,18 @@ const PLACES = {
 const WHITE = [0.97, 0.96, 0.98, 1], GREY = [0.66, 0.66, 0.69, 1];
 const LINE = [205, 198, 204, 255];
 const LINE_GAP = [237, 245];   // the line's break, px from its outer end
+const BOLD = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-\u00b0hpNmlbft';
+const SHADE_R = 190;   // 1.8.2: the right side's, darker: the map's own names showed through the words
 const SHADE = 130;   // the shade's darkest, of 255: the map shows through, the text reads in daylight
 
 /* a 32x16 RGBA vignette, black, darkest in the middle and gone at the edges (stretched bilinear) */
-function vignette() {
+function vignette(dark) {
     const W = 32, H = 16, px = Buffer.alloc(W * H * 4);
     for (let y = 0; y < H; y++)
         for (let x = 0; x < W; x++) {
             const dx = (x + 0.5) / W * 2 - 1, dy = (y + 0.5) / H * 2 - 1;
             const r = Math.min(1, Math.sqrt(dx * dx + dy * dy));
-            px[(y * W + x) * 4 + 3] = Math.round(SHADE * (1 - r * r) * (1 - r * r));
+            px[(y * W + x) * 4 + 3] = Math.round((dark || SHADE) * (1 - r * r) * (dark ? 1 : 1 - r * r));
         }
     return { w: W, h: H, px: px };
 }
@@ -60,7 +62,10 @@ function loadFonts(file) {
     const d = JSON.parse(fs.readFileSync(file || path.join(__dirname, 'vitals_font.json'), 'utf8'));
     const font = (f) => new Font(f.line, f.glyphs.map((g) => ({ code: g.code, w: g.w, h: g.h, left: g.left, top: g.top, advance: g.advance,
         pixels: Buffer.from(g.px || '', 'base64') })), null, f.sdf || 0);
-    return { text: font(d.text), digits: font(d.digits) };
+    // 1.8.2: bold capitals and units: the text's own distance fields, their edge moved out 1.2 px (of 48)
+    const grow = (px) => { const b = Buffer.from(px || '', 'base64'); for (let i = 0; i < b.length; i++) b[i] = b[i] ? Math.min(255, b[i] + 19) : 0; return b.toString('base64'); };
+    const bold = d.text.glyphs.filter((g) => BOLD.indexOf(String.fromCharCode(g.code)) >= 0).map((g) => Object.assign({}, g, { advance: g.advance + (g.w ? 2 : 0), px: grow(g.px) }));
+    return { text: font(d.text), digits: font(d.digits), bold: font(Object.assign({}, d.text, { glyphs: bold })) };
 }
 
 class Vitals {
@@ -86,22 +91,22 @@ class Vitals {
 
     make() {
         if (!this.fonts) this.fonts = loadFonts();
-        const F = this.fonts, textRef = F.text.asset(this.cr, 'panel'), digitsRef = F.digits.asset(this.cr, 'panel');
-        if (!textRef || !digitsRef) return false;
-        this.refs = { textRef: textRef, digitsRef: digitsRef };
-        const vg = vignette();
+        const F = this.fonts, textRef = F.text.asset(this.cr, 'panel'), digitsRef = F.digits.asset(this.cr, 'panel'), boldRef = F.bold.asset(this.cr, 'panel');
+        if (!textRef || !digitsRef || !boldRef) return false;
+        this.refs = { textRef: textRef, digitsRef: digitsRef, boldRef: boldRef };
+        const vg = vignette(), vr = vignette(SHADE_R);
         const image = (r, z, iw, ih, sampling, px) => {
             const ref = this.cr.image({ target: 'panel', klass: 'overlay', z: z, x: r.x, y: r.y, w: r.w, h: r.h, iw: iw, ih: ih, sampling: sampling, visible: 0 });
             if (ref) this.cr.pixels(ref, null, px);
             return ref;
         };
-        const shade = (r) => image(r, Z - 1, vg.w, vg.h, 'bilinear', vg.px);
+        const shade = (r, v) => image(r, Z - 1, v.w, v.h, 'bilinear', v.px);
         const line = (r) => image(r, Z, r.w, r.h, 'nearest', linePixels(r.w, r.h));
         const text = (r, font, ref, align, color, n) => new Text(this.cr, font, ref,
             { target: 'panel', klass: 'overlay', z: Z, x: r.x, y: r.y, w: r.w, h: r.h, align: align, color: color, maxGlyphs: n, visible: 0 });
         const P = PLACES.left;
         this.layers = {
-            backL: shade(P.back), backR: shade(Right.SHADE), lineL: line(P.line),
+            backL: shade(P.back, vg), backR: shade(Right.SHADE, vr), lineL: line(P.line),
             speed: text(P.speed, F.digits, digitsRef, 'right', WHITE, 4), unit: text(P.unit, F.text, textRef, 'left', GREY, 4),
         };
         this.layers.unit.set('km/h');
@@ -120,7 +125,9 @@ class Vitals {
             const v = this.v;
             this.layers.speed.set(String(v.kmh));
             this.vis(['backL', 'lineL', 'speed', 'unit'], true);
-            this.vis(['backR'], !!v.right);
+            const page = v.right ? v.right.page : '';
+            if (page && page !== this.shadeOf) { this.shadeOf = page; this.cr.set(this.layers.backR, Right.SHADES[page] || Right.SHADE); }
+            this.vis(['backR'], !!page);
             this.right.draw(v.right);
         } else if (this.shown) {
             this.vis(Object.keys(this.layers), false);
