@@ -1,5 +1,14 @@
 # Changelog
 
+## BCS NAV 1.4.0 (bcs-nav-d 0.7.0)
+
+- Full size draws the car's speed (left) and driving mode and gear (right), where the cluster has its own: it takes
+  them off while the full-size map is on the panel. The app reads them (vitals.js: Vehicle2's speed,
+  VehicleInformation's gear, FES's driving mode, MDrive's S/M program; Cockpit+'s decoding) and sends them on a
+  change, at most 4 a second; bcs-nav-d draws them with bcs-nav-render's text layers (one font atlas from Inter
+  Display, a speed change sends its digits). The app's "Speed & gear in full size" (on by default).
+- HUD: the turn card and ETA where the HUD shows (its top rows and the rows under y 355 are not seen): at the right,
+  ending at y 355, 1.2x at the standard size; the HUD page's size keys scale it, its arrows move it.
 ## BCS NAV 1.3.3
 
 - Turn BCS NAV off (and on) from its app: patchd's bcs-power stops and disables all BCS NAV services (not patchd,

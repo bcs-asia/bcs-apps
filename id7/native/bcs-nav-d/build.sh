@@ -6,6 +6,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 : "${MGU_STORE:?set MGU_STORE to a clone of github.com/robertnisipeanu/mgu-store}"
 node "$here/test/test_clusterd.js"
+node "$here/test/test_vitals.js"
 make -C "$here/guide" target
 file "$here/guide/build/target/bcs-nav-guide" | grep -q 'ELF 64-bit.*x86-64'
 node "$MGU_STORE/deploy/hu" artifact "$here" --out "$here/dist"

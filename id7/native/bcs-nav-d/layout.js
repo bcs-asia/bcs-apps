@@ -190,7 +190,7 @@ const CARD = { w: 360, h: 56, compactH: 34, etaH: 30 };   // the card and the ET
 const SOURCES = ['map', 'video', 'off'];   // 1.1.0: each display has its own: the cluster's, the HUD's
 const SIZES = ['normal', 'full'];
 const CARDS = ['top', 'bottom', 'off'];
-const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0, sides: false, edge: 'tight' };
+const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0, sides: false, edge: 'tight', vitals: true };
 // the HUD's size and place, as BCS NAV Map keeps its HUD map (waze_cluster_control.js): 0 = standard (the whole HUD
 // for video), else 30..85 % of the HUD's width; moved from the centre by up to 400 px
 const HUD_PCT = { min: 30, max: 85 }, HUD_MOVE_MAX = 400;
@@ -219,6 +219,7 @@ function clean(s) {
         ring_inset: clampInt(o.ring_inset, -60, 60, 0),
         sides: false,   // 1.3.0: no side windows (the cluster draws nothing under a full-size map: black boxes on the car)
         edge: Object.prototype.hasOwnProperty.call(EDGES, o.edge) ? o.edge : DEFAULTS.edge,
+        vitals: typeof o.vitals === 'boolean' ? o.vitals : DEFAULTS.vitals,   // 1.4.0: full size's speed, mode, gear
     };
 }
 
@@ -278,15 +279,18 @@ function hudBox(hud, s) {
     return keepIn({ x: even((hud.w - w) / 2), y: even((hud.h - h) / 2), w: w, h: h }, hud, c.hud_x, c.hud_y);
 }
 
-/* The turn card on the HUD: half as big again on the standard 800x480 HUD; 1.3.2: at the bottom right, out of the
- * driver's line of sight (the top middle was distracting on the car), the ETA strip under it; moved with the HUD's
- * place (s.hud_x / hud_y), kept inside. */
+/* The turn card on the HUD. 1.4.0: where the HUD shows (the windscreen shows rows HUD_TOP-HUD_BOTTOM of its picture:
+ * on the car the card's top at y 100 was cut, and 1.3.2's card at y 328-412 showed its top 30 px only, over BMW's
+ * speed): at the right, the card and its ETA strip together ending at HUD_BOTTOM; 1.2x at the standard HUD size,
+ * scaled with the app's HUD size (hud_pct; 57 the standard) and moved with its arrows (hud_x / hud_y), kept inside. */
+const HUD_BOTTOM = 0.74;   // 800x480: y 355
 const HUD_MARGIN = 16;
 function hudCard(hud, s) {
-    const k = hud.w >= 800 ? 1.5 : 1;
-    const w = even(CARD.w * k), h = even(CARD.h * k), eh = even(CARD.etaH * k);
     const c = clean(s);
-    return keepIn({ x: even(hud.w - w - HUD_MARGIN), y: even(hud.h - h - 6 - eh - HUD_MARGIN), w: w, h: h }, hud, c.hud_x, c.hud_y);
+    const k = (hud.w >= 800 ? 1.2 : 0.9) * (c.hud_pct ? c.hud_pct / 57 : 1);
+    const w = even(CARD.w * k), h = even(CARD.h * k), eh = even(CARD.etaH * k);
+    const bottom = Math.round(hud.h * HUD_BOTTOM);
+    return keepIn({ x: even(hud.w - w - HUD_MARGIN), y: even(bottom - h - 4 - eh), w: w, h: h }, hud, c.hud_x, c.hud_y);
 }
 
 /* The ETA strip (BCS NAV 1.0.2): at the bottom of the full rect, as big as the card is there. */
@@ -298,7 +302,7 @@ function fullEta(rect) {
 /* On the HUD: under the card, as the card moves with the HUD's place. */
 function hudEta(hud, s) {
     const c = hudCard(hud, s), k = c.w / CARD.w, h = even(CARD.etaH * k);
-    return keepIn({ x: c.x, y: c.y + c.h + 6, w: c.w, h: h }, hud, 0, 0);
+    return keepIn({ x: c.x, y: c.y + c.h + 4, w: c.w, h: h }, hud, 0, 0);
 }
 
 /* The turn card in full size: top (two lines) or bottom (compact, one line), centred in the full rect. */
