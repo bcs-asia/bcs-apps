@@ -2,7 +2,7 @@
   "id": "bcs_nav",
   "title": "BCS NAV",
   "description": "BCS NAV by BCS Automotive Solutions: your phone's navigation map (CarPlay: Waze, Google Maps, Apple Maps; Android Auto: Google Maps) on the instrument cluster and the head-up display, normal or full size between the dials, with the next turn and the arrival time; or BCS TUBE's picture there while parked. Needs the bcs-nav-d tool and Maps on cluster (waze-on-cluster, cluster-render).",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "BCSN",
@@ -11,19 +11,6 @@
   "signals": {
     "de.bmw.infotainment.vehicle.Vehicle2": {
       "statusCarSpeed2": "rs"
-    },
-    "de.bmw.infrastructure.VehicleInformation": {
-      "_optional": "full size's gear (P/R/N/D, the gear)",
-      "statusGearboxDrive": "s",
-      "DataPowerTrain2": "s"
-    },
-    "de.bmw.infotainment.misc.MDrive": {
-      "_optional": "full size's S/M gear program",
-      "dataDisplayGearbox": "s"
-    },
-    "de.bmw.infotainment.drivingexcitement.FES": {
-      "_optional": "full size's driving mode",
-      "statusFESVehicleDynamicSwitchHMI": "rs"
     },
     "de.bmw.infotainment.KombiIF": {
       "_optional": "full size's on-board computer page (range, consumption, trip) and the BC selection",

@@ -15,13 +15,6 @@ assert.strictEqual(f.select(10), false, 'the same number again: nothing');
 const g = new Follow(f.save());
 g.select(11);
 assert.strictEqual(g.page(), 'cons', 'learned numbers kept');
-// the user's correction: the cluster shows average speed at 11
-g.step(1);
-assert.strictEqual(g.page(), 'speed');
-g.select(12);
-assert.strictEqual(g.page(), 'trip', 'learning starts again from the correction');
-g.select(11);
-assert.strictEqual(g.page(), 'speed', 'the corrected number kept');
 // a bad save
 assert.strictEqual(new Follow('{nope').page(), 'range');
 // the tap where the selection is not seen
@@ -41,4 +34,4 @@ assert.strictEqual(consUnit(1), 'l/100km');
 assert.strictEqual(consUnit(4), 'km/l');
 assert.strictEqual(consUnit(7), null);
 assert.ok(PAGES.length >= 5);
-console.log('ok   app: the on-board computer page follows the BC button, learned, kept, corrected');
+console.log('ok   app: the on-board computer page follows the BC button, learned, kept');

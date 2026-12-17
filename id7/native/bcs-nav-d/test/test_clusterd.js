@@ -27,7 +27,7 @@ function fakeRender(sock) {
                 if (t === 0x4a) {
                     const m = JSON.parse(body.toString('utf8'));
                     r.msgs.push(m);
-                    if (m.op === 'hello') c.write(ev({ ev: 'hello', proto: 1, backend: 'id7', targets: 'map:1088x480,panel:1920x720,hud:800x480', host_layers: 1, host_hide: 1, render_state: 1 }));
+                    if (m.op === 'hello') c.write(ev({ ev: 'hello', proto: 1, backend: 'id7', targets: 'map:1088x480,panel:1920x720,hud:800x480', host_layers: 1, host_hide: 1, render_state: 1, text: 1 }));
                 } else if (t === 0x46) r.frames.push({ ref: body.readUInt32LE(0), bytes: body.length - 14 - body.readUInt16LE(12) * 8 });
             }
         });
@@ -129,7 +129,7 @@ function mgvf(file, w, h, seq, format) {
     const F = (n) => path.join(dir, n);
     const r = await fakeRender(F('render.sock'));
     Object.assign(process.env, { BCS_CLUSTER_SOCK: F('ctl.sock'), BCS_CLUSTER_STATE: F('state'), BCS_CLUSTER_LAYOUT: F('layout.json'), BCS_CLUSTER_CR: F('render.sock'),
-        BCS_CLUSTER_VIDEO: F('video'), BCS_CLUSTER_CARD: F('card.json'), BCS_CLUSTER_MAP_CARD: F('map-card.json'), BCS_CLUSTER_WANT: F('want'), BCS_CLUSTER_GROUP: 'nogroup-x' });
+        BCS_CLUSTER_VIDEO: F('video'), BCS_CLUSTER_CARD: F('card.json'), BCS_CLUSTER_MAP_CARD: F('map-card.json'), BCS_CLUSTER_WANT: F('want'), BCS_CLUSTER_MAP_STATUS: F('map-status.json'), BCS_CLUSTER_GROUP: 'nogroup-x' });
     delete require.cache[require.resolve('../clusterd.js')];
     const { Service, OPTS } = require('../clusterd.js');
     fs.mkdirSync(F('state'));
@@ -154,8 +154,20 @@ function mgvf(file, w, h, seq, format) {
         await until(() => r.lastSet(hud.ref).sx === 1, 4000, 'and rests after its impulse');
         console.log('ok   impulse: the HUD card swells once on turning amber (300 m), then rests');
     }
-    // full size: the backdrop, the host, the card on the panel
+    // 1.6.0: full size with no map from the phone: nothing of ours on the panel, so the cluster keeps all of its own
+    const tellHost = (state) => { const b = Buffer.from(JSON.stringify({ ev: 'hosting', target: 'map', into: 'panel', state: state, reason: '' })); const m = Buffer.alloc(5 + b.length); m.writeUInt32LE(b.length + 1, 0); m[4] = 0x4a; b.copy(m, 5); r.conn.write(m); };
+    const mapIs = (state, reason) => fs.writeFileSync(F('map-status.json'), JSON.stringify({ ev: 'status', state: state, reason: reason || '' }));
+    const panelSeen = () => r.msgs.filter((m) => m.op === 'layer' && m.target === 'panel').some((m) => r.lastSet(m.ref).visible !== 0);
+    const beat = setInterval(() => say({ cmd: 'vitals', kmh: 52, bc: { label: 'RANGE', value: '412 km' } }), 200);
+    mapIs('idle', 'Waiting for the phone');
     say({ cmd: 'set', size: 'full' });
+    await sleep(1500);
+    assert.ok(!r.ops('host').length && !panelSeen(), 'no map: nothing on the panel, fresh values or not');
+    mapIs('starting', 'waiting for the cluster renderer');
+    await sleep(1300);
+    assert.ok(!r.ops('host').length, 'the map tool starting: not yet');
+    // the phone's map comes: the backdrop, the host, the card on the panel
+    mapIs('showing');
     await until(() => r.ops('host').length, 2000, 'the map hosted');
     // 1.3.0: Cockpit+'s full view: the stream's band hosted through the renderer's dial mask, no erase layer
     assert.deepStrictEqual(r.ops('host')[0], { op: 'host', into: 'panel', target: 'map', x: 144, y: 76, w: 1632, h: 540, src_x: 0, src_y: 50, src_w: 1088, src_h: 360, shown: 1, mask_mode: 1, mask_feather: 36 });
@@ -167,6 +179,23 @@ function mgvf(file, w, h, seq, format) {
     assert.ok(!bgPx || !bgPx.data || !Buffer.from(bgPx.data).some((v) => v), 'the anchor is clear: the hosted map, drawn under it, shows (1.0.1: black)');
     assert.ok(r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.ih === 56), 'the card at the top of it');
     assert.ok(JSON.parse(fs.readFileSync(F('state/settings.json'))).size === 'full', 'kept');
+    assert.ok(!r.layer((m) => m.target === 'panel' && m.kind === 'text'), 'asked, not live yet: no readouts');
+    tellHost('live');
+    await until(() => r.layer((m) => m.target === 'panel' && m.kind === 'text'), 2000, 'live: the speed and the page');
+    // a jump in the map's state (it moves to the panel): nothing changes
+    mapIs('idle'); await sleep(1100); mapIs('showing'); await sleep(1300);
+    assert.ok(!r.ops('unhost').length, 'a short gap: kept');
+    // the map goes: everything off the panel; it comes back: on again
+    mapIs('idle', 'Waiting for the phone');
+    await until(() => r.ops('unhost').length === 1, 5000, 'the map gone: unhosted');
+    await sleep(100);
+    assert.ok(!panelSeen(), 'the map gone: nothing of ours left on the panel');
+    mapIs('showing');
+    await until(() => r.ops('host').length === 2, 3000, 'back: hosted again');
+    tellHost('live');
+    const txt = r.layer((m) => m.target === 'panel' && m.kind === 'text');
+    await until(() => r.lastSet(txt.ref).visible === 1, 2000, 'and the readouts');
+    console.log('ok   full size: on the panel only while the phone\'s map is live');
     // BCS NAV 1.0.2: bcs-nav-map's card (the phone's guidance) wins over the guide's, with its ETA strip
     const eta = Buffer.alloc(360 * 30 * 4, 0); for (let i = 3; i < eta.length; i += 40) eta[i] = 200;
     fs.writeFileSync(F('map-card.json'), JSON.stringify(Object.assign({}, card, { road: 'Jalan Tun Razak', dist_left: '18 km', eta_h: 30, eta: eta.toString('base64') })));
@@ -179,7 +208,10 @@ function mgvf(file, w, h, seq, format) {
     fs.unlinkSync(F('map-card.json'));
     console.log('ok   card sources: bcs-nav-map first, the guide after; the ETA strip on the full map and the HUD');
     say({ cmd: 'set', size: 'normal' });
-    await until(() => r.ops('unhost').length, 2000, 'normal: unhosted');
+    await until(() => r.ops('unhost').length === 2, 2000, 'normal: unhosted');
+    await sleep(100);
+    assert.ok(!panelSeen(), 'normal size: nothing on the panel');
+    clearInterval(beat);
     assert.strictEqual(r.lastSet(bg.ref).visible, 0, 'the backdrop hidden');
     // video: parked, frames moving -> a video layer on the map slot, frames sent, BCS TUBE asked for the picture
     say({ cmd: 'set', cluster: 'video' }); say({ cmd: 'drive', parked: true });
@@ -204,9 +236,9 @@ function mgvf(file, w, h, seq, format) {
     assert.ok(!svc.parkedNow(), 'a stale heartbeat counts as moving');
     // the lock: everything hidden
     say({ cmd: 'set', cluster: 'map', size: 'full' });
-    await until(() => r.ops('host').length >= 2, 2000, 'hosted again');
+    await until(() => r.ops('host').length >= 3, 2000, 'hosted again');
     say({ cmd: 'lock', on: true });
-    await until(() => r.ops('unhost').length >= 2, 2000, 'locked: unhosted');
+    await until(() => r.ops('unhost').length >= 3, 2000, 'locked: unhosted');
     const hc = r.layer((m) => m.target === 'hud' && m.kind === 'image');
     await until(() => r.lastSet(hc.ref).visible === 0, 2000, 'locked: the HUD card hidden');
     console.log('ok   service: HUD card, full size host and card, BCS TUBE parked only with its heartbeat file, the lock');

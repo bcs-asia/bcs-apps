@@ -35,7 +35,7 @@ const path = require('path');
 const L = require('./layout.js');
 const { FrameFile } = require('./mgvf.js');
 const { Heartbeat } = require('./heartbeat.js');
-const { Vitals } = require('./vitals.js');   // 1.4.0: full size's speed, driving mode, gear
+const { Vitals } = require('./vitals.js');   // full size's speed and on-board computer page
 const { ClusterRender } = require('./vendor/cluster_render_client.js');
 
 const VERSION = (() => { try { return require('./component.json').version; } catch (e) { return '0.0.0'; } })();
@@ -50,6 +50,9 @@ const OPTS = {
     cardFile: env.BCS_CLUSTER_CARD || '/run/bcs-nav-guide/card.json',
     // BCS NAV 1.0.2: bcs-nav-map's own card (the phone's guidance first), preferred over the guide's
     mapCardFile: env.BCS_CLUSTER_MAP_CARD || '/run/bcs-nav-map/card.json',
+    // 1.6.0: bcs-nav-map's status: whether the phone's map is live
+    mapStatusFile: env.BCS_CLUSTER_MAP_STATUS || '/run/bcs-nav-map/status.json',
+    mapGoneMs: 2000,
     cardFreshMs: 15000,
     wantFile: env.BCS_CLUSTER_WANT || '/run/bcs-nav-d/video-wanted',
     guideBin: env.BCS_CLUSTER_GUIDE_BIN || path.join(__dirname, 'bcs-nav-guide'),
@@ -90,6 +93,8 @@ class Service {
         this.video = null;         // {w, h} while BCS TUBE's picture moves
         this.layers = {};          // name -> {ref, key}
         this.hosted = false;
+        this.mapLive = false;      // 1.6.0: the phone's map is coming (readMap)
+        this.mapSeenAt = 0;
         this.hosting = { state: '', reason: '' };
         this.targets = '';
         this.crUp = false;
@@ -103,7 +108,7 @@ class Service {
         // (the client makes our layers, their pixels and the host again by itself after a reconnect: kept here as they are)
         this.cr.on('ready', () => { this.crUp = true; this.targets = this.cr.targets || ''; log('bcs-nav-render: ' + this.targets); this.apply(); });
         this.cr.on('disconnected', () => { this.crUp = false; this.push(); });
-        this.cr.on('hosting', (target, ev) => { if (target === 'map') { this.hosting = { state: ev.state || '', reason: ev.reason || '' }; this.push(); } });
+        this.cr.on('hosting', (target, ev) => { if (target === 'map') { this.hosting = { state: ev.state || '', reason: ev.reason || '' }; this.vit.draw(this.vitalsWanted(), Date.now()); this.push(); } });
         this.cr.on('refused', (op, ref, reason) => {
             log('bcs-nav-render refused ' + op + ' ' + (ref || '') + ': ' + reason);
             // 1.3.1: a refused host shows in the app (1.3.0's stayed 'asked')
@@ -116,7 +121,8 @@ class Service {
         this.listen();
         this.timer = setInterval(() => this.tick(), Math.max(40, Math.round(1000 / this.o.videoFps)));
         this.beatTimer = setInterval(() => this.beat(), 33);
-        this.slow = setInterval(() => { this.readCard(); this.touchWant(); this.push(true); }, 1000);
+        this.slow = setInterval(() => { this.readMap(); this.readCard(); this.touchWant(); this.push(true); }, 1000);
+        this.readMap();
         this.readCard();
         log('bcs-nav-d ' + VERSION + ' started: ' + JSON.stringify(this.s));
     }
@@ -235,6 +241,21 @@ class Service {
         });
     }
 
+    /* ---- 1.6.0: is the phone's map coming? ----
+     * From bcs-nav-map's status (written when it changes, so its age says nothing; gone with the service): 'showing',
+     * or 'starting' with a picture whose place on the cluster is not up yet. On at once, off after mapGoneMs: moving
+     * the map between its slot and the panel makes its state jump for a moment. */
+    readMap() {
+        const j = readJson(this.o.mapStatusFile, null), now = Date.now();
+        const live = !!j && (j.state === 'showing' || (j.state === 'starting' && j.reason !== 'waiting for the cluster renderer'));
+        if (live) this.mapSeenAt = now;
+        const next = live || (this.mapLive && now - this.mapSeenAt < this.o.mapGoneMs);
+        if (next === this.mapLive) return;
+        this.mapLive = next;
+        log(next ? 'the phone\'s map is live' : 'no map from the phone: the cluster is BMW\'s own');
+        this.apply();
+    }
+
     /* ---- the card: bcs-nav-map's (the phone's own guidance, then the route box), else the guide's ---- */
     readFile(f) {
         let st;
@@ -284,7 +305,7 @@ class Service {
     /* ---- what is drawn ---- */
     planNow() {
         return L.plan({ s: this.s, locked: this.locked, parked: this.parkedNow(), video: this.video, card: this.card,
-            cardFrom: this.cardFrom, targets: this.targets, conf: this.conf });
+            cardFrom: this.cardFrom, targets: this.targets, conf: this.conf, mapLive: this.mapLive });
     }
 
     /* a layer by name, made again when its key (target, kind, size) changes; null: dropped */
@@ -301,13 +322,13 @@ class Service {
 
     hide(name) { const l = this.layers[name]; if (l) this.cr.set(l.ref, { visible: 0 }); }
 
-    /* 1.4.0: full size's own speed, driving mode and gear: with the map at full size, the setting on */
-    vitalsWanted() { return !this.locked && this.s.cluster === 'map' && this.s.size === 'full' && this.s.vitals !== false; }
+    /* full size's speed and on-board computer page. 1.6.0: only over our map live on the panel (1.5.0 drew them with
+     * the map off too, over the cluster's own, and held the panel, which takes the cluster's own right side off) */
+    vitalsWanted() { return !this.locked && this.s.cluster === 'map' && this.s.size === 'full' && this.mapLive && this.hosted && this.hosting.state === 'live'; }
 
     apply() {
         if (!this.crUp) { this.push(); return; }
         const p = this.planNow();
-        this.vit.draw(this.vitalsWanted(), Date.now());
         // the backdrop between the dials (full size)
         if (p.full) {
             const r = p.full;
@@ -325,6 +346,7 @@ class Service {
             this.cr.host('panel', o);
             this.hosted = true;
         } else if (this.hosted) { this.cr.unhost('map'); this.hosted = false; this.hosting = { state: '', reason: '' }; }
+        this.vit.draw(this.vitalsWanted(), Date.now());
         // the cards
         this.cardLayer('fullTop', p.fullCard && !p.fullCard.compact ? p.fullCard : null, 'panel', false);
         this.cardLayer('fullBottom', p.fullCard && p.fullCard.compact ? p.fullCard : null, 'panel', true);

@@ -43,7 +43,7 @@ function clean(get) {
         ring_inset: int('ring_inset', -RING.max, RING.max),
         sides: false,
         edge: pick('edge'),
-        vitals: typeof get('vitals') === 'boolean' ? get('vitals') : DEFAULTS.vitals,   // 1.4.0
+        vitals: true,   // 1.6.0: no switch any more
         hud_pct: Number.isInteger(pct) && pct >= HUD.min && pct <= HUD.max ? pct : 0,
         hud_x: int('hud_x', -HUD.moveMax, HUD.moveMax), hud_y: int('hud_y', -HUD.moveMax, HUD.moveMax) };
 }

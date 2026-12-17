@@ -1,11 +1,17 @@
-// BCS NAV 1.4.0 / 1.5.0: full size's speed, driving mode, gear and on-board computer line (vitals.js) against a fake renderer client
+// BCS NAV: full size's speed and on-board computer page (vitals.js) against a fake renderer client
 'use strict';
 const assert = require('assert');
-const { Vitals, loadFont } = require('../vitals.js');
-const f = loadFont();
-assert.ok(f.glyphs.size >= 70 && f.sdf === 8, 'the font: its glyphs, a distance field');
-assert.ok(f.measure('188', 80).width <= 250 && f.measure('ECO PRO', 34).width <= 240 && f.measure('km/h', 34).width <= 110 &&
-    f.measure('\u00d8 CONSUMPTION', 26).width <= 350 && f.measure('12.4 l/100km', 48).width <= 350, 'the longest strings fit their rects');
+const { Vitals, loadFonts, linePixels, PLACES } = require('../vitals.js');
+const F = loadFonts();
+assert.ok(F.text.glyphs.size >= 70 && F.text.sdf === 8 && F.digits.glyphs.size === 10, 'the fonts: the text\'s, the ten digits');
+assert.strictEqual(F.digits.measure('111', 56).width, F.digits.measure('888', 56).width, 'every digit as wide: the speed does not jump');
+const L = PLACES.left, R = PLACES.right;
+assert.ok(F.digits.measure('288', L.speed.h).width <= L.speed.w && F.text.measure('km/h', L.unit.h).width <= L.unit.w, 'the speed fits');
+['12.4 l/100km', '17.12.2026', '65534 km', '4094:59 h', '120\u00b0C'].forEach((t) => assert.ok(F.text.measure(t, R.bcValue.h).width <= R.bcValue.w, t + ' fits'));
+assert.ok(F.text.measure('\u00d8 CONSUMPTION', R.bcLabel.h).width <= R.bcLabel.w, 'the longest label fits');
+assert.strictEqual(R.line.x, 1920 - L.line.x - L.line.w, 'the right line mirrors the left');
+const ln = linePixels(321, 4, false), lm = linePixels(321, 4, true);
+assert.ok(ln[(321 + 240) * 4 + 3] === 0 && ln[(321 + 100) * 4 + 3] === 255 && lm[(321 + 80) * 4 + 3] === 0, 'the line and its break');
 const ops = [];
 let next = 1;
 const cr = {
@@ -21,27 +27,24 @@ const cr = {
 const v = new Vitals(cr, () => {});
 v.draw(true, 1000);
 assert.ok(!ops.length, 'no values yet: nothing made');
-v.take({ kmh: 52.4, gear: 'D', mode: 'COMFORT' }, 1000);
+const seen = (n) => ops.filter((o) => o.op === 'set' && o.o.visible === n).length;
+v.take({ kmh: 52.4 }, 1000);
+v.draw(false, 1000);
+assert.ok(!ops.length, 'no live full-size map: nothing made');
 v.draw(true, 1000);
-assert.strictEqual(ops.filter((o) => o.op === 'font').length, 1, 'one font atlas');
-assert.strictEqual(ops.filter((o) => o.op === 'text').length, 6, 'six text layers');
-assert.ok(ops.filter((o) => o.op === 'image').every((o) => o.o.iw === 32 && o.o.sampling === 'bilinear'), 'two soft shades, no boxes');
-assert.ok(ops.some((o) => o.op === 'setText' && o.t === '52') && ops.some((o) => o.op === 'setText' && o.t === 'COMFORT') && ops.some((o) => o.op === 'setText' && o.t === 'D'), 'the values');
-assert.ok(ops.filter((o) => o.op === 'set' && o.o.visible === 1).length === 6, 'shades, speed, unit, mode, gear shown; no BC line yet');
+assert.strictEqual(ops.filter((o) => o.op === 'font').length, 2, 'two small atlases');
+assert.strictEqual(ops.filter((o) => o.op === 'text').length, 4, 'four text layers');
+assert.ok(ops.some((o) => o.op === 'setText' && o.t === '52') && seen(1) === 4, 'the left side only: no page known');
 ops.length = 0;
-v.take({ kmh: 52, gear: 'D', mode: 'COMFORT', bc: { label: 'RANGE', value: '412 km' } }, 1500);
+v.take({ kmh: 52, bc: { label: 'RANGE', value: '412 km' } }, 1500);
 v.draw(true, 1500);
-assert.ok(ops.some((o) => o.op === 'setText' && o.t === 'RANGE') && ops.some((o) => o.op === 'setText' && o.t === '412 km'), 'the BC page');
-assert.strictEqual(ops.filter((o) => o.op === 'set' && o.o.visible === 1).length, 2, 'its two lines shown');
+assert.ok(ops.some((o) => o.op === 'setText' && o.t === 'RANGE') && ops.some((o) => o.op === 'setText' && o.t === '412 km') && seen(1) === 4, 'the page');
 ops.length = 0;
 v.draw(true, 7000);
-assert.ok(ops.filter((o) => o.op === 'set' && o.o.visible === 0).length === 8, 'stale (over 5 s): hidden');
-ops.length = 0;
-v.take({ kmh: 3, gear: '', mode: '' }, 8000);
+assert.strictEqual(seen(0), 8, 'stale (over 5 s): all hidden');
+v.take({ kmh: 3 }, 8000);
 v.draw(true, 8000);
-assert.ok(ops.some((o) => o.op === 'setText' && o.t === '3'), 'the new speed');
-assert.ok(ops.filter((o) => o.op === 'set' && o.o.visible === 1).length === 3, 'speed only: the right side stays off');
 ops.length = 0;
 v.draw(false, 8100);
-assert.ok(ops.filter((o) => o.op === 'set' && o.o.visible === 0).length >= 3, 'not full size: hidden');
-console.log('ok   vitals: full size\'s speed, driving mode and gear drawn, with the BC page, hidden when stale or not full size');
+assert.strictEqual(seen(0), 4, 'the map off: hidden');
+console.log('ok   vitals: the speed and the on-board computer page, hidden when stale or with no live map');

@@ -219,7 +219,7 @@ function clean(s) {
         ring_inset: clampInt(o.ring_inset, -60, 60, 0),
         sides: false,   // 1.3.0: no side windows (the cluster draws nothing under a full-size map: black boxes on the car)
         edge: Object.prototype.hasOwnProperty.call(EDGES, o.edge) ? o.edge : DEFAULTS.edge,
-        vitals: typeof o.vitals === 'boolean' ? o.vitals : DEFAULTS.vitals,   // 1.4.0: full size's speed, mode, gear
+        vitals: true,   // 1.6.0: always (1.4.0's switch is gone)
     };
 }
 
@@ -325,6 +325,7 @@ function fullCard(rect, where) {
  *   card     the guidance card {kind, rgba...} while the navigation guides, else null
  *   targets  the renderer's hello targets
  *   conf     layout.json
+ *   mapLive  false: the phone sends no map (clusterd.js readMap): full size puts nothing on the panel
  * Returns { full: rect|null, host: {rect, part}|null, fullCard: rect|null, hudCard: rect|null,
  *           video: [{target, rect}], wantVideo: bool, why: '' | a reason video is not shown }.
  */
@@ -346,7 +347,9 @@ function plan(input) {
     if (s.cluster === 'video' && video) {
         if (s.size === 'full') { out.full = rect; out.ring = rect; out.video.push({ target: 'panel', rect: fit(input.video.w, input.video.h, rect) }); }
         else out.video.push({ target: 'map', rect: fit(input.video.w, input.video.h, { x: 0, y: 0, w: MAP.w, h: MAP.h }) });   // the slot
-    } else if (s.cluster === 'map' && s.size === 'full') {
+    } else if (s.cluster === 'map' && s.size === 'full' && input.mapLive !== false) {
+        // 1.6.0: only while the phone's map is live: any layer on the panel makes the cluster take its own right side
+        // (the BC button's display, slot 0x200) off, so with no map nothing of ours may be there
         // 1.3.0: Cockpit+'s full view: the 1632x720 stream hosted at FULLVIEW through the renderer's dial mask
         out.full = Object.assign({}, FULLVIEW);
         out.host = { rect: Object.assign({}, FULLVIEW), part: fullviewPart(input.targets), mask_mode: 1, mask_feather: EDGES[s.edge] };

@@ -1,7 +1,7 @@
 /*
  * BCS NAV 1.5.0: the on-board computer page the cluster shows (the BC button on the turn signal lever), for full
  * size's right side: the cluster hides its own while our full-size map is on, so bcs-nav-d draws the same page
- * under the driving mode and gear (vitals.js there), and it follows the BC button as the cluster's does.
+ * at the right (vitals.js there), and it follows the BC button as the cluster's does.
  *
  * The signals and their decoding are Cockpit+'s (Hyperionism/idrive7-cockpit-plus, apps/id7_cockpit_plus:
  * signals.js KombiIF, bcToL100's units; media_tracker.js feedKombiSelection, feedStalk; the same owner's):
@@ -14,13 +14,12 @@
  *
  * Which page: the cluster's selection is a number for each page, not the page's name. Each new number is the next
  * page (the BC button steps through them in the cluster's order, PAGES); a number seen before is the page it was;
- * what was learned is kept (settings 'bc_map'), so it stays in step after a restart. Where the car's list differs
- * (pages turned off in iDrive), the app's arrows (main.js "On-board computer") set the page now shown, and what was
- * learned starts again from it.
+ * what was learned is kept (settings 'bc_map'), so it stays in step after a restart. 1.6.0: no correction by hand.
+ * This only listens: nothing here is ever sent to the car, and the BC button stays the cluster's.
  *
  *   const bc = Bc.watch(ctx, log, settings);
  *   bc.now()      // { label: 'RANGE', value: '412 km' } | null
- *   bc.page()     // 'range'; bc.step(+1 | -1): the user's correction
+ *   bc.page()     // 'range'
  */
 'use strict';
 
@@ -33,7 +32,6 @@ const PAGES = [
     { id: 'date', label: 'DATE' },
     { id: 'oil', label: 'OIL' },
 ];
-const NAMES = { range: 'Range', cons: 'Average consumption', speed: 'Average speed', trip: 'Trip distance', time: 'Trip time', date: 'Date', oil: 'Oil temperature' };
 const MAX_LEARNED = 32;
 const TAP_MS = 1200;
 
@@ -69,7 +67,7 @@ function line(id, live, now) {
     return { label: p.label, value: value || '--' };
 }
 
-/* the page from the cluster's selection numbers: learned in the cluster's order, kept; the user's correction */
+/* the page from the cluster's selection numbers: learned in the cluster's order, kept */
 class Follow {
     constructor(saved) {
         this.map = {};   // selection number -> page index
@@ -101,13 +99,6 @@ class Follow {
 
     /* a BC button tap where the cluster's selection is not seen */
     tap() { this.idx = (this.idx + 1) % PAGES.length; return true; }
-
-    /* the user's correction: this page is the one the cluster shows now; what was learned starts again from it */
-    step(d) {
-        this.idx = (this.idx + d + PAGES.length) % PAGES.length;
-        this.map = {};
-        if (this.sel !== null) this.map[this.sel] = this.idx;
-    }
 
     page() { return PAGES[this.idx].id; }
 }
@@ -179,10 +170,7 @@ function watch(ctx, log, settings) {
     return {
         now() { return line(f.page(), live, Date.now()); },
         page() { return f.page(); },
-        name() { return NAMES[f.page()]; },
-        selection() { return f.sel; },
-        step(d) { f.step(d); if (log) log.info('bc: set to ' + f.page() + ' at selection ' + f.sel); save(); },
     };
 }
 
-module.exports = { watch, Follow, line, consUnit, PAGES, NAMES };
+module.exports = { watch, Follow, line, consUnit, PAGES };
