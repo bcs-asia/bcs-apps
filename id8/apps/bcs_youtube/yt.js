@@ -1,6 +1,6 @@
 'use strict';
 /**
- * yt.js - BCS YouTube's link to the car daemon bcs-youtube-d8 (ytd.js) and its playback state.
+ * yt.js - BCS TUBE's link to the car daemon bcs-youtube-d8 (ytd.js) and its playback state.
  *
  *   Ctl    the control socket /run/bcs-youtube-d8/ctl.sock: JSON lines, reconnects every 2 s.
  *          App -> daemon: search{q} thumb{id} play{id,rect:"WxH",fill} pause resume seek{ms} stop quality{quality} fill{on} video{on} status
@@ -221,7 +221,7 @@ class Model {
             this.diag = { lines: Array.isArray(m.lines) ? m.lines.map(String) : [], version: m.version || null, ready: m.ready, t: Date.now() };
         } else if (m.ev === 'error' && m.msg === 'unknown cmd diag') {
             // a service older than its Diagnostics page: say what to do, nothing is wrong with playback
-            this.diag = { lines: ['This BCS YouTube service is older than the app and has no diagnostics.', 'Update "BCS YouTube service" in the Store (Tools), then open this page again.'], version: null, ready: null, t: Date.now() };
+            this.diag = { lines: ['This BCS TUBE service is older than the app and has no diagnostics.', 'Update "BCS TUBE service" in the Store (Tools), then open this page again.'], version: null, ready: null, t: Date.now() };
         } else if (m.ev === 'error') {
             // a daemon older than the account commands: no sign-in, nothing wrong with playback
             if (/^unknown cmd (auth|auth_status|sign_out|feed)$/.test(m.msg)) { this.auth = { state: 'unsupported', code: null, url: null, msg: null }; this._changed(); return; }
@@ -272,7 +272,7 @@ class Model {
     /** a search with no answer after ms: an error, never a screen waiting for ever */
     checkSearch(now, ms) {
         if (!this.searching || now - this.searchT < ms) return false;
-        this.searching = false; this.searchError = 'No answer from the BCS YouTube service';
+        this.searching = false; this.searchError = 'No answer from the BCS TUBE service';
         this._changed();
         return true;
     }
@@ -282,7 +282,7 @@ class Model {
         this.q = q; this.searching = true; this.searchError = null; this.searchT = Date.now();
         this._changed();
         if (this.send({ cmd: 'search', q })) return true;
-        this.searching = false; this.searchError = 'The BCS YouTube service (bcs-youtube-d8) is not running';
+        this.searching = false; this.searchError = 'The BCS TUBE service (bcs-youtube-d8) is not running';
         return false;
     }
     /** it: the tile tapped ({title, channel}), else the lists' item: shown until the daemon says its own title */
@@ -338,14 +338,14 @@ class Model {
         f.loading = true; f.error = null; f.t = Date.now();
         this._changed();
         if (this.send({ cmd: 'feed', which })) return true;
-        f.loading = false; f.error = 'The BCS YouTube service (bcs-youtube-d8) is not running';
+        f.loading = false; f.error = 'The BCS TUBE service (bcs-youtube-d8) is not running';
         return false;
     }
     /** a feed with no answer after ms: an error, as for searches */
     checkFeeds(now, ms) {
         let any = false;
         FEEDS.map((w) => this.feeds[w]).concat([this.chans, this.chan, this.playlists, this.playlist])
-            .forEach((f) => { if (f && f.loading && now - f.t >= ms) { f.loading = false; f.error = 'No answer from the BCS YouTube service'; any = true; } });
+            .forEach((f) => { if (f && f.loading && now - f.t >= ms) { f.loading = false; f.error = 'No answer from the BCS TUBE service'; any = true; } });
         if (any) this._changed();
         return any;
     }
@@ -361,7 +361,7 @@ class Model {
         c.loading = true; c.error = null; c.t = Date.now();
         this._changed();
         if (this.send({ cmd: 'channels' })) return true;
-        c.loading = false; c.error = 'The BCS YouTube service (bcs-youtube-d8) is not running';
+        c.loading = false; c.error = 'The BCS TUBE service (bcs-youtube-d8) is not running';
         return false;
     }
     /** the channels whose name starts with q (one letter or digit), else holds q (also the @handle); case and accents aside */
@@ -380,7 +380,7 @@ class Model {
         c.loading = true; c.error = null; c.t = Date.now();
         this._changed();
         if (this.send({ cmd: 'channel', id })) return true;
-        c.loading = false; c.error = 'The BCS YouTube service (bcs-youtube-d8) is not running';
+        c.loading = false; c.error = 'The BCS TUBE service (bcs-youtube-d8) is not running';
         return false;
     }
     /** video wanted (player on screen and the car parked): tells the daemon when that changes */
