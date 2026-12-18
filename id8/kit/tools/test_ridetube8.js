@@ -446,9 +446,9 @@ async function main() {
     await until(() => d.cmds('diag').length === 1, 1000, 'the service asked for its diagnostics');
     disp._paintSheet();
     let rows = disp.sheet.laid.rows.map((r) => r.s);
-    assert.ok(/^BCS YouTube app \d+\.\d+\.\d+ \(iDrive 8\) \| service: connected \| player: /.test(rows[0]), rows[0]);
+    assert.ok(/^BCS TUBE app \d+\.\d+\.\d+ \(iDrive 8\) \| service: connected \| player: /.test(rows[0]), rows[0]);
     assert.ok(/^Screen: renderer connected.*2880x960, IterioDev dialect \| car: standing \(speed 0 km\/h\)$/.test(rows[1]), rows[1]);
-    assert.strictEqual(rows[2], 'Asking the BCS YouTube service...');
+    assert.strictEqual(rows[2], 'Asking the BCS TUBE service...');
     const long = 'NOT READY - no org_genivi_am_commandinterface_CommandControl.json in /usr/lib/oap-mainapp/src-gen, /usr/lib/oap-mainapp/src-gen/someip, /usr/lib/oap-mainapp21/src-gen/someip, /usr/lib/oap-mainapp21/src-gen | stopped at: finding the CommandControl description | try 12';
     const svc = ['RideTube service 0.4.1 | Node v8.17.0 | running 3 min | player: idle', '# Sound', long, 'SOME/IP binding: /usr/lib/someip.node',
         'A_path_with_no_space_in_it_' + '/usr/lib/oap-mainapp21/src-gen/someip/de_bmw_infotainment_entertainment_mediaplayer_MediaPlayer.json'.repeat(3)]
@@ -481,7 +481,7 @@ async function main() {
     await tapTarget(top()[3]);                     // Refresh
     await until(() => d.cmds('diag').length === 2, 1000, 'Refresh asks again');
     disp._paintSheet();
-    assert.strictEqual(disp.sheet.laid.rows[2].s, 'Asking the BCS YouTube service...');
+    assert.strictEqual(disp.sheet.laid.rows[2].s, 'Asking the BCS TUBE service...');
     assert.strictEqual(disp.sheet.page, 0, 'fewer pages: back on the first');
     // a service older than its diagnostics
     d.send({ ev: 'error', msg: 'unknown cmd diag' });
@@ -493,7 +493,11 @@ async function main() {
 
     await tapTarget(target('rail:more'));
     disp._paintSheet();
-    await tapTarget(disp.sheetTargets.slice(1).sort((a, b) => a.x - b.x)[2]);   // Settings
+    // signed in the card has more actions (Playlists, Watch history, Liked videos): Settings is the last, on the right
+    const cardActs = disp.sheetTargets.slice(1).sort((a, b) => a.x - b.x);
+    assert.ok(cardActs.every((t, i) => t.x >= 40 && (!i || t.x >= cardActs[i - 1].x + cardActs[i - 1].w)), 'the actions fit the card, none over another');
+    snap('settings-card-actions');
+    await tapTarget(cardActs[cardActs.length - 1]);   // Settings
     assert.ok(disp.sheet && disp.sheet.settings !== true && disp.sheet.title === 'Settings' && typeof disp.sheet.rows === 'function', 'the settings sheet');
     disp._paintSheet();
     snap('settings-list');

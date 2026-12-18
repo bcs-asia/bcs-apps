@@ -1,5 +1,15 @@
 # Changelog
 
+## BCS TUBE 1.2.1 (service 0.5.7) for iDrive 8
+
+The first iDrive 8 release since 1.0.9: the builds of 1.1.0 to 1.2.0 stopped at a test and never reached the cars.
+Tested on a computer only, not on a car.
+
+- Playlists, Watch history and Liked videos (signed in), from Settings.
+- Named BCS TUBE, with its icon on the start screen and "Developed by BCS" in Settings.
+- The audio side (the name and ids given to the car's player) is unchanged.
+- Test: Settings is found as the last action on the card; the actions must fit and not overlap.
+
 ## Beta 5 - Service 0.5.3, app 0.7.1: sound on a car where BMW's player code cannot be read
 
 The main release. Reported from a second car, a 2023 M3 (G80): Beta 4 installed and started, the car gave its audio
