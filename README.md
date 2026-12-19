@@ -7,6 +7,7 @@ Apps by BCS Automotive Solutions for BMW MGU head units (iDrive 7 / iDrive 8).
 | `id7/` | BCS YouTube 1.0.2 for iDrive 7: app `bcs_youtube`, service `bcs-youtube-d` 0.5.12 | ID7 |
 | `id8/` | BCS TUBE 1.2.1 for iDrive 8: app `bcs_youtube8`, service `bcs-youtube-d8` 0.5.7 | ID8 |
 | `id7/apps/bcs_nav`, `id7/native/bcs-nav-d`, `id7/native/bcs-nav-map`, `id7/native/bcs-nav-render` | BCS NAV 1.0.0 for iDrive 7: the phone's map (CarPlay / Android Auto) on the cluster and HUD, full size, turn card and arrival time, BCS TUBE's picture while parked; app `bcs_nav`, services `bcs-nav-d` 0.1.0, `bcs-nav-map` 0.16.6 and `bcs-nav-render` 0.9.7 (BCS's own forks of Robert Nisipeanu's waze-on-cluster / cluster-render, BCS-FORK.md). Release tag `nav`: Actions → "Build and release BCS NAV" | ID7 |
+| `id7/apps/bcs_cluster_theme` | BCS CLUSTER 1.0.0 for iDrive 7: BCS's own themes on the instrument cluster (SPORT, APEX, LINEAR, TRACK), the left side stepped by the BC button (BCS NAV's phone map, music, G-force). Draws through `bcs-nav-render`, no service of its own. Released with BCS NAV (`nav-dev`, then `nav`) | ID7 |
 | `worker/bcs-logs/` | Cloudflare Worker that receives "Send logs" reports from cars and files them in the private repo `bcs-asia/bcs-logs` | server |
 
 BCS YouTube is a GPL-3.0-or-later reskin of [RideTube by JustAnotherPU](https://github.com/JustAnotherPU/ridetube)

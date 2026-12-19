@@ -2,12 +2,12 @@
 """Lays out the BCS Store catalog of BCS NAV (iDrive 7) in dist/release-nav/: catalog.json, the app's OAP
 package (without node_modules/oap-sdk: the head unit makes it from an app already on the car), the tools bcs-nav-d,
 bcs-nav-map and bcs-nav-render (BCS's own forks of Robert Nisipeanu's waze-on-cluster and cluster-render, in
-this repository) and the icon. Upload every file as an asset of the GitHub release tagged `nav` of bcs-asia/bcs-apps; the Store
+this repository), BCS CLUSTER (bcs_cluster_theme: no service of its own, it draws through bcs-nav-render) and the icons. Upload every file as an asset of the GitHub release tagged `nav` of bcs-asia/bcs-apps; the Store
 reads https://github.com/bcs-asia/bcs-apps/releases/download/nav/catalog.json.
 
 Only mgu-deploy, mgu-render and mgu-inputgate (the Store's own base, as for BCS TUBE) come from another source.
 
-Build first:  python3 kit/tools/build.py bcs_nav
+Build first:  python3 kit/tools/build.py bcs_nav bcs_cluster_theme
               (cd native/bcs-nav-render && node $MGU_STORE/deploy/hu artifact . --out dist)
               (cd native/bcs-nav-map && node $MGU_STORE/deploy/hu artifact . --out dist)
               (cd native/bcs-nav-d && MGU_STORE=... ./build.sh)
@@ -20,6 +20,7 @@ from release import strip_sdk, mark_uninstallable, artifact, sha256  # noqa: E40
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO, TAG, APP, TOOL = 'bcs-asia/bcs-apps', 'nav', 'bcs_nav', 'bcs-nav-d'
 FORKS = ('bcs-nav-map', 'bcs-nav-render')
+CLUSTER = 'bcs_cluster_theme'
 
 
 def main():
@@ -68,6 +69,24 @@ def main():
         'artifact': artifact(os.path.join(out, os.path.basename(kit)), a.base),
         'requires': tool.get('requires', {}), 'uninstallable': True, 'mguHmi': ['ID7'],
     }]
+    # BCS CLUSTER: needs the renderer alone; BCS NAV's map shows in it where BCS NAV is installed too
+    cl = json.load(open(os.path.join(ROOT, 'apps', CLUSTER, 'app.json')))
+    cpkg = os.path.join(ROOT, 'dist', '%s@%s.tgz' % (CLUSTER, cl['version']))
+    if not os.path.isfile(cpkg):
+        sys.exit('release_nav.py: %s missing (python3 kit/tools/build.py %s)' % (cpkg, CLUSTER))
+    cout = os.path.join(out, os.path.basename(cpkg))
+    strip_sdk(cpkg, cout, mtime)
+    for f in (cpkg, cpkg[:-4] + '.mgu'):
+        if os.path.exists(f):
+            os.remove(f)
+    cicon = CLUSTER + '.png'
+    shutil.copy(os.path.join(ROOT, 'apps', CLUSTER, 'icon.png'), os.path.join(out, cicon))
+    comps.append({
+        'id': CLUSTER, 'kind': 'app', 'title': cl['title'], 'description': cl['description'], 'version': cl['version'],
+        'artifact': artifact(cout, a.base),
+        'requires': {'bcs-nav-render': forks['bcs-nav-render'][0]['version'], 'mgu-render': '0.6.11', 'mgu-inputgate': '1.0.0'},
+        'uninstallable': True, 'mguHmi': ['ID7'], 'icon': cicon, 'iconSha256': sha256(os.path.join(out, cicon)),
+    })
     for t, (c, k) in forks.items():
         comps.append({'id': t, 'kind': 'tool', 'title': c['title'], 'description': c['description'], 'version': c['version'],
                       'artifact': artifact(k, a.base), 'requires': c.get('requires', {}), 'uninstallable': True,

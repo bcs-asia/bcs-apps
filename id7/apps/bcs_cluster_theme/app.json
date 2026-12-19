@@ -1,0 +1,82 @@
+{
+  "id": "bcs_cluster_theme",
+  "title": "BCS CLUSTER",
+  "description": "BCS CLUSTER by BCS Automotive Solutions: BCS's own performance themes for the iDrive 7 instrument cluster. Gear and speed in the middle, rev counter, temperatures and power; the BC button steps the left side through BCS NAV's phone map, the music and the G-force. BMW's warning lamps and bottom bar stay. Unofficial, not a BMW product.",
+  "version": "1.0.0",
+  "license": "GPL-3.0-or-later",
+  "vendor": "custom",
+  "loggingId": "BCSC",
+  "iconGlyph": "CL",
+  "startType": "autostart",
+  "signals": {
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infotainment.vehicle.CDS": {
+      "_optional": "engine speed, oil and coolant temperature",
+      "statusEngineSpeed2": "rs",
+      "statusEngineTemperature": "rs"
+    },
+    "de.bmw.infotainment.vehicle.CDS2": {
+      "_optional": "G-force",
+      "statusLongitudinalAccelerationMassCenter": "rs",
+      "statusLateralAccelerationMassCenter": "rs"
+    },
+    "de.bmw.infotainment.drivingexcitement.FES": {
+      "_optional": "torque and the driving mode",
+      "statusActualValueTorque2": "rs",
+      "statusFESVehicleDynamicSwitchHMI": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "_optional": "the gear",
+      "statusGearboxDrive": "s",
+      "DataPowerTrain2": "s"
+    },
+    "de.bmw.infotainment.misc.MDrive": {
+      "_optional": "the S and M gear programs",
+      "dataDisplayGearbox": "s"
+    },
+    "de.bmw.infrastructure.analytics.BasicDataSet": {
+      "_optional": "transmission oil temperature",
+      "basicDataSet": "s"
+    },
+    "de.bmw.infotainment.KombiIF": {
+      "_optional": "the BC button (the cluster's selection)",
+      "statusKombiSelection": "rs"
+    },
+    "de.bmw.body.Light": {
+      "_optional": "the BC button where the cluster's selection is not read",
+      "IndicatorSteeringColumn": "s"
+    },
+    "de.bmw.infotainment.hmi.hmimediastate.HmiMediaState": {
+      "_optional": "active media title, artist, playback position, and JPEG/PNG album art across CarPlay/Bluetooth/USB/Radio",
+      "_instances": "HMI_CID",
+      "playerMetadata": "rs",
+      "mainMenuMetadata": "rs",
+      "trackProgress": "rs",
+      "coverArt": "rs"
+    },
+    "de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer": {
+      "_optional": "CarPlay, Bluetooth, USB, and Android Auto play/pause state, live metadata/lyrics, cover file path, and playback time",
+      "_instances": "*",
+      "currentItemMetadata": "rs",
+      "currentItemTime": "rs",
+      "playerState": "rs"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle": {
+      "_optional": "the car's units",
+      "statusNewCurrentUnitsStatusExt": "rs"
+    }
+  },
+  "screens": [
+    {
+      "name": "VIEW",
+      "kind": "canvas",
+      "title": "BCS CLUSTER",
+      "hmi": false,
+      "fill": true,
+      "bg": "#0f0f0f"
+    }
+  ],
+  "settings": []
+}

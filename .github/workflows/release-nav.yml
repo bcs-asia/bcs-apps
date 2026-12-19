@@ -10,6 +10,9 @@ on:
   pull_request:
     paths:
       - 'id7/apps/bcs_nav/**'
+      - 'id7/apps/bcs_cluster_theme/**'
+      - 'id7/kit/tools/test_cluster.js'
+      - 'id7/tools/cluster_preview/**'
       - 'id7/native/bcs-nav-*/**'
       - 'id7/tools/release_nav.py'
       - 'id7/tools/fork_*.py'
@@ -60,8 +63,11 @@ jobs:
         working-directory: id7
         run: |
           python3 kit/tools/build.py bcs_nav
+          python3 kit/tools/build.py bcs_cluster_theme
           node kit/tools/test_nav.js
           node kit/tools/test_nav_right.js
+          make -C native/bcs-nav-render -j2 build/host/host_service
+          node kit/tools/test_cluster.js
       - name: History for the map tool's upgrade tests (tools/fork_history.py)
         working-directory: id7
         run: python3 tools/fork_history.py
