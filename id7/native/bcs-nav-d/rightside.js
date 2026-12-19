@@ -1,14 +1,13 @@
 /*
- * BCS NAV 1.8.0: full size's right side, four pages the BC button steps through (the app's right.js has the values
+ * BCS NAV 1.8.0: full size's right side, three pages (1.8.6; four before) the BC button steps through (the app's right.js has the values
  * and the page; the cluster's own right side is off while our full-size map is on the panel):
  *
  *   media    the album picture over the dial's whole inside (1.8.2), title, artist, the time played and the length, a progress line
- *   power    torque and power as two slanted bars with squared digits
- *   temps    oil, coolant and transmission temperature
+ *   power    1.8.6: power and engine speed as two bars leaning right, oil and water temperature beside them (gauges.js)
  *   tyres    the four pressures and temperatures round a car
  *
- * Light: a page's layers are made the first time it shows and hidden after; a text is sent when it changes; a bar's
- * 300x28 picture when its end moves 2 px; the album picture's 400x368 once a track. Titles in scripts the atlas lacks (Chinese, Korean, Tamil's neighbours...)
+ * Light: a page's layers are made the first time it shows and hidden after; a text is sent when it changes; a gauge's
+ * rows between its old and new reading; the album picture's 400x368 once a track. Titles in scripts the atlas lacks (Chinese, Korean, Tamil's neighbours...)
  * are one small picture drawn once a track by bcs-nav-guide from the turn card's font packs.
  */
 'use strict';
@@ -18,54 +17,31 @@ const { Text } = require('./vendor/cluster_render_text.js');
 const Z = 26;
 const WHITE = [0.97, 0.96, 0.98, 1], GREY = [0.66, 0.66, 0.69, 1], RED = [1, 0.27, 0.3, 1];
 const L = require('./layout.js');
+const G = require('./gauges.js');
 const ART = 372;               // the album picture's side as the app sends it, px, RGB (media_tracker.js COVER_SIDE)
 const TITLE = { w: 360, h: 56 };   // bcs-nav-guide --title's picture, its text in TEXT_W
 const TEXT_W = 330;            // the title's and artist's room
 const PIC = 1.6;               // the guide's title picture stretched: its title and artist as big as the atlas's
-const BAR = { w: 300, h: 28, slant: 12 };
-const X0 = 1250;
+const RPM_MAX = 8000;
 // 1.8.2: the album picture fills the dial's inside, cut along the same curve as the full-size map (layout.js
 // ringAlpha), fading into the map on its left; the words at its bottom, which darkens
 const COVER = { x: 1216, y: 88, w: 556, h: 512, iw: 400, ih: 368 };
 const FADE = [1218, 1300], FOOT = [560, 590], DARK = [390, 470];
 const MX = 1290;
-const TX = 1346;               // temperatures: the names and values, their symbols left of them
-const ICON = 56, ICON_W = 66;
+const ICON = 56;
+const G_SHADE = { x: 1090, y: 130, w: 700, h: 470 };   // the power page's own dark patch
 const SHADE = { x: 1130, y: 180, w: 560, h: 350 };   // the dark patch behind the other pages
 const P = {
     title: { x: MX, y: 440, w: TEXT_W, h: 39 }, artist: { x: MX, y: 480, w: TEXT_W, h: 32 },
     titlePic: { x: MX, y: 436, w: Math.round(TITLE.w * PIC), h: Math.round(TITLE.h * PIC) },
     track: { x: MX, y: 519, w: 300, h: 5 },
     pos: { x: MX, y: 528, w: 140, h: 34 }, dur: { x: MX + 300 - 140, y: 528, w: 140, h: 34 },
-    num1: { x: X0 + 12, y: 226, w: 250, h: 62 }, unit1: { x: X0 + 12, y: 244, w: 130, h: 42 }, bar1: { x: X0, y: 294, w: BAR.w, h: BAR.h },
-    num2: { x: X0 + 12, y: 350, w: 250, h: 62 }, unit2: { x: X0 + 12, y: 368, w: 130, h: 42 }, bar2: { x: X0, y: 418, w: BAR.w, h: BAR.h },
-    rows: [214, 309, 404],
+    hp: { x: 1174, y: 448, w: 110, h: 29 }, hpUnit: { x: 1174, y: 456, w: 60, h: 21 },
+    rpm: { x: 1344, y: 448, w: 130, h: 29 }, rpmUnit: { x: 1344, y: 456, w: 70, h: 21 },
+    oil: { x: 1510, y: 451, w: 80, h: 24 }, oilDeg: { x: 1510, y: 449, w: 30, h: 27 },
+    water: { x: 1610, y: 451, w: 80, h: 24 }, waterDeg: { x: 1610, y: 449, w: 30, h: 27 },
     car: { x: 1384, y: 296, w: 72, h: 156 },
 };
-
-/* a slanted bar: red outline, dark red inside, bright red up to frac (0-1) with a white mark at its end */
-function barPixels(frac) {
-    const { w, h, slant } = BAR, px = Buffer.alloc(w * h * 4), f = Math.max(0, Math.min(1, frac || 0));
-    const len = w - slant - 2, end = 3 + f * (len - 8);
-    const cov = (d) => Math.max(0, Math.min(1, d + 0.5));
-    for (let y = 0; y < h; y++) {
-        const x0 = 1 + slant * (h - 1 - y) / (h - 1);   // the top further right
-        for (let x = 0; x < w; x++) {
-            const u = x - x0, inX = Math.min(u, len - u), a = cov(inX);
-            if (a <= 0) continue;
-            const edge = Math.max(cov(1.5 - inX), y < 2 || y >= h - 3 ? 1 : 0);
-            let c = [104, 16, 30], al = 0.8;
-            if (u < end) { const k = 1 - 0.35 * (y / h); c = [Math.round(236 * k), Math.round(30 * k), Math.round(46 * k)]; al = 1; }
-            const i = (y * w + x) * 4;
-            const mix = (p, q) => Math.round(p * (1 - edge) + q * edge);
-            c = [mix(c[0], 226), mix(c[1], 30), mix(c[2], 46)]; al = Math.max(al, edge);
-            if (y >= 2 && y < h - 3 && u >= end && u < end + 4) { c = [250, 246, 248]; al = 1; }
-            px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2]; px[i + 3] = Math.round(255 * a * al);
-        }
-    }
-    return px;
-}
-function barStep(frac) { return Math.round(Math.max(0, Math.min(1, frac || 0)) * (BAR.w / 2)); }
 
 /* a car from above: its outline, windows and four wheels */
 function carPixels() {
@@ -132,32 +108,28 @@ function coverPixels(art) {
 
 /* 1.8.2: the symbols cars use for these (ISO 2575), drawn here: an oil can with its drop; a thermometer in water;
  * a gear wheel with a thermometer. White, ICON px square */
-function iconPixels(kind) {
-    const px = Buffer.alloc(ICON * ICON * 4);
-    const seg = (x, y, a, b, c, d, r) => { const t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (y - b) * (d - b)) / ((c - a) * (c - a) + (d - b) * (d - b) || 1))); return Math.hypot(x - a - t * (c - a), y - b - t * (d - b)) - r; };
-    const path = (x, y, p, r) => { let m = 99; for (let i = 0; i + 3 < p.length; i += 2) m = Math.min(m, seg(x, y, p[i], p[i + 1], p[i + 2], p[i + 3], r)); return m; };
-    const thermo = (x, y, cx, top, bulb, r) => Math.min(seg(x, y, cx, top, cx, bulb, r), Math.hypot(x - cx, y - bulb) - r * 2.1);
-    const wave = (x, y, x0, x1, y0) => x < x0 || x > x1 ? 99 : Math.abs(y - y0 - 2.6 * Math.sin((x - x0) * Math.PI / 7)) * 0.75 - 1.9;
-    const shapes = {
-        oil: (x, y) => Math.min(
-            path(x, y, [13, 26, 36, 26, 51, 18, 38, 41, 14, 41, 13, 26], 2.1),          // the can and its spout
-            path(x, y, [13, 29, 5, 25, 4, 19, 9, 18, 14, 24], 1.9),                     // the handle
-            path(x, y, [24, 25, 24, 19], 2), path(x, y, [18, 18, 30, 18], 2),           // the cap
-            Math.hypot(x - 51, y - 33) - 3.4, path(x, y, [51, 27, 51, 32], 1.3)),                   // the drop
-        coolant: (x, y) => Math.min(thermo(x, y, 28, 7, 32, 3),
-            path(x, y, [33, 8, 40, 8], 1.7), path(x, y, [33, 15, 40, 15], 1.7), path(x, y, [33, 22, 40, 22], 1.7),
-            wave(x, y, 4, 18, 36), wave(x, y, 38, 52, 36), wave(x, y, 7, 49, 47)),
-        gearbox: (x, y) => {
-            const dx = x - 28, dy = y - 28, r = Math.hypot(dx, dy), q = Math.PI / 4, a = Math.atan2(dy, dx) + q / 2, t = Math.abs(a - Math.floor(a / q) * q - q / 2) * r;
-            return Math.min(Math.abs(r - 18.5) - 2.3, Math.max(t - 3.6, 18 - r, r - 26), thermo(x, y, 28, 18, 34, 2.3));
-        },
-    };
-    for (let y = 0; y < ICON; y++)
-        for (let x = 0; x < ICON; x++) {
-            const i = (y * ICON + x) * 4;
-            px[i] = px[i + 1] = px[i + 2] = 248;
-            px[i + 3] = Math.round(255 * Math.max(0, Math.min(1, 0.5 - shapes[kind](x + 0.5, y + 0.5))));
-        }
+const seg = (x, y, a, b, c, d, r) => { const t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (y - b) * (d - b)) / ((c - a) * (c - a) + (d - b) * (d - b) || 1))); return Math.hypot(x - a - t * (c - a), y - b - t * (d - b)) - r; };
+const path = (x, y, p, r) => { let m = 99; for (let i = 0; i + 3 < p.length; i += 2) m = Math.min(m, seg(x, y, p[i], p[i + 1], p[i + 2], p[i + 3], r)); return m; };
+const thermo = (x, y, cx, top, bulb, r) => Math.min(seg(x, y, cx, top, cx, bulb, r), Math.hypot(x - cx, y - bulb) - r * 2.1);
+const wave = (x, y, x0, x1, y0) => x < x0 || x > x1 ? 99 : Math.abs(y - y0 - 2.6 * Math.sin((x - x0) * Math.PI / 7)) * 0.75 - 1.9;
+const ICONS = {
+    oil: (x, y) => Math.min(
+        path(x, y, [13, 26, 36, 26, 51, 18, 38, 41, 14, 41, 13, 26], 2.1),          // the can and its spout
+        path(x, y, [13, 29, 5, 25, 4, 19, 9, 18, 14, 24], 1.9),                     // the handle
+        path(x, y, [24, 25, 24, 19], 2), path(x, y, [18, 18, 30, 18], 2),           // the cap
+        Math.hypot(x - 51, y - 33) - 3.4, path(x, y, [51, 27, 51, 32], 1.3)),                   // the drop
+    coolant: (x, y) => Math.min(thermo(x, y, 28, 7, 32, 3),
+        path(x, y, [33, 8, 40, 8], 1.7), path(x, y, [33, 15, 40, 15], 1.7), path(x, y, [33, 22, 40, 22], 1.7),
+        wave(x, y, 4, 18, 36), wave(x, y, 38, 52, 36), wave(x, y, 7, 49, 47)),
+};
+/* the symbol's share at (x, y) of ICON, drawn k as big */
+function iconAt(kind, x, y, k) { return Math.max(0, Math.min(1, 0.5 - ICONS[kind](x, y) * k)); }
+
+/* a 32x16 dark patch, darkest in the middle (stretched bilinear) */
+function shade(dark) {
+    const px = Buffer.alloc(32 * 16 * 4);
+    for (let y = 0; y < 16; y++)
+        for (let x = 0; x < 32; x++) px[(y * 32 + x) * 4 + 3] = Math.round(dark * (1 - Math.min(1, Math.pow((x + 0.5) / 16 - 1, 2) + Math.pow((y + 0.5) / 8 - 1, 2))));
     return px;
 }
 
@@ -181,8 +153,8 @@ const num = (x, lo, hi) => typeof x === 'number' && isFinite(x) ? Math.max(lo, M
 function clean(r) {
     if (!r || typeof r !== 'object') return null;
     if (r.page === 'media') return { page: 'media', title: str(r.title, 120), artist: str(r.artist, 120), pos: num(r.pos, 0, 359999), dur: num(r.dur, 0, 359999), art: str(r.art, 40) };
-    if (r.page === 'power') return { page: 'power', tq: num(r.tq, 0, 9999), tu: str(r.tu, 6), tf: num(r.tf, 0, 1), hp: num(r.hp, 0, 9999), pf: num(r.pf, 0, 1) };
-    if (r.page === 'temps') return { page: 'temps', rows: (Array.isArray(r.rows) ? r.rows : []).slice(0, 3).map((x) => [str(x && x[0], 16), str(x && x[1], 8)]) };
+    if (r.page === 'power') return { page: 'power', hp: num(r.hp, 0, 9999), pf: num(r.pf, 0, 1), pm: num(r.pm, 100, 1600) || 600,
+        rpm: num(r.rpm, 0, 12000), rf: num(r.rf, 0, 1), oil: num(r.oil, -60, 250), water: num(r.water, -60, 250) };
     if (r.page === 'tyres') return { page: 'tyres', unit: str(r.unit, 4), t: [0, 1, 2, 3].map((i) => { const x = (r.t || [])[i] || []; return [str(x[0], 6), str(x[1], 8), x[2] === true]; }) };
     return null;
 }
@@ -196,7 +168,8 @@ class RightSide {
         this.pages = {};       // page -> its layers
         this.vis = new Map();  // ref -> shown
         this.color = new Map();
-        this.bar = [-1, -1];
+        this.gauge = {};       // the power page's pictures, and the row each reading's end is on
+        this.cut = {};
         this.art = null;       // { id, px }
         this.artDrawn = null;   // the id whose picture is up ('' the note), null: none yet
         this.titleKey = '';
@@ -236,28 +209,27 @@ class RightSide {
             { target: 'panel', klass: 'overlay', z: Z, x: r.x, y: r.y, w: r.w, h: r.h, align: align || 'left', color: color, maxGlyphs: n || 12, visible: 0 });
     }
 
-    make(page) {
+    make(page, r) {
         const solid = (c) => Buffer.from(c);
         if (page === 'media') return {
 art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this.text(P.title, WHITE, 'left', 40), artist: this.text(P.artist, GREY, 'left', 40),
             titlePic: this.image(P.titlePic, TITLE.w, TITLE.h, null, 'bilinear'), track: this.image(P.track, 1, 1, solid([150, 152, 160, 130])),
             fill: this.image(P.track, 1, 1, solid([236, 30, 46, 255]), 'nearest', Z + 1), pos: this.text(P.pos, WHITE, 'left', 8), dur: this.text(P.dur, WHITE, 'right', 8),
         };
-        if (page === 'power') { this.bar = [-1, -1]; return {
-            bar1: this.image(P.bar1, BAR.w, BAR.h, null), bar2: this.image(P.bar2, BAR.w, BAR.h, null),
-            num1: this.text(P.num1, WHITE, 'left', 4, 'digits'), num2: this.text(P.num2, WHITE, 'left', 4, 'digits'),
-            unit1: this.text(P.unit1, WHITE, 'left', 8, 'bold'), unit2: this.text(P.unit2, WHITE, 'left', 8, 'bold'),
-        }; }
-        if (page === 'temps') {
-            const L = {};
-            // 1.8.2: the power page's bold squared digits, the symbol and the name of each
-            P.rows.forEach((y, i) => {
-                L['i' + i] = this.image({ x: TX - ICON_W - 20, y: y + 12, w: ICON_W, h: ICON_W }, ICON, ICON, iconPixels(['oil', 'coolant', 'gearbox'][i]), 'bilinear');
-                L['l' + i] = this.text({ x: TX, y: y, w: 260, h: 30 }, WHITE, 'left', 16, 'bold');
-                L['v' + i] = this.text({ x: TX, y: y + 31, w: 180, h: 52 }, WHITE, 'left', 4, 'digits');
-                L['u' + i] = this.text({ x: TX, y: y + 39, w: 90, h: 40 }, WHITE, 'left', 8, 'bold');
-            });
-            return L;
+        if (page === 'power') {
+            const F = this.fonts(), B = G.BARS, T = G.TEMPS, pic = (o, x, g) => this.image({ x: x - o.left, y: o.y0 - o.top, w: g.w, h: g.h }, g.w, g.h, null);
+            const icon = (kind) => (x, y, n) => iconAt(kind, (x + 0.5) * ICON / n, (y + 0.5) * ICON / n, n / ICON);
+            const q = G.hpSteps(this.hpMax = r.pm);
+            this.gauge = { hp: G.barPair(F, 'hp x 100', q.n, q.label), rpm: G.barPair(F, '1/min x 1000', RPM_MAX / 1000, String), oil: G.tempPair(F, icon('oil')), water: G.tempPair(F, icon('coolant')) };
+            this.cut = { hp: null, rpm: null, oil: null, water: null };
+            return {
+                dark: this.image(G_SHADE, 32, 16, shade(237), 'bilinear', Z - 1),
+                hp: pic(B, B.hp, this.gauge.hp), rpm: pic(B, B.rpm, this.gauge.rpm), oil: pic(T, T.oil, this.gauge.oil), water: pic(T, T.water, this.gauge.water),
+                nHp: this.text(P.hp, WHITE, 'left', 4, 'digits'), uHp: this.text(P.hpUnit, GREY, 'left', 6),
+                nRpm: this.text(P.rpm, WHITE, 'left', 5, 'digits'), uRpm: this.text(P.rpmUnit, GREY, 'left', 6),
+                nOil: this.text(P.oil, WHITE, 'left', 3, 'digits'), dOil: this.text(P.oilDeg, WHITE, 'left', 2),
+                nWater: this.text(P.water, WHITE, 'left', 3, 'digits'), dWater: this.text(P.waterDeg, WHITE, 'left', 2),
+            };
         }
         // 1.8.2: half as big again, the pressures bold
         const L = { car: this.image(P.car, P.car.w, P.car.h, carPixels()), unit: this.text({ x: 1350, y: 252, w: 140, h: 34 }, GREY, 'center', 4) };
@@ -274,7 +246,7 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
         if (page !== this.page && this.pages[this.page]) Object.keys(this.pages[this.page]).forEach((k) => this.show(this.pages[this.page][k], false));
         this.page = page;
         if (!r) return;
-        const L = this.pages[page] || (this.pages[page] = this.make(page));
+        const L = this.pages[page] || (this.pages[page] = this.make(page, r));
         this[page](L, r, this.fonts());
     }
 
@@ -305,29 +277,28 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
         [L.track, L.fill, L.pos, L.dur].forEach((x) => this.show(x, timed));
     }
 
+    /* 1.8.6: hp and engine speed, oil and water (gauges.js): the rows that changed alone are sent */
     power(L, r, F) {
-        // 1.8.2: the power above, the torque under it
-        [[L.bar1, L.num1, L.unit1, r.hp, r.pf, 'hp', P.num1, P.unit1], [L.bar2, L.num2, L.unit2, r.tq, r.tf, r.tu, P.num2, P.unit2]].forEach((q, i) => {
-            const step = barStep(q[4]);
-            if (this.bar[i] !== step) { this.bar[i] = step; this.cr.pixels(q[0], null, barPixels(step * 2 / BAR.w)); }
-            const s = q[3] === null ? '' : String(Math.round(q[3]));
-            q[1].set(s); q[2].set(s ? q[5] : '-- ' + q[5]);
-            const x = Math.round(q[7].x + (s ? F.digits.measure(s, q[6].h).width + 12 : 0));
-            if (this['_ux' + i] !== x) { this['_ux' + i] = x; this.cr.set(q[2].ref, { x: x }); }
-            [q[0], q[1], q[2]].forEach((l) => this.show(l, true));
-        });
-    }
-
-    temps(L, r, F) {
-        P.rows.forEach((y, i) => {
-            const row = r.rows[i], m = row && /^(\d+)(.*)$/.exec(row[1]);   // (below 0 or not known: all in the unit's place)
-            if (row) {
-                L['l' + i].set(row[0]); L['v' + i].set(m ? m[1] : ''); L['u' + i].set(m ? m[2] : row[1] || '--');
-                const x = Math.round(TX + (m ? F.digits.measure(m[1], 52).width + 4 : 0));
-                if (this['_tx' + i] !== x) { this['_tx' + i] = x; this.cr.set(L['u' + i].ref, { x: x }); }
+        if (this.hpMax !== r.pm) { const q = G.hpSteps(r.pm); this.hpMax = r.pm; this.gauge.hp = G.barPair(F, 'hp x 100', q.n, q.label); this.cut.hp = null; }
+        const T = G.TEMPS, deg = (v) => v === null ? 0 : (v - T.lo) / (T.hi - T.lo);
+        [['hp', r.pf, true], ['rpm', r.rf, true], ['oil', deg(r.oil), false], ['water', deg(r.water), false]].forEach((q) => {
+            const g = this.gauge[q[0]], cut = G.cutOf(g, q[1]), was = this.cut[q[0]];
+            if (was !== cut) {
+                const y = G.changed(g, was, cut);
+                if (this.cr.pixels(L[q[0]], was === null ? null : [{ x: 0, y: y[0], w: g.w, h: y[1] - y[0] }], G.rows(g, cut, q[2], y[0], y[1]))) this.cut[q[0]] = cut;
             }
-            ['i', 'l', 'v', 'u'].forEach((k) => this.show(L[k + i], !!row));
         });
+        [['nHp', 'uHp', r.hp, 'hp', P.hp], ['nRpm', 'uRpm', r.rpm, 'rpm', P.rpm]].forEach((q) => {
+            const t = q[2] === null ? '' : String(Math.round(q[2])), x = Math.round(q[4].x + (t ? F.digits.measure(t, q[4].h).width + 4 : 0));
+            L[q[0]].set(t); L[q[1]].set(t ? q[3] : '-- ' + q[3]);
+            if (this['_x' + q[1]] !== x) { this['_x' + q[1]] = x; this.cr.set(L[q[1]].ref, { x: x }); }
+        });
+        [['nOil', 'dOil', r.oil, P.oil], ['nWater', 'dWater', r.water, P.water]].forEach((q) => {
+            const t = q[2] === null ? '' : String(Math.round(q[2])), x = Math.round(q[3].x + F.digits.measure(t, q[3].h).width);
+            L[q[0]].set(t); L[q[1]].set(t ? '\u00b0' : '--');
+            if (this['_x' + q[1]] !== x) { this['_x' + q[1]] = x; this.cr.set(L[q[1]].ref, { x: x }); }
+        });
+        Object.keys(L).forEach((k) => this.show(L[k], true));
     }
 
     tyres(L, r) {
@@ -340,4 +311,4 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
     }
 }
 
-module.exports = { iconPixels, ICON, COVER, coverPixels, RightSide, clean, barPixels, barStep, carPixels, clock, fit, ART, TITLE, TEXT_W, BAR, P, SHADE };
+module.exports = { iconAt, ICON, COVER, coverPixels, RightSide, clean, carPixels, clock, fit, ART, TITLE, TEXT_W, P, SHADE, G_SHADE, RPM_MAX };

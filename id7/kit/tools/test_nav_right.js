@@ -71,17 +71,17 @@ function png(n, c) {
     const pic = png(64, [200, 40, 30, 255]);
     hm.coverArt({ coverArtId: 7, totalSize: pic.length, offset: 0, coverArt: pic });
     await new Promise((f) => setTimeout(f, 120));
-    r.now(true);
+    r.now();
     assert.ok(!r.media.cover && !art.length, 'not up: nothing decoded');
     live = true;
-    r.now(true);
+    r.now();
     await new Promise((f) => setTimeout(f, 120));
-    const m = r.now(true);
+    const m = r.now();
     assert.deepStrictEqual([m.page, m.title, m.artist, m.pos, m.dur], ['media', 'Shape of You', 'Ed Sheeran', 84, 225]);
     assert.ok(art.length === 1 && art[0].id === m.art && Buffer.from(art[0].px, 'base64').length === 372 * 372 * 3, 'the cover, once');
-    r.now(true);
+    r.now();
     assert.strictEqual(art.length, 1);
-    r.resend(); r.now(true);
+    r.resend(); r.now();
     assert.strictEqual(art.length, 2, 'the service came back: again');
 
     // 1.8.1: a cover in pieces
@@ -113,38 +113,35 @@ function png(n, c) {
     assert.strictEqual(r.page, 'power', 'a press: the next page');
     sel(7);
     assert.strictEqual(r.page, 'power', 'the same number again: nothing');
-    assert.deepStrictEqual([r.now(true).tq, r.now(true).hp], [null, null], 'nothing known yet');
-    H['de.bmw.infotainment.drivingexcitement.FES'].statusActualValueTorque2({ actualValueTorqueCrankshaft: 2047 + 800 });
-    H['de.bmw.infotainment.vehicle.CDS'].statusEngineSpeed2({ actualValueRPMEngineCrankshaft: 12000 });
-    const p = r.now(true), q = r.now(false);
-    assert.deepStrictEqual([p.tq, p.tu, p.hp, q.tq, q.tu], [295, 'lb-ft', 169, 400, 'Nm']);
-    assert.ok(p.tf > 0.8 && p.tf <= 1 && kept.peak_nm === 400, 'the bar\'s scale follows the car\'s peak');
+    assert.deepStrictEqual([r.now().hp, r.now().rpm, r.now().oil], [null, null, null], 'nothing known yet');
     const fes = H['de.bmw.infotainment.drivingexcitement.FES'], gas = (nm) => fes.statusActualValueTorque2({ actualValueTorqueCrankshaft: 2047 + nm * 2 });
-    gas(430); gas(0);   // a peak between two pictures
-    const hold = r.now(false);
-    assert.ok(hold.tq === 430 && hold.hp > 180 && !r.falling(), 'the pedal let go: the highest stays, torque and power');
-    const later = r.now(false, Date.now() + 1500);
-    assert.ok(later.tq < 430 && later.tq > 300 && later.hp < hold.hp && later.hp > 100 && later.tf < hold.tf && r.falling(), 'then both go down, the bars too');
+    const rev = (n) => H['de.bmw.infotainment.vehicle.CDS'].statusEngineSpeed2({ actualValueRPMEngineCrankshaft: n * 4 });
+    gas(400); rev(3000);
+    const p = r.now();
+    assert.deepStrictEqual([p.hp, p.pm, p.rpm, p.rf], [169, 200, 3000, 0.375]);
+    assert.ok(p.pf > 0.8 && p.pf <= 1, 'the bar\'s scale follows the car\'s peak');
+    gas(800); rev(6000); rev(900); gas(0);   // a peak between two pictures
+    const hold = r.now();
+    assert.ok(hold.hp === 674 && hold.pm === 800 && hold.rpm === 6000 && kept.peak_hp === 674 && !r.falling(), 'the pedal let go: the highest stays, power and engine speed');
+    const later = r.now(Date.now() + 1500);
+    assert.ok(later.rpm < 6000 && later.rpm > 4500 && later.hp < hold.hp && later.hp > 500 && later.pf < hold.pf && r.falling(), 'then both go down, the bars too');
     live = false; assert.ok(!r.falling(), 'not up: no faster sending'); live = true;
-    assert.strictEqual(r.now(true, Date.now() + 4000).tq, null, 'stale: no number');
-
-    sel(8);
+    assert.strictEqual(r.now(Date.now() + 4000).rpm, null, 'stale: no number');
     H['de.bmw.infotainment.vehicle.CDS'].statusEngineTemperature({ temperatureEngineDrive: 137, temperatureEngineOilDrive: 138 });
-    H['de.bmw.infrastructure.analytics.BasicDataSet'].basicDataSet({ valueTemperatureTransmissionOil: 126 });
-    assert.deepStrictEqual(r.now(true).rows, [['OIL', '90\u00b0C'], ['COOLANT', '89\u00b0C'], ['TRANSMISSION', '78\u00b0C']]);
+    assert.deepStrictEqual([r.now().oil, r.now().water], [90, 89], 'oil and water on the same page');
     sel(9);
     const T = H['de.bmw.infotainment.vehicle.TPMS'];
     T.statusTyrePressure({ actualValuePressureTyreFLH: 24, actualValuePressureTyreFRH: 25, actualValuePressureTyreRLH: 19, actualValuePressureTyreRRH: 26 });
     T.statusTargetTyrePressure({ targetPressureTyreFLH: 24, targetPressureTyreFRH: 24, targetPressureTyreRLH: 26, targetPressureTyreRRH: 26 });
     T.statusTyreTemperature({ actualValueTemperatureTyreFLH: 72, actualValueTemperatureTyreFRH: 73, actualValueTemperatureTyreRLH: 74, actualValueTemperatureTyreRRH: 75 });
-    assert.deepStrictEqual(r.now(true), { page: 'tyres', unit: 'bar', t: [['2.4', '32\u00b0C', false], ['2.5', '33\u00b0C', false], ['1.9', '34\u00b0C', true], ['2.6', '35\u00b0C', false]] });
+    assert.deepStrictEqual(r.now(), { page: 'tyres', unit: 'bar', t: [['2.4', '32\u00b0C', false], ['2.5', '33\u00b0C', false], ['1.9', '34\u00b0C', true], ['2.6', '35\u00b0C', false]] });
     sel(10);
     assert.strictEqual(r.page, 'media', 'round again');
     // 1.8.3: BCS TUBE's title, channel, time and picture
     const fs = require('fs'), T3 = require(path.join(A, 'tube_now.js')), dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tube-'));
     const wait = (ms) => new Promise((f) => setTimeout(f, ms));
     const say = (o) => fs.writeFileSync(path.join(dir, 'now.json'), JSON.stringify(Object.assign({ id: 'abcdefghij1', title: 'Tube song', channel: 'A channel', state: 'playing', pos: 30000, dur: 200000, at: T3.monoMs(), pic: '' }, o)));
-    const tick = async () => { r.tube.readAt = 0; r.now(true); await wait(40); return r.now(true); };
+    const tick = async () => { r.tube.readAt = 0; r.now(); await wait(40); return r.now(); };
     r.tube.dir = dir;
     r.media.playing = true; r.media.time = { elapsedSec: 10, totalSec: 225, atMs: Date.now() };
     const sent = art.length;
@@ -156,7 +153,7 @@ function png(n, c) {
     fs.writeFileSync(path.join(dir, 'now-abcdefghij1.rgb'), Buffer.alloc(372 * 372 * 3, 9));
     say({ pic: 'abcdefghij1' });
     v = await tick();
-    r.now(true);
+    r.now();
     assert.ok(v.art === 'tube:abcdefghij1' && art.length === sent + 1 && art[sent].id === v.art && art[sent].w === 372 && r.artWhy() === '', 'its picture, once');
     assert.strictEqual(require(path.join(A, '..', '..', 'native', 'bcs-nav-d', 'rightside.js')).clean(v).art, v.art, 'the service takes the id whole');
     say({ state: 'paused', pic: 'abcdefghij1' });
@@ -169,7 +166,8 @@ function png(n, c) {
     assert.strictEqual((await tick()).title, 'Shape of You', 'stopped: the car\'s own again');
     fs.writeFileSync(path.join(dir, 'now.json'), '{"id":"../../etc/pw","title":"x","state":"playing"}');
     assert.strictEqual((await tick()).title, 'Shape of You', 'nonsense: not taken');
+    assert.strictEqual(new R.Right(ctx, null, { get: () => 'temps', set: () => {} }, {}).page, 'power', 'the temperature page kept from before: the power page');
     r.media.stop();
-    console.log('ok   app: the right side: decoding, four pages by the BC button, the cover');
+    console.log('ok   app: the right side: decoding, three pages by the BC button, the cover');
     process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

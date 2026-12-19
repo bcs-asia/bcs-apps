@@ -1,6 +1,8 @@
 # Builds BCS NAV for iDrive 7 and publishes the GitHub release the BCS Store reads:
 #   https://github.com/bcs-asia/bcs-apps/releases/download/nav/catalog.json
 # Run it from the Actions tab: "Build and release BCS NAV" -> Run workflow (tick publish for cars to get it).
+# channel dev (the default): the developer release nav-dev alone, from any branch, for BCS's own test car;
+# channel public: every car (nav), from main only; nav-dev gets the same files, so the test car follows.
 name: Build and release BCS NAV
 
 on:
@@ -12,16 +14,17 @@ on:
       - 'id7/tools/release_nav.py'
       - 'id7/tools/fork_*.py'
       - '.github/workflows/release-nav.yml'
-  # BCS NAV's test channel before it is merged: a push to this branch builds and publishes the nav release (only
-  # cars that added the nav catalog as a source see it; main, BCS TUBE and the Store are not touched)
-  push:
-    branches: [feature/bcs-nav]
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish to the nav release (cars can install it)
+        description: Publish (cars can install it)
         type: boolean
         default: false
+      channel:
+        description: Who gets it
+        type: choice
+        options: [dev, public]
+        default: dev
 
 permissions:
   contents: write
@@ -83,13 +86,27 @@ jobs:
         run: ./build.sh
       - name: Release files
         working-directory: id7
-        run: python3 tools/release_nav.py
+        run: |
+          python3 tools/release_nav.py
+          cp -r dist/release-nav dist/release-nav-dev   # the same files, the catalog's addresses the developer release's
+          sed -i 's#/releases/download/nav/#/releases/download/nav-dev/#g' dist/release-nav-dev/catalog.json
       - uses: actions/upload-artifact@v4
         with:
           name: bcs-nav-id7
           path: id7/dist/release-nav/
-      - name: Publish release nav
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
+      - name: Public goes out from main only
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && inputs.channel == 'public' && github.ref != 'refs/heads/main'
+        run: echo "::error::Merge first, then publish public from main" && exit 1
+      - name: Publish release nav-dev (BCS's test car)
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view nav-dev >/dev/null 2>&1 || gh release create nav-dev --prerelease --title "BCS NAV developer builds" \
+            --notes "For BCS's own test car: not tested yet, not for customers' cars."
+          gh release upload nav-dev id7/dist/release-nav-dev/* --clobber
+      - name: Publish release nav (every car)
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && inputs.channel == 'public'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
