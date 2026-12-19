@@ -142,6 +142,23 @@ int main()
         ok("card without street templates: no street", CardReader(cc, &tpl).read(card.px.data(), card.w, card.h).street.empty());
         ok("card on the cluster map frame: none", CardReader(cc, &tpl).read(real.px.data(), real.w, real.h).maneuver.empty());
     }
+    {   /* 1.8.6: Waze in Chinese: the units after the distance, the arrival box's line; never a wrong number */
+        Templates dt, st;
+        std::string lg;
+        dt.load_dir("hud-templates", &lg);
+        st.load_dir("hud-templates", &lg, "str");
+        auto read = [](const Templates &t, const char *f) {
+            Gray g;
+            return read_pgm(std::string("test/data/zh-") + f + ".pgm", &g) ? Recogniser(&t, Rect(), Rect()).read_text(g) : std::string("no file");
+        };
+        const std::string a = read(dt, "450mi"), b = read(dt, "1.2gongli"), c = read(dt, "300gongchi"), e = read(st, "eta-min"), f = read(st, "eta-hour");
+        ok("Chinese: " + a, parse_distance(a) == "450 m");
+        ok("Chinese: " + b, parse_distance(b) == "1.2 km");
+        ok("Chinese: " + c, parse_distance(c) == "300 m");
+        ok("Chinese: " + e, parse_remaining(e) == "1 min" && parse_dist_left(e) == "110 m");
+        ok("Chinese: " + f, parse_remaining(f) == "1 h 05" && parse_dist_left(f) == "24 km");
+        ok("Chinese: a unit not read: no distance", parse_distance("700?\u91cc").empty() && parse_distance("700\u516c?").empty() && parse_distance("700\u91cc").empty());
+    }
     {   /* BCS NAV: the card found on either side of a 1920x720 screen (a light day map round it) */
         Templates tpl;
         const unsigned W = 1920, H = 720;
@@ -311,6 +328,49 @@ int main()
                     }
                 }
             ok("a chequered flag: the destination", icon_shape(fl, iw, ih) == IconShape::Flag);
+            /* 1.8.6: as on the car (photo 2026-12-19): a chequered disc, its rim white, a pin over its lower right */
+            wrong = n = 0;
+            for (double R : {24.0, 28.0, 32.0})
+                for (double turn : {0.0, 0.2, -0.3}) {
+                    Icon v((size_t)iw * ih, 0);
+                    const double cx = 40, cy = 40, px = cx + 0.62 * R, py = cy + 0.5 * R, q = 0.34 * R;
+                    const Icon p2 = pin(px, py, q, 1.7, 1);
+                    for (unsigned y = 0; y < ih; y++)
+                        for (unsigned x = 0; x < iw; x++) {
+                            const double dx = x - cx, dy = y - cy, d = std::hypot(dx, dy), u = dx * std::cos(turn) + dy * std::sin(turn), w2 = dy * std::cos(turn) - dx * std::sin(turn);
+                            bool k = d <= R && (d > 0.9 * R || ((int)std::floor(u / (0.5 * R) + 20) + (int)std::floor(w2 / (0.5 * R) + 20)) % 2);
+                            if (std::hypot(x - px, y - py) < q) k = p2[(size_t)y * iw + x];
+                            v[(size_t)y * iw + x] = k || p2[(size_t)y * iw + x];
+                        }
+                    n++;
+                    const IconShape s = icon_shape(v, iw, ih);
+                    if (s != IconShape::Flag && s != IconShape::Pin) wrong++, std::printf("  disc R %.0f turn %.1f: %d\n", R, turn, (int)s);
+                }
+            ok("chequered discs with a pin, " + std::to_string(n) + " of them: the destination", !wrong);
+            /* 1.8.7: Waze's roundabout as on the car: three arcs with gaps, a number in the middle; none of the others is one */
+            wrong = n = 0;
+            for (double R : {18.0, 22.0, 28.0})
+                for (double turn = 0; turn < 360; turn += 40)
+                    for (int no = 1; no <= 5; no++) {
+                        Gray v(iw, ih);
+                        const double cx = 41, cy = 43;
+                        for (unsigned y = 0; y < ih; y++)
+                            for (unsigned x = 0; x < iw; x++) {
+                                const double d = std::hypot(x - cx, y - cy), a = std::fmod(std::atan2(y - cy, x - cx) * 180 / M_PI + 720 + turn, 120.0);
+                                if (d <= R && d >= 0.62 * R && a * M_PI / 180 * R > 2.5) v.px[(size_t)y * iw + x] = 255;
+                            }
+                        const std::string t = std::to_string(no);
+                        const int px = (int)(0.78 * R);
+                        draw_text(&v, t, (int)(cx - text_width(t, px) / 2.0), (int)(cy - px / 2.0), px);
+                        Icon k(v.px.size());
+                        for (size_t i = 0; i < k.size(); i++) k[i] = v.px[i] > 100;
+                        Rect m;
+                        n++;
+                        if (!ring_of_arcs(k, iw, ih, &m) || !m.w || m.w > 1.1 * R) wrong++, std::printf("  arcs R %.0f turn %.0f no %d\n", R, turn, no);
+                    }
+            ok("Waze's ring of arcs, " + std::to_string(n) + " of them: roundabouts", !wrong);
+            Rect none_m;
+            ok("a pin, a flag: no ring of arcs", !ring_of_arcs(pin(42, 30, 26, 1.8, 1), iw, ih, &none_m) && !ring_of_arcs(pin(42, 30, 26, 1.8, 4), iw, ih, &none_m) && !ring_of_arcs(fl, iw, ih, &none_m));
             /* the whole way: the pin on a real photographed card, beside its distance */
             Gray g;
             if (read_pgm("test/data/carplay-card-450m-shield.pgm", &g)) {
