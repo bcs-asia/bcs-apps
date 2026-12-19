@@ -126,7 +126,7 @@ class Vitals {
             this.layers.speed.set(String(v.kmh));
             this.vis(['backL', 'lineL', 'speed', 'unit'], true);
             const page = v.right ? v.right.page : '';
-            this.vis(['backR'], !!page && page !== 'media');   // (the album picture darkens itself)
+            this.vis(['backR'], page === 'tyres');   // (the others darken themselves)
             this.right.draw(v.right);
         } else if (this.shown) {
             this.vis(Object.keys(this.layers), false);

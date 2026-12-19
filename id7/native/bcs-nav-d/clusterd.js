@@ -505,10 +505,27 @@ function groupId(name) {
 if (require.main === module) {
     const svc = new Service(OPTS);
     svc.start();
+    setTimeout(speedNames, 90000).unref();
     const end = () => { svc.stop(); setTimeout(() => process.exit(0), 100); };
     process.on('SIGTERM', end);
     process.on('SIGINT', end);
     process.on('uncaughtException', (e) => log('uncaught: ' + (e && e.stack || e)));
 }
 
-module.exports = { Service, OPTS };
+/* 1.8.6: which speeds this head unit's software can read, by name, once a start, into the log (Save logs): to find the
+ * one BMW's own dial shows. Names alone: nothing is asked of the car */
+function speedNames() {
+    const file = '/etc/oap/someip/someip-interfaces.json';
+    fs.stat(file, (e, st) => {
+        if (e || st.size > 32 << 20) return log('speed names: ' + (e ? e.code : 'too big'));
+        fs.readFile(file, 'utf8', (err, t) => {
+            if (err) return log('speed names: ' + err.code);
+            const l = speedsIn(t);
+            for (let i = 0; i < l.length; i += 20) log('speed names: ' + l.slice(i, i + 20).join(' '));
+            if (!l.length) log('speed names: none');
+        });
+    });
+}
+function speedsIn(text) { return Array.from(new Set((text.match(/"[A-Za-z0-9_.]*(?:speed|velocity)[A-Za-z0-9_.]*"/gi) || []).map((s) => s.slice(1, -1)))).sort().slice(0, 300); }
+
+module.exports = { Service, OPTS, speedsIn };

@@ -67,7 +67,7 @@ struct CardConfig {
     /* street: on test/data/carplay-card-30m.pgm the line is at y 137-163, x
      * from 165; up 15 with lane arrows (as the distance), with room for
      * accents and descenders, short of the card's right corners */
-    Rect icon{150, 26, 85, 90}, dist{236, 40, 320, 60}, plain{580, 30, 80, 80}, street{150, 114, 510, 60};
+    Rect icon{150, 26, 85, 90}, dist{236, 40, 320, 63}, plain{580, 30, 80, 80}, street{150, 114, 510, 60};
 };
 
 /* BCS NAV: where the card is. The card's top band (rows 22 and 26) is a long
@@ -85,6 +85,11 @@ struct CardPlace {
  * beyond 1.9 times the hole's radius, leaving out the entry (within 35 degrees of straight down); 0 ahead, + right.
  * *hole: the hole's bounding box (the exit's number is drawn there). */
 bool find_roundabout(const std::vector<uint8_t> &fg, unsigned w, unsigned h, int *exit_deg, Rect *hole);
+
+/* BCS NAV 1.8.7: Waze's roundabout on CarPlay (photo of the car, 2026-12-19): a ring in three arcs with gaps between them,
+ * the exit's number in its middle, no arm: which way the exit goes is not on it. *middle: the number's box (w 0: none) */
+const int kExitUnknown = 999;   /* Reading::exit_deg then */
+bool ring_of_arcs(const std::vector<uint8_t> &fg, unsigned w, unsigned h, Rect *middle);
 
 /* BCS NAV 1.8.5: what a card's icon is besides an arrow, by its silhouette (its holes filled): the largest circle in it
  * (the ring's outside, the pin's head) and what stands out of that. A ring (its hole round the circle's middle, 0.4 of
