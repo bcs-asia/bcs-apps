@@ -1,5 +1,16 @@
 # Changelog
 
+## BCS NAV 1.8.6 (bcs-nav-map 0.21.8, bcs-nav-d 0.11.5)
+
+- Power page, new: power and engine speed as two bars leaning right with their scales; oil and water temperature as two
+  thin ones beside them. The temperature page is gone (its transmission temperature too): the BC button has media, power,
+  tyres. Torque is no longer shown. A moving bar sends only the rows that changed.
+- Waze in Chinese: the distance (米, 公里, also 公尺 and 千米) and the arrival box are read, and shown as m and km.
+- Waze's destination: "Destination" and the place's name on our card; its icon (a chequered disc with a pin) in the tests.
+- The log lists the speeds the head unit's software knows by name, to find the one BMW's dial shows.
+- A developer release, nav-dev (the repository's README.md, "Developer source").
+- Not tested on a car.
+
 ## BCS NAV 1.8.5 (bcs-nav-map 0.21.7, bcs-nav-d 0.11.4)
 
 - Waze's destination on the turn card and BMW's guidance: a chequered flag. Waze shows a map pin there, and the hole in

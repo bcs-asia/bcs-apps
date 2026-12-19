@@ -294,6 +294,8 @@ static Maneuver maneuver_from_card(const Reading &r, const std::string &arrival,
     }
     m.distance = r.distance;
     m.road = r.street;
+    if (m.kind == Maneuver::Arrive)   /* 1.8.6: in words too */
+        m.road = r.street.empty() ? "Destination" : "Destination: " + r.street;
     m.arrival = arrival;
     m.remaining = arrival.empty() ? "" : remaining;
     m.dist_left = arrival.empty() ? "" : dist_left;

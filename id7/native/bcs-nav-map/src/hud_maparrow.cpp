@@ -333,11 +333,14 @@ IconShape icon_shape(const std::vector<uint8_t> &fg, unsigned w, unsigned h)
         if (d[i] >= top - 1 && std::hypot((double)(i % w) - (double)(at % w), (double)(i / w) - (double)(at / w)) < 0.5 * r) cx += i % w, cy += i / w, cn++;
     cx /= cn, cy /= cn;
     const Hole *ring = nullptr;
-    size_t cells = 0;
+    size_t cells = 0, all = 0, most = 0;
     for (const Hole &q : holes) {
         cells += q.n * 200 >= n;
+        all += q.n, most = std::max(most, q.n);
         if (std::hypot(0.5 * (q.x0 + q.x1) - cx, 0.5 * (q.y0 + q.y1) - cy) <= 0.35 * r && std::min(q.x1 - q.x0, q.y1 - q.y0) + 1 >= 0.8 * r) ring = &q;
     }
+    if (cells >= 3 && most * 10 < all * 6)
+        ring = nullptr;   /* 1.8.6: chequers (Waze's destination on CarPlay: a chequered disc): a ring's hole is nearly all of it */
     /* out of the circle: an arm (anywhere but straight down), and how wide the part straight down is, row by row */
     size_t arm = 0;
     std::vector<unsigned> foot;
@@ -732,9 +735,11 @@ std::string parse_remaining(const std::string &text)
 {
     static const std::regex hm("([0-9]{1,2})\\s*h[a-z]*[^0-9]{0,3}([0-9]{1,2})\\s*m");
     static const std::regex h_only("^\\s*([0-9]{1,2})\\s*h(?:r|rs|our|ours)?\\b");
-    static const std::regex m_only("^\\s*([0-9]{1,3})\\s*min");
+    static const std::regex m_only("^\\s*([0-9]{1,3})\\s*(?:min|\u5206)");
+    /* 1.8.6: Chinese: "1 \u5c0f\u65f6 5 \u5206\u949f": the hours' own characters are not read, so only that something stands there */
+    static const std::regex zh_hm("^\\s*([0-9]{1,2})[^0-9]{2,16}([0-9]{1,2})\\s*\u5206");
     std::smatch m;
-    if (std::regex_search(text, m, hm)) {
+    if (std::regex_search(text, m, hm) || std::regex_search(text, m, zh_hm)) {
         const int h = std::atoi(m[1].str().c_str()), mi = std::atoi(m[2].str().c_str());
         if (mi > 59) return "";
         char b[32];
@@ -750,13 +755,14 @@ std::string parse_remaining(const std::string &text)
 
 std::string parse_dist_left(const std::string &text)
 {
-    static const std::regex re("([0-9]{1,4}(?:[.,][0-9])?)\\s*(km|mi|ft|m)\\s*$");
+    static const std::regex re("([0-9]{1,4}(?:[.,][0-9])?)\\s*(km|mi|ft|m|\u516c\u91cc|\u5343\u7c73|\u516c\u5c3a|\u7c73)\\s*$");
     std::smatch m;
     if (!std::regex_search(text, m, re))
         return "";
     std::string n = m[1].str();
     std::replace(n.begin(), n.end(), ',', '.');
-    return n + " " + m[2].str();
+    const std::string u = m[2].str();
+    return n + " " + (u == "\u7c73" || u == "\u516c\u5c3a" ? "m" : u == "\u516c\u91cc" || u == "\u5343\u7c73" ? "km" : u);
 }
 
 EtaReading read_eta(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p, const Templates *street)

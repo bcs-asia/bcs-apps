@@ -30,6 +30,19 @@ runs the tests and writes `catalog.json`.
 To build on your own Linux machine instead (Docker, Node 22, Python 3.12, ffmpeg, a clone of
 `robertnisipeanu/mgu-store` as `MGU_STORE`), follow the steps in the workflow file.
 
+## Developer source (BCS NAV)
+
+New BCS NAV builds go to BCS's own test car first, through a release of their own:
+
+- `https://github.com/bcs-asia/bcs-apps/releases/download/nav-dev/catalog.json`
+
+The Store updates a component only from the source that installed it, so the test car takes BCS NAV from this source
+(once: remove BCS NAV and its tools, add the source, install). Customers' cars read the public source and see nothing of
+it. This repository is public, so the address is unlisted, not secret.
+
+**Actions → "Build and release BCS NAV" → Run workflow**, publish ticked: channel `dev` from the branch being tested;
+once it is stable, merge it and run channel `public` from `main` (the test car gets that build too).
+
 ## Before shipping
 
 - Test while parked: video and audio, the speed lock, the 12 V battery pause, uninstall/rollback.

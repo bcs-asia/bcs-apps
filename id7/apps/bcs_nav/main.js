@@ -52,12 +52,12 @@ mgu.run({
         let svc = null;
         const right = new Right(ctx, log, settings, { active: () => !!(svc && svc.status && svc.status.full === 'live'), onArt: (a) => svc.send(Object.assign({ cmd: 'art' }, a)) });
         // the speed and the right side's page to bcs-nav-d (drawn over a live full-size map): on a change, at most
-        // 8 times a second (torque and power), and every 2 s so it knows they are fresh; nothing while it is not live.
+        // 8 times a second (power and engine speed), and every 2 s so it knows they are fresh; nothing while it is not live.
         // 1.8.2: a new speed at once (as it comes from the car, at most every 50 ms), not at the next 250 ms tick
         let vitalsSent = '', vitalsAt = 0, vitalsTick = 0, kmhSent = null, kmhAt = 0, kmhTimer = null;
         const sendVitals = () => {
             try {
-                const k = M.dashSpeed(parked.speed()), v = { kmh: k, right: right.now(s.torque === 'lbft') }, j = JSON.stringify(v), t = Date.now();
+                const k = M.dashSpeed(parked.speed()), v = { kmh: k, right: right.now() }, j = JSON.stringify(v), t = Date.now();
                 if (j !== vitalsSent || t - vitalsAt >= 2000) { vitalsSent = j; vitalsAt = t; kmhSent = k; kmhAt = t; svc.send(Object.assign({ cmd: 'vitals' }, v)); }
             } catch (e) { log.error('vitals', e); }
         };
@@ -282,8 +282,6 @@ mgu.run({
             toggle(cv, 'hud_card', rx, ry, 'Turn card & ETA on the HUD', s.hud_card, s.hud !== 'video' && mapOn, () => set('hud_card', !s.hud_card));
             ry += 70;
             button(cv, rx, ry - 4, 320, 52, 'HUD size & position', 'go:hud', () => { mode = 'hud'; }, true);
-            // 1.8.0: the torque's unit on the right side's power page
-            button(cv, rx + 336, ry - 4, 218, 52, 'Torque: ' + (s.torque === 'nm' ? 'Nm' : 'lb-ft'), 'act:torque', () => set('torque', s.torque === 'nm' ? 'lbft' : 'nm'));
             // 1.3.3: BCS NAV off as a whole (other developers' cluster themes can use the cluster); a second press within
             // 4 s turns it off
             if (woc.bcsPower() === 'on') {

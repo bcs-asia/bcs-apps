@@ -67,7 +67,7 @@ struct CardConfig {
     /* street: on test/data/carplay-card-30m.pgm the line is at y 137-163, x
      * from 165; up 15 with lane arrows (as the distance), with room for
      * accents and descenders, short of the card's right corners */
-    Rect icon{150, 26, 85, 90}, dist{236, 40, 320, 60}, plain{580, 30, 80, 80}, street{150, 114, 510, 60};
+    Rect icon{150, 26, 85, 90}, dist{236, 40, 320, 63}, plain{580, 30, 80, 80}, street{150, 114, 510, 60};
 };
 
 /* BCS NAV: where the card is. The card's top band (rows 22 and 26) is a long
