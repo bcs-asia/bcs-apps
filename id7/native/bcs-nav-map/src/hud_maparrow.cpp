@@ -281,6 +281,59 @@ bool find_roundabout(const std::vector<uint8_t> &fg, unsigned w, unsigned h, int
     return true;
 }
 
+bool ring_of_arcs(const std::vector<uint8_t> &fg, unsigned w, unsigned h, Rect *middle)
+{
+    *middle = Rect{0, 0, 0, 0};
+    if (w < 16 || h < 16 || fg.size() < (size_t)w * h)
+        return false;
+    struct Part { std::vector<unsigned> px; int x0, y0, x1, y1; };
+    std::vector<Part> parts;
+    std::vector<uint8_t> seen(fg.size(), 0);
+    int x0 = (int)w, y0 = (int)h, x1 = -1, y1 = -1;
+    for (unsigned s = 0; s < w * h; s++) {
+        if (!fg[s] || seen[s]) continue;
+        Part p{{s}, (int)w, (int)h, -1, -1};
+        seen[s] = 1;
+        for (size_t i = 0; i < p.px.size(); i++) {
+            const int x = (int)(p.px[i] % w), y = (int)(p.px[i] / w);
+            p.x0 = std::min(p.x0, x), p.x1 = std::max(p.x1, x), p.y0 = std::min(p.y0, y), p.y1 = std::max(p.y1, y);
+            for (int d = 0; d < 9; d++) {
+                const int nx = x + d % 3 - 1, ny = y + d / 3 - 1;
+                if (nx < 0 || ny < 0 || nx >= (int)w || ny >= (int)h) continue;
+                const unsigned j = (unsigned)ny * w + (unsigned)nx;
+                if (fg[j] && !seen[j]) seen[j] = 1, p.px.push_back(j);
+            }
+        }
+        if (p.px.size() < 8) continue;   /* (noise) */
+        x0 = std::min(x0, p.x0), x1 = std::max(x1, p.x1), y0 = std::min(y0, p.y0), y1 = std::max(y1, p.y1);
+        parts.push_back(std::move(p));
+    }
+    const int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (parts.empty() || bh * 100 < (int)h * 28 || bw * 100 < bh * 82 || bh * 100 < bw * 82)
+        return false;
+    const double cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1), r = 0.25 * (bw + bh);
+    /* every part is the ring's (in its band) or the number's (inside it); one across both is another icon */
+    std::vector<uint8_t> round(72, 0);
+    int mx0 = (int)w, my0 = (int)h, mx1 = -1, my1 = -1;
+    for (const Part &p : parts) {
+        double in = 1e9, out = 0;
+        for (unsigned i : p.px) {
+            const double d = std::hypot(i % w - cx, i / w - cy) / r;
+            in = std::min(in, d), out = std::max(out, d);
+        }
+        if (out < 0.66) {
+            mx0 = std::min(mx0, p.x0), mx1 = std::max(mx1, p.x1), my0 = std::min(my0, p.y0), my1 = std::max(my1, p.y1);
+            continue;
+        }
+        if (in < 0.42) return false;
+        for (unsigned i : p.px) round[(size_t)((std::atan2(i / w - cy, i % w - cx) + M_PI) / (2 * M_PI) * 71.999)] = 1;
+    }
+    if (std::count(round.begin(), round.end(), 1) < 58)   /* four fifths of the way round */
+        return false;
+    if (mx1 >= 0) *middle = Rect{(unsigned)mx0, (unsigned)my0, (unsigned)(mx1 - mx0 + 1), (unsigned)(my1 - my0 + 1)};
+    return true;
+}
+
 IconShape icon_shape(const std::vector<uint8_t> &fg, unsigned w, unsigned h)
 {
     if (w < 16 || h < 16 || fg.size() < (size_t)w * h)
@@ -606,7 +659,15 @@ Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
     std::vector<uint8_t> fg;
     if (!crop(y, w, h, c_.icon, &g) || !binarise_fg(g, &fg)) return none;
     for (size_t i = 0; i < fg.size(); i++) g.px[i] = fg[i] ? 255 : 0;
-    const IconShape shape = icon_shape(fg, g.w, g.h);   /* 1.8.5 */
+    /* 1.8.7: rings and the destination are looked for up to the distance's first digit: they are wider than an arrow and
+     * were cut at the right */
+    Rect wide = c_.icon;
+    wide.w = std::min(wide.w + wide.w * 16 / 85, w - wide.x);
+    Gray wg;
+    std::vector<uint8_t> wfg;
+    if (!crop(y, w, h, wide, &wg) || !binarise_fg(wg, &wfg)) return none;
+    for (size_t i = 0; i < wfg.size(); i++) wg.px[i] = wfg[i] ? 255 : 0;
+    const IconShape shape = icon_shape(wfg, wg.w, wg.h);   /* 1.8.5 */
     MapArrowConfig mc;
     mc.car_x = g.w / 2;
     mc.car_y = g.h - 1;
@@ -615,21 +676,36 @@ Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
     Reading r = arrow.read(g.px.data(), g.w, g.h);
     angle_ = arrow.angle();
     if (shape == IconShape::Pin) r.maneuver = "straight", r.score = 1;   /* (a filled pin is no arrow: still a card) */
+    Rect middle{0, 0, 0, 0};
+    const bool arcs = ring_of_arcs(wfg, wg.w, wg.h, &middle);   /* 1.8.7 */
+    if (arcs) r.maneuver = "straight", r.score = 1;
     if (r.maneuver.empty()) return none;
     /* the card's fork (keep, exit) reads 50 degrees, its turn 83 (the car,
      * 2026-11-04); the map's perspective flattens turns, so only here */
     r.maneuver = turn_label(angle_, 65);
-    if (shape == IconShape::Pin || shape == IconShape::Flag) {
+    if (arcs) {
+        r.roundabout = true;
+        r.exit_deg = kExitUnknown;
+        if (middle.w) {   /* the number alone, with room round it */
+            Gray d(middle.w + 12, middle.h + 12);
+            for (unsigned yy = 0; yy < middle.h; yy++)
+                for (unsigned x = 0; x < middle.w; x++) d.px[(size_t)(yy + 6) * d.w + x + 6] = wg.px[(size_t)(middle.y + yy) * wg.w + middle.x + x];
+            const std::string t = rec_.read_text(d);
+            if (!t.empty() && t.size() <= 2 && t.find_first_not_of("0123456789") == std::string::npos) r.exit_no = std::atoi(t.c_str());
+        }
+        /* BMW's guidance by the exit's number; _left: traffic on the left (the card is at the driver's side) */
+        r.maneuver = r.exit_no > 0 ? (c_.icon.x > w / 2 ? "roundabout_left_" : "roundabout_") + std::to_string(r.exit_no) : "straight";
+    } else if (shape == IconShape::Pin || shape == IconShape::Flag) {
         r.maneuver = "arrive";   /* 1.8.5: Waze's destination (its pin was read as a ring: a roundabout) */
     } else {   /* BCS NAV: a roundabout: its exit's turn for the label, the exit's number read in its ring */
         int ed = 0;
         Rect hole;
-        if (shape == IconShape::Roundabout && find_roundabout(fg, g.w, g.h, &ed, &hole)) {
+        if (shape == IconShape::Roundabout && find_roundabout(wfg, wg.w, wg.h, &ed, &hole)) {
             r.roundabout = true;
             r.exit_deg = ed;
             r.maneuver = std::abs(ed) > 150 ? (ed > 0 ? "uturn_right" : "uturn_left") : turn_label((float)ed, 65);
             Gray hg;
-            if (crop(g.px.data(), g.w, g.h, hole, &hg)) {
+            if (crop(wg.px.data(), wg.w, wg.h, hole, &hg)) {
                 const std::string t = rec_.read_text(hg);
                 for (char ch : t)
                     if (ch >= '1' && ch <= '9') { r.exit_no = ch - '0'; break; }

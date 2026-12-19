@@ -86,6 +86,11 @@ struct CardPlace {
  * *hole: the hole's bounding box (the exit's number is drawn there). */
 bool find_roundabout(const std::vector<uint8_t> &fg, unsigned w, unsigned h, int *exit_deg, Rect *hole);
 
+/* BCS NAV 1.8.7: Waze's roundabout on CarPlay (photo of the car, 2026-12-19): a ring in three arcs with gaps between them,
+ * the exit's number in its middle, no arm: which way the exit goes is not on it. *middle: the number's box (w 0: none) */
+const int kExitUnknown = 999;   /* Reading::exit_deg then */
+bool ring_of_arcs(const std::vector<uint8_t> &fg, unsigned w, unsigned h, Rect *middle);
+
 /* BCS NAV 1.8.5: what a card's icon is besides an arrow, by its silhouette (its holes filled): the largest circle in it
  * (the ring's outside, the pin's head) and what stands out of that. A ring (its hole round the circle's middle, 0.4 of
  * its size or more) with an arm: a roundabout. Waze's destination is a map pin: a round head, nothing out of it but a

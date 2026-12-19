@@ -323,7 +323,7 @@ mgu.run({
             // the bottom line: what to know about the choice made
             const room = footer(cv, x0, bottom) - x0;
             const note = M.anyVideo(s) && M.videoLine(svc.status) ? M.videoLine(svc.status)
-                : s.cluster === 'map' && s.size === 'full' ? 'Full size: the map fades into the dials. BC button: media, power, temperatures, tyres.'
+                : s.cluster === 'map' && s.size === 'full' ? 'Full size: the map fades into the dials. BC button: media, power, tyres.'
                     : on ? 'Set Instrument cluster › Central display area to Map view for the map.' : 'BCS NAV is off: the cluster and the HUD show BMW\'s own content.';
             if (note) cv.text(fit(cv, note, 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
         }

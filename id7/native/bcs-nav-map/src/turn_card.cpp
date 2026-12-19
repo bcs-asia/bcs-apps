@@ -146,6 +146,11 @@ void roundabout(Icon *ic, int exit_deg)
 {
     const Pt c = {24, 25};
     const float r = 10, ring = 2.6f;
+    if (exit_deg == 999 || exit_deg == -999) {   /* 1.8.7: the exit's number alone is known (the road line has it): the ring and the way in */
+        ic->arcs.push_back({c, r, ring, 0, 360, false});
+        ic->strokes.push_back({{{24, 47}, {24, c.y + r}}, kHalf, false});
+        return;
+    }
     float e = (float)exit_deg;
     if (e > 180 || e <= -180)
         e = std::fmod(std::fmod(e + 180, 360.0f) + 360, 360.0f) - 180;

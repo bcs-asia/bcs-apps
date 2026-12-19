@@ -1,5 +1,13 @@
 # Changelog
 
+## BCS NAV 1.8.7 (bcs-nav-map 0.21.9, bcs-nav-d 0.11.6), not released yet
+
+- Waze's roundabout as CarPlay draws it (a ring in three arcs, the exit's number in it, no arm): read as a roundabout with
+  its exit, on our card ("2nd exit") and for BMW's guidance; it showed as a plain arrow. Which way the exit goes is not on
+  Waze's icon, so our card draws none.
+- Rings and the destination are looked for a little further right: they were cut there.
+- Not tested on a car.
+
 ## BCS NAV 1.8.6 (bcs-nav-map 0.21.8, bcs-nav-d 0.11.5)
 
 - Power page, new: power and engine speed as two bars leaning right with their scales; oil and water temperature as two

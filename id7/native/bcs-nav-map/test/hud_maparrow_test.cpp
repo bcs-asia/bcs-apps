@@ -347,6 +347,30 @@ int main()
                     if (s != IconShape::Flag && s != IconShape::Pin) wrong++, std::printf("  disc R %.0f turn %.1f: %d\n", R, turn, (int)s);
                 }
             ok("chequered discs with a pin, " + std::to_string(n) + " of them: the destination", !wrong);
+            /* 1.8.7: Waze's roundabout as on the car: three arcs with gaps, a number in the middle; none of the others is one */
+            wrong = n = 0;
+            for (double R : {18.0, 22.0, 28.0})
+                for (double turn = 0; turn < 360; turn += 40)
+                    for (int no = 1; no <= 5; no++) {
+                        Gray v(iw, ih);
+                        const double cx = 41, cy = 43;
+                        for (unsigned y = 0; y < ih; y++)
+                            for (unsigned x = 0; x < iw; x++) {
+                                const double d = std::hypot(x - cx, y - cy), a = std::fmod(std::atan2(y - cy, x - cx) * 180 / M_PI + 720 + turn, 120.0);
+                                if (d <= R && d >= 0.62 * R && a * M_PI / 180 * R > 2.5) v.px[(size_t)y * iw + x] = 255;
+                            }
+                        const std::string t = std::to_string(no);
+                        const int px = (int)(0.78 * R);
+                        draw_text(&v, t, (int)(cx - text_width(t, px) / 2.0), (int)(cy - px / 2.0), px);
+                        Icon k(v.px.size());
+                        for (size_t i = 0; i < k.size(); i++) k[i] = v.px[i] > 100;
+                        Rect m;
+                        n++;
+                        if (!ring_of_arcs(k, iw, ih, &m) || !m.w || m.w > 1.1 * R) wrong++, std::printf("  arcs R %.0f turn %.0f no %d\n", R, turn, no);
+                    }
+            ok("Waze's ring of arcs, " + std::to_string(n) + " of them: roundabouts", !wrong);
+            Rect none_m;
+            ok("a pin, a flag: no ring of arcs", !ring_of_arcs(pin(42, 30, 26, 1.8, 1), iw, ih, &none_m) && !ring_of_arcs(pin(42, 30, 26, 1.8, 4), iw, ih, &none_m) && !ring_of_arcs(fl, iw, ih, &none_m));
             /* the whole way: the pin on a real photographed card, beside its distance */
             Gray g;
             if (read_pgm("test/data/carplay-card-450m-shield.pgm", &g)) {
