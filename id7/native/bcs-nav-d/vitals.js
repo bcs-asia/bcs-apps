@@ -6,8 +6,7 @@
  *
  * 1.6.0: drawn after BMW's own, measured from the car's photo (2026-12-17, where BMW's speed showed under 1.5.0's):
  * the speed in squared digits 54 px high, its small grey unit on the same base line, the thin line under them in two
- * parts. The driving mode and gear are gone: the
- * cluster keeps its own in the bottom bar, under a full-size map too. Only over a map that is live on the panel
+ * parts. The gear is the cluster's own, in its bottom bar. 1.8.13: the driving mode under the line. Only over a map that is live on the panel
  * (clusterd.js vitalsWanted): with the map off, or in normal size, nothing of ours is on the panel.
  *
  * Light: two small atlases sent once, two text layers (a change sends its few characters), a line, two shades.
@@ -23,10 +22,16 @@ const FRESH_MS = 5000;
 const Z = 26;   // over the full-size map and its card (20)
 // panel pixels
 const PLACES = {
-    left: { back: { x: 290, y: 270, w: 470, h: 200 }, line: { x: 372, y: 409, w: 321, h: 4 },
-        speed: { x: 330, y: 342, w: 213, h: 56 }, unit: { x: 558, y: 372, w: 110, h: 26 } },
+    left: { back: { x: 290, y: 270, w: 470, h: 230 }, line: { x: 372, y: 409, w: 321, h: 4 },
+        speed: { x: 330, y: 342, w: 213, h: 56 }, unit: { x: 558, y: 372, w: 110, h: 26 },
+        mode: { x: 372, y: 424, w: 321, h: 28 } },   // 1.8.13: the driving mode, in the middle under the line
+    // 1.8.16: ACC: smaller, left of the map's position arrow, clear of the road ahead
+    acc: { back: { x: 180, y: 420, w: 330, h: 150 }, line: { x: 262, y: 512, w: 200, h: 4 },
+        speed: { x: 222, y: 460, w: 150, h: 44 }, unit: { x: 382, y: 483, w: 90, h: 21 },
+        mode: { x: 252, y: 521, w: 220, h: 22 } },
 };
 const WHITE = [0.97, 0.96, 0.98, 1], GREY = [0.66, 0.66, 0.69, 1];
+const MODE = { S: [1, 0.36, 0.3, 1], E: [0.45, 0.75, 1, 1] };   // sport, eco; the others white
 const LINE = [205, 198, 204, 255];
 const LINE_GAP = [237, 245];   // the line's break, px from its outer end
 const BOLD = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.\u00b0hpNmlbft';
@@ -65,6 +70,17 @@ function loadFonts(file) {
     // 1.8.2: bold capitals and units: the text's own distance fields, their edge moved out 1.2 px (of 48)
     const grow = (px) => { const b = Buffer.from(px || '', 'base64'); for (let i = 0; i < b.length; i++) b[i] = b[i] ? Math.min(255, b[i] + 19) : 0; return b.toString('base64'); };
     const bold = d.text.glyphs.filter((g) => BOLD.indexOf(String.fromCharCode(g.code)) >= 0).map((g) => Object.assign({}, g, { advance: g.advance + (g.w ? 2 : 0), px: grow(g.px) }));
+    // 1.8.8: the squared digits' point and minus (the tyre page): a square and a bar, as distance fields like the rest
+    const box = (code, hw, hh, cy, advance) => {
+        const m = 8, w = Math.ceil(hw * 2) + m * 2, h = Math.ceil(hh * 2) + m * 2, px = Buffer.alloc(w * h);
+        for (let y = 0; y < h; y++)
+            for (let x = 0; x < w; x++) {
+                const dx = Math.abs(x + 0.5 - w / 2) - hw, dy = Math.abs(y + 0.5 - h / 2) - hh, d = Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0);
+                px[y * w + x] = Math.max(0, Math.min(255, Math.round(127.5 - d / d1 * 127.5)));
+            }
+        return { code: code, w: w, h: h, left: Math.round((advance - w) / 2), top: Math.round(cy - h / 2), advance: advance, px: px.toString('base64') };
+    }, d1 = d.digits.sdf || 1;
+    if (!d.digits.glyphs.some((g) => g.code === 46)) d.digits.glyphs.push(box(46, 4.5, 4.5, 45, 19), box(45, 10, 4, 25, 32));
     return { text: font(d.text), digits: font(d.digits), bold: font(Object.assign({}, d.text, { glyphs: bold })) };
 }
 
@@ -79,15 +95,60 @@ class Vitals {
         this.shown = false;
         this.v = null;
         this.at = 0;
+        this.madeAt = 0;
+        this.loaded = false;  // asked for the panel kept loaded (preload)
+        this.holdAt = 0;      // the map held back since, while our own pictures go (others_fps)
+        this.timer = null;
+        this.smooth = null;   // how evenly the gauges' pictures went (note)
     }
 
     /* a value from the app: { kmh, right: rightside.js's page | null } */
     take(m, now) {
-        this.v = { kmh: typeof m.kmh === 'number' && m.kmh >= 0 && m.kmh < 400 ? Math.round(m.kmh) : null, right: Right.clean(m.right) };
+        const mode = typeof m.mode === 'string' && /^[A-Z ]{1,24}$/.test(m.mode) ? m.mode : '';
+        this.v = { kmh: typeof m.kmh === 'number' && m.kmh >= 0 && m.kmh < 400 ? Math.round(m.kmh) : null, mode: mode, right: Right.clean(m.right) };
         this.at = now;
     }
 
-    fresh(now) { return !!this.v && this.v.kmh !== null && now - this.at <= FRESH_MS; }
+    fresh(now) { return !!this.v && now - this.at <= FRESH_MS; }
+
+    /* 1.8.14: full size chosen: everything made and sent ahead, hidden, the panel's scene kept loaded by the cluster but not
+     * shown (bcs-nav-render's preload), so the sides stand with the map's first picture. Until 1.8.13 it was made once the
+     * map showed, and its 700 KB waited behind the map's own pictures. Not chosen: the scene let go. */
+    prepare(on, now) {
+        if (on && !this.layers && !this.make()) return;
+        if (!this.layers) return;
+        if (on) { if (!this.madeAt) this.madeAt = now; this.right.prepare(); }
+        if (this.cr.preload && this.loaded !== on) { this.loaded = on; this.cr.set(this.layers.backL, { preload: on ? 1 : 0 }); }
+    }
+
+    /* the gauges moved, up to 60 times a second, while one moves and shows */
+    pump() {
+        if (this.timer) return;
+        this.timer = setTimeout(() => {
+            this.timer = null;
+            const now = Date.now();
+            this.note(now);
+            if (this.shown && this.together(() => this.right.frame(now))) this.pump(); else if (this.smooth) this.smooth.last = 0;
+        }, 16);
+        if (this.timer.unref) this.timer.unref();
+    }
+
+    /* 1.8.17: what fn sends goes as one: the gauges of one picture reach the cluster together, in one update, not one each */
+    together(fn) {
+        const s = this.cr.sock, on = s && s.cork && s.uncork;
+        if (on) s.cork();
+        try { return fn(); } finally { if (on) s.uncork(); }
+    }
+
+    /* 1.8.17: into the log (Send logs), at most once a minute and only where a picture came late: how many, how late */
+    note(now) {
+        const q = this.smooth || (this.smooth = { at: now, last: 0, n: 0, late: 0, worst: 0 }), gap = q.last ? now - q.last : 0;
+        q.last = now; q.n++;
+        if (gap > 50) { q.late++; q.worst = Math.max(q.worst, gap); }
+        if (now - q.at < 60000) return;
+        if (q.late) this.log('gauges: ' + q.n + ' pictures, ' + q.late + ' late, the latest by ' + q.worst + ' ms');
+        this.smooth = { at: now, last: now, n: 0, late: 0, worst: 0 };
+    }
 
     make() {
         if (!this.fonts) this.fonts = loadFonts();
@@ -108,10 +169,24 @@ class Vitals {
         this.layers = {
             backL: shade(P.back, vg), backR: shade(Right.SHADE, vr), lineL: line(P.line),
             speed: text(P.speed, F.digits, digitsRef, 'right', WHITE, 4), unit: text(P.unit, F.text, textRef, 'left', GREY, 4),
+            mode: text(P.mode, F.bold, boldRef, 'center', WHITE, 24),
         };
         this.layers.unit.set('km/h');
+        if (this.acc) this.placeAll();
         this.log('vitals: drawn over full size (speed, the right side)');
         return true;
+    }
+
+    /* the left side's places: ACC's, or full size's */
+    place(acc) {
+        if (!!acc === !!this.acc) return;
+        this.acc = !!acc;
+        if (this.layers) this.placeAll();
+    }
+
+    placeAll() {
+        const P = this.acc ? PLACES.acc : PLACES.left, at = { backL: P.back, lineL: P.line, speed: P.speed, unit: P.unit, mode: P.mode };
+        Object.keys(at).forEach((k) => this.cr.set(this.refOf(this.layers[k]), { x: at[k].x, y: at[k].y, w: at[k].w, h: at[k].h }));
     }
 
     refOf(l) { return typeof l === 'number' ? l : l && l.ref; }
@@ -123,11 +198,18 @@ class Vitals {
         if (!this.layers) return;
         if (on) {
             const v = this.v;
-            this.layers.speed.set(String(v.kmh));
+            this.layers.speed.set(v.kmh === null ? '--' : String(v.kmh));   // (no speed from the car yet: the rest shows all the same)
             this.vis(['backL', 'lineL', 'speed', 'unit'], true);
+            if (v.mode && this.modeShown !== v.mode) { this.modeShown = v.mode; this.layers.mode.set(v.mode); this.layers.mode.color(MODE[v.mode[0]] || WHITE); }
+            this.vis(['mode'], !!v.mode);
             const page = v.right ? v.right.page : '';
-            this.vis(['backR'], !!page && page !== 'media');   // (the album picture darkens itself)
-            this.right.draw(v.right);
+            this.vis(['backR'], page === 'tyres');   // (the others darken themselves)
+            this.together(() => this.right.draw(v.right, now));
+            if (this.right.frame(now)) this.pump();
+            // made only now (the map was there first): the map at 15 a second for 2 s, so ours are not kept waiting
+            if (!this.madeAt) this.madeAt = now;
+            if (!this.shown && now - this.madeAt < 3000 && this.cr.othersFps) { this.holdAt = now; this.cr.set(this.layers.lineL, { others_fps: 15 }); }
+            else if (this.holdAt && now - this.holdAt >= 2000) { this.holdAt = 0; this.cr.set(this.layers.lineL, { others_fps: 0 }); }
         } else if (this.shown) {
             this.vis(Object.keys(this.layers), false);
             this.right.draw(null);

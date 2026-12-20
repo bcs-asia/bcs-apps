@@ -354,4 +354,14 @@ assert.strictEqual(hg.appendPairs(pdir, '3,c\n'), false, 'at 2 MB: no more');
 assert.strictEqual(hg.geoNextOn(dir + '/none'), false, 'hud_geo_next absent: off');
 fs.writeFileSync(lc, 'hud_geo_next = 1\n');
 assert.strictEqual(hg.geoNextOn(lc), true);
+/* BCS NAV 1.8.15: off as shipped: main() ends before it loads the car's someip */
+assert.strictEqual(hg.bmwOn(path.join(__dirname, '../..')), false, 'hud_bmw 0 as shipped');
+fs.writeFileSync(path.join(dir, 'bcs-nav-map.conf'), '# hud_bmw = 0\nhud_bmw = 1\n');
+assert.ok(hg.bmwOn(dir) && !hg.bmwOn(path.join(dir, 'none')), 'on when it says 1, off without the file');
+{
+    ['hudguide.js', 'pmg_schema.js'].forEach(function (n) { fs.copyFileSync(path.join(__dirname, '..', n), path.join(dir, n)); });
+    fs.writeFileSync(path.join(dir, 'bcs-nav-map.conf'), 'hud_bmw = 0\n');
+    var run = require('child_process').spawnSync(process.execPath, [path.join(dir, 'hudguide.js')], { encoding: 'utf8', timeout: 10000 });
+    assert.ok(run.status === 0 && /nothing is passed/.test(run.stdout), 'ends by itself, cleanly (systemd does not start it again): ' + run.status + run.stderr);
+}
 console.log('hudguide_test: all passed');

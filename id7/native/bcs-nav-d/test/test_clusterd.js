@@ -32,7 +32,7 @@ function fakeRender(sock) {
                     if (m.ref) m.ref += k;
                     m.conn = k;
                     r.msgs.push(m);
-                    if (m.op === 'hello') c.write(ev({ ev: 'hello', proto: 1, backend: 'id7', targets: 'map:1088x480,panel:1920x720,hud:800x480', host_layers: 1, host_hide: 1, render_state: 1, text: 1 }));
+                    if (m.op === 'hello') c.write(ev({ ev: 'hello', proto: 1, backend: 'id7', targets: 'map:1088x480,panel:1920x720,hud:800x480', host_layers: 1, host_hide: 1, render_state: 1, text: 1, preload: 1, others_fps: 1 }));
                 } else if (t === 0x46) r.frames.push({ ref: body.readUInt32LE(0) + k, bytes: body.length - 14 - body.readUInt16LE(12) * 8 });
             }
         });
@@ -69,6 +69,12 @@ function mgvf(file, w, h, seq, format) {
     assert.ok(p.mapCard && p.mapCard.y === 50 && p.mapCard.x + p.mapCard.w / 2 === 544 && p.mapEta, 'the guide\'s card on the normal map, under the M logo');
     assert.ok(L.plan({ s: L.clean({}), card: { kind: 'left' }, cardFrom: 'map' }).mapCard, '1.3.2: BCS NAV Map\'s too (it no longer draws its own)');
     assert.ok(!L.plan({ s: L.clean({ card: 'off' }), card: { kind: 'left' }, cardFrom: 'guide' }).mapCard, 'card off: none');
+    // 1.8.16: ACC: the map in the left dial through mask 4, BMW's middle free; the card and arrival line over it
+    p = L.plan({ s: L.clean({ size: 'acc' }), card: { kind: 'left' }, targets: 'map:1088x480,panel:1920x720' });
+    assert.ok(p.host.mask_mode === 4 && p.host.rect.x + p.host.rect.w < 760 && p.host.rect.w / p.host.part.src_w === 1.5 && p.host.rect.h / p.host.part.src_h === 1.5, 'ACC: 1:1 with full size');
+    assert.ok(Math.abs(p.host.rect.x + (544 - p.host.part.src_x) * 1.5 - 542) < 8, 'the phone\'s arrow in it');
+    assert.ok([p.fullCard, p.fullEta].every((q) => q.x > 270 && q.x + q.w < 730 && q.y + q.h < 606) && !p.mapCard);
+    assert.ok(!L.plan({ s: L.clean({ size: 'acc' }), mapLive: false }).host, 'no map: nothing');
     p = L.plan({ s: L.clean({ size: 'full', cluster: 'off', hud: 'map' }) });
     assert.ok(!p.full, 'HUD only: no full size on the cluster');
     p = L.plan({ s: L.clean({ cluster: 'video', hud: 'video' }), parked: false, video: { w: 1600, h: 520 } });
@@ -107,14 +113,15 @@ function mgvf(file, w, h, seq, format) {
     assert.strictEqual(L.clean({ hud_pct: 10 }).hud_pct, 30, 'at least 30 %');
     assert.strictEqual(L.clean({ hud_pct: 'x' }).hud_pct, 0, 'junk: standard');
     // 1.8.3: the turn and the arrival line at the right, in what the windscreen shows (x 120-682, y to 375), off the speed (x 215-346, y 328-374)
-    const c0 = L.hudCard(hud, {}), c1 = L.hudCard(hud, { hud_x: -30, hud_y: -20 });
-    assert.ok(c1.x === c0.x - 30 && c1.y === c0.y - 20, 'the HUD card moves with the HUD');
+    const c0 = L.hudCard(hud, { hud_pct: 57 }), c1 = L.hudCard(hud, { hud_pct: 57, hud_x: -30, hud_y: -20 });
+    assert.ok(c1.x === c0.x - 30 && c1.y === c0.y - 30, 'the HUD card moves with the HUD (and over the speed\'s line once it stands over the speed)');
     assert.strictEqual(L.hudCard(hud, { hud_y: -400 }).y, 0, 'the card kept inside');
-    assert.deepStrictEqual([c0.x, c0.y, c0.w, c0.h], [370, 270, 360, 56]);
+    assert.deepStrictEqual([c0.x, c0.y, c0.w, c0.h], [370, 280, 360, 56]);
+    assert.deepStrictEqual(L.hudCard(hud, {}), L.hudCard(hud, { hud_pct: 85 }), 'the biggest is the standard');
     [[0, 0], [-110, 10], [0, 400], [400, 0], [-400, 60], [-400, -60]].forEach((p) => [0, 30, 57, 85].forEach((pct) => [129, 300].forEach((turn) => [60, 164, 300].forEach((ink) => {
         const s = { hud_pct: pct, hud_x: p[0], hud_y: p[1] }, what = JSON.stringify([s, turn, ink]);
         const c = L.hudCard(hud, s, 125, turn), e = L.hudEta(hud, s, ink), end = (r) => r.x + 300 * r.k;
-        assert.ok(c.y + c.h <= 326, 'the turn never on the speed ' + what);
+        assert.ok(c.y + c.h <= (end(c) - turn * c.k >= 354 ? 336 : 326), 'the turn never on the speed ' + what);
         [[c, turn], [e, ink]].forEach((q) => assert.ok(end(q[0]) <= 672 && end(q[0]) - q[1] * q[0].k >= 118, 'inside the windscreen\'s part ' + what));
         assert.ok(end(e) - ink * e.k >= 354, 'the time right of the speed ' + what);
         assert.ok(e.y + e.h * 28 / 32 <= 376, 'and over the lower edge ' + what);
@@ -198,6 +205,10 @@ function mgvf(file, w, h, seq, format) {
     say({ cmd: 'set', size: 'full' });
     await sleep(1500);
     assert.ok(!r.ops('host').length && !panelSeen(), 'no map: nothing on the panel, fresh values or not');
+    // 1.8.14: but the sides are made by now, hidden, the cluster asked to keep the panel loaded
+    const onPanel = (k) => r.msgs.filter((m) => m.op === 'layer' && m.target === 'panel' && m.kind === k);
+    const textSeen = () => onPanel('text').some((m) => r.lastSet(m.ref).visible !== 0), made = onPanel('text').length;
+    assert.ok(made > 8 && onPanel('effect').length === 5 && !textSeen() && r.msgs.some((m) => m.preload === 1), 'made ahead, hidden: ' + made);
     mapIs('starting', 'waiting for the cluster renderer');
     await sleep(1300);
     assert.ok(!r.ops('host').length, 'the map tool starting: not yet');
@@ -207,16 +218,17 @@ function mgvf(file, w, h, seq, format) {
     // 1.3.0: Cockpit+'s full view: the stream's band hosted through the renderer's dial mask, no erase layer
     assert.deepStrictEqual(r.ops('host')[0], { op: 'host', conn: 0, into: 'panel', target: 'map', x: 144, y: 76, w: 1632, h: 540, src_x: 0, src_y: 50, src_w: 1088, src_h: 360, shown: 1, mask_mode: 1, mask_feather: 84 });
     await new Promise((res) => setTimeout(res, 300));
-    assert.ok(!r.layer((m) => m.target === 'panel' && m.kind === 'effect'), 'no erase layer over the map');
+    assert.ok(!onPanel('effect').some((m) => r.lastSet(m.ref).visible !== 0), 'no erase layer over the map');
     const bg = r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.iw === 8);
     assert.ok(bg, 'the black backdrop');
     const bgPx = r.msgs.find((m) => m.op === 'pixels' && m.ref === bg.ref);
     assert.ok(!bgPx || !bgPx.data || !Buffer.from(bgPx.data).some((v) => v), 'the anchor is clear: the hosted map, drawn under it, shows (1.0.1: black)');
     assert.ok(r.layer((m) => m.target === 'panel' && m.kind === 'image' && m.ih === 56), 'the card at the top of it');
     assert.ok(JSON.parse(fs.readFileSync(F('state/settings.json'))).size === 'full', 'kept');
-    assert.ok(!r.layer((m) => m.target === 'panel' && m.kind === 'text'), 'asked, not live yet: no readouts');
+    assert.ok(!textSeen(), 'asked, not live yet: no readouts');
     tellHost('live');
-    await until(() => r.layer((m) => m.target === 'panel' && m.kind === 'text'), 2000, 'live: the speed and the page');
+    await until(textSeen, 2000, 'live: the speed and the page');
+    assert.strictEqual(onPanel('text').length, made, 'none made only now');
     // a jump in the map's state (it moves to the panel): nothing changes
     mapIs('idle'); await sleep(1100); mapIs('showing'); await sleep(1300);
     assert.ok(!r.ops('unhost').length, 'a short gap: kept');

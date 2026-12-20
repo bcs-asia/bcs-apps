@@ -36,6 +36,17 @@ function fullviewPart(targets) {
     return { src_x: 0, src_y: y, src_w: w, src_h: Math.max(32, Math.min(h - y, Math.floor(h * 540 / 720) & ~1)) };
 }
 const FULLVIEW_PART = fullviewPart('');
+/* 1.8.16: ACC: as full size, but the part round the phone's position arrow alone, in the left dial: the renderer's mask 4
+ * (the dials' contour, faded out before the middle). Sized 1:1 with full size; the arrow (the stream's middle) at x 546,
+ * the speed and driving mode left of it (vitals.js), the card over the road ahead's top, the arrival line at the foot. */
+const ACCVIEW = { x: 146, y: 76, w: 600, h: 540 };
+function accPart(targets) {
+    const p = fullviewPart(targets), k = p.src_w / 1088, w = Math.round(400 * k / 4) * 4;
+    return { src_x: Math.round(280 * k / 4) * 4, src_y: p.src_y, src_w: w, src_h: p.src_h };
+}
+const ACC_MID = 500;
+function accCard(cardH) { const k = 1.15, w = even(CARD.w * k); return { x: even(ACC_MID - w / 2), y: 196, w: w, h: even((cardH || CARD.h) * k), compact: false }; }
+function accEta() { const k = 0.95, w = even(CARD.w * k); return { x: even(ACC_MID - w / 2), y: 566, w: w, h: even(CARD.etaH * k) }; }
 /* the mask's fade at the edges (Cockpit+'s tight / normal / wide); 1.3.0's default tight: 1.2's 52 px looked dark
  * over the dials on the car */
 const EDGES = { tight: 36, normal: 52, wide: 84 };
@@ -188,7 +199,7 @@ function vignette(w, h) {
 const CARD = { w: 360, h: 56, compactH: 34, etaH: 30, maxH: 160 };   // the card and the ETA strip (bcs-nav-map turn_card.h)
 
 const SOURCES = ['map', 'video', 'off'];   // 1.1.0: each display has its own: the cluster's, the HUD's
-const SIZES = ['normal', 'full'];
+const SIZES = ['normal', 'full', 'acc'];   // acc (1.8.16): the map in the left dial, BMW's own middle (its assistance view) free
 const CARDS = ['top', 'bottom', 'off'];
 const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0, sides: false, edge: 'wide', vitals: true };
 // the HUD's size and place, as BCS NAV Map keeps its HUD map (waze_cluster_control.js): 0 = standard (the whole HUD
@@ -282,17 +293,19 @@ function hudBox(hud, s) {
  * pictures). Where, measured on the car's photos (800x480): the windscreen shows x 120 to 682 (the frame's corners,
  * 2026-12-17, 1.8.2) and y to about 375; BMW's speed and its unit x 215-346, y 329-374, a line over it at y 328.
  *   the turn   its foot at y 326, over that line whatever its width
- *   the time   1.8.3: in the bottom right corner, right of the speed (from x 356), its middle at y 348
- * Both end at x 670, 12 px inside what shows. hud_pct (57 the standard) scales them from that corner (the time never so
+ *   the time   1.8.3: in the bottom right corner, right of the speed (from x 356), its middle at y 358 (1.8.8; 348 before)
+ * 1.8.8: a turn that stays right of the speed stands 10 px lower.
+ * Both end at x 670, 12 px inside what shows. hud_pct (57: as big as its pixels; 1.8.8: 85, the biggest, the standard) scales them from that corner (the time never so
  * big that it reaches the speed); hud_x / hud_y move them, never further right or down. ink: how wide the time is. */
-const HUD_BOTTOM = 0.679, HUD_RIGHT = 0.8375, HUD_LEFT = 0.15, HUD_FREE = 0.445, HUD_ETA_MID = 0.725, HUD_CARD_W = 300;
-const hudScale = (hud, c) => (hud.w >= 800 ? 1 : 0.75) * (c.hud_pct ? c.hud_pct / 57 : 1);
+const HUD_BOTTOM = 0.679, HUD_RIGHT = 0.8375, HUD_LEFT = 0.15, HUD_FREE = 0.445, HUD_ETA_MID = 0.746, HUD_LOW = 0.7, HUD_FULL = 85, HUD_CARD_W = 300;
+const hudScale = (hud, c) => (hud.w >= 800 ? 1 : 0.75) * (c.hud_pct || HUD_FULL) / 57;
 const hudUp = (hud, c, y) => Math.max(0, even(y + Math.min(0, c.hud_y)));
 function hudCard(hud, s, cardH, ink) {
     const c = clean(s), k = hudScale(hud, c), w = even(CARD.w * k), h = even((cardH || CARD.h) * k);
     const right = hud.w * HUD_RIGHT, seen = (ink || HUD_CARD_W) * k;
     const end = Math.min(right, Math.max(hud.w * HUD_LEFT + seen, right + c.hud_x));
-    return { x: even(end - HUD_CARD_W * k), y: hudUp(hud, c, hud.h * HUD_BOTTOM - h), w: w, h: h, k: k };
+    const foot = end - seen >= hud.w * HUD_FREE ? HUD_LOW : HUD_BOTTOM;
+    return { x: even(end - HUD_CARD_W * k), y: hudUp(hud, c, hud.h * foot - h), w: w, h: h, k: k };
 }
 function hudEta(hud, s, ink) {
     const c = clean(s), right = hud.w * HUD_RIGHT, free = hud.w * HUD_FREE;
@@ -374,7 +387,7 @@ function plan(input) {
     }
     // the cluster
     if (s.cluster === 'video' && video) {
-        if (s.size === 'full') {
+        if (s.size !== 'normal') {
             // 1.8.3: as the phone's map: the same place through the same dial mask (its own erasing effect painted a
             // black box over the dials on the car, 2026-12-17)
             out.full = Object.assign({}, FULLVIEW);
@@ -391,6 +404,11 @@ function plan(input) {
         // 1.3.1: under the cluster's M logo (top middle; the card's top over it on the car): 36 px lower
         const cardBox = { x: 560, y: 86 + 36, w: 800, h: 520 };   // the middle the mask keeps whole
         if (s.card !== 'off' && input.card) { out.fullCard = fullCard(cardBox, 'top', input.card.h); out.fullEta = fullEta(cardBox); }
+    }
+    else if (s.cluster === 'map' && s.size === 'acc' && input.mapLive !== false) {
+        out.full = Object.assign({}, ACCVIEW);
+        out.host = { rect: Object.assign({}, ACCVIEW), part: accPart(input.targets), mask_mode: 4, mask_feather: EDGES.normal };
+        if (s.card !== 'off' && input.card) { out.fullCard = accCard(input.card.h); out.fullEta = accEta(); }
     }
     // 1.3.1: normal size: BCS NAV Map draws its own card on the map; when only the guide has a turn (the navigation's,
     // read by bcs-nav-guide: full size and the HUD showed it, the normal map did not), it is drawn here, where BCS NAV
@@ -412,4 +430,4 @@ function plan(input) {
     return out;
 }
 
-module.exports = { PANEL, MAP, STREAM, FULLVIEW, FULLVIEW_PART, fullviewPart, EDGES, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, ringAlpha, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, hudPicture, HUD_ETA_H, HUD_CARD_W, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };
+module.exports = { PANEL, MAP, STREAM, FULLVIEW, FULLVIEW_PART, fullviewPart, ACCVIEW, accPart, EDGES, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, ringAlpha, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, hudPicture, HUD_ETA_H, HUD_CARD_W, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };

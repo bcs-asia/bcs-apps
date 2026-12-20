@@ -10,7 +10,7 @@ NODE_VERSION=v22.23.4
 NAME=node-$NODE_VERSION-linux-x64-glibc-217
 URL=https://unofficial-builds.nodejs.org/download/release/$NODE_VERSION/$NAME.tar.xz
 SHA256=021b9ef3861926d32d0323c24a554c29f26d95895bfc56f5fdc3c2be7d062aa5
-: "${MGU_STORE:?set MGU_STORE to a clone of github.com/robertnisipeanu/mgu-store (its deploy/hu packs the tool kit)}"
+: "${MGU_STORE:?set MGU_STORE to bcs-tools/ of github.com/bcs-asia/app-store (its deploy/hu packs the tool kit)}"
 
 dl=$here/build/download
 tarball=$dl/$NAME.tar.xz

@@ -120,15 +120,18 @@ class Service {
         this.cr.connect();
         this.listen();
         this.timer = setInterval(() => this.tick(), Math.max(40, Math.round(1000 / this.o.videoFps)));
-        this.beatTimer = setInterval(() => this.beat(), 33);
-        this.slow = setInterval(() => { this.readMap(); this.readCard(); this.touchWant(); this.push(true); }, 1000);
+        // 1.8.9: 60 a second while it beats
+        const beat = () => { this.beat(); this.beatTimer = setTimeout(beat, this.beatScale !== 1 ? 16 : 33); };
+        beat();
+        this.slow = setInterval(() => { this.readCard(); this.touchWant(); this.push(true); }, 1000);
+        this.mapTimer = setInterval(() => this.readMap(), 250);   // 1.8.14: the map's start seen within a quarter second
         this.readMap();
         this.readCard();
         log('bcs-nav-d ' + VERSION + ' started: ' + JSON.stringify(this.s));
     }
 
     stop() {
-        clearInterval(this.timer); clearInterval(this.slow); clearInterval(this.beatTimer);
+        clearInterval(this.timer); clearInterval(this.slow); clearInterval(this.mapTimer); clearInterval(this.beatTimer);
         try { fs.unlinkSync(this.o.wantFile); } catch (e) { /* none */ }
         if (this.server) this.server.close();
         this.cr.close();
@@ -344,13 +347,15 @@ class Service {
 
     /* full size's speed and on-board computer page. 1.6.0: only over our map live on the panel (1.5.0 drew them with
      * the map off too, over the cluster's own, and held the panel, which takes the cluster's own right side off) */
-    vitalsWanted() { return !this.locked && this.s.size === 'full' && (this.s.cluster === 'map' ? this.mapLive : !!this.tube) && this.hosted && this.hosting.state === 'live'; }
+    vitalsWanted() { return !this.locked && this.s.size !== 'normal' && (this.s.cluster === 'map' ? this.mapLive : !!this.tube) && this.hosted && this.hosting.state === 'live'; }
 
     apply() {
         // the picture's shape changes with the size asked: shown again from its first frame in the new one
-        const wide = this.s.cluster === 'video' && this.s.size === 'full';
+        const wide = this.s.cluster === 'video' && this.s.size !== 'normal';
         if (wide !== this.frames.wide) { this.frames.wide = wide; this.frames.size = null; this.video = null; }
         if (!this.crUp) { this.push(); return; }
+        this.vit.place(this.s.size === 'acc' && this.s.cluster === 'map');   // 1.8.16
+        this.vit.prepare(!this.locked && this.s.size !== 'normal' && this.s.cluster !== 'off', Date.now());   // 1.8.14
         const p = this.planNow();
         // the backdrop between the dials (full size)
         if (p.full) {
@@ -450,7 +455,7 @@ class Service {
         if (this.layers[name].px !== px) { this.cr.pixels(ref, null, px); this.layers[name].px = px; }
     }
 
-    /* the heartbeat: the card layers' size about their centre, 30 times a second while it beats */
+    /* the heartbeat: the card layers' size about their centre, 60 times a second while it beats */
     beat() {
         const s = Math.round(this.heart.scale(Date.now()) * 1000) / 1000;
         if (s === this.beatScale) return;
@@ -505,10 +510,27 @@ function groupId(name) {
 if (require.main === module) {
     const svc = new Service(OPTS);
     svc.start();
+    setTimeout(speedNames, 90000).unref();
     const end = () => { svc.stop(); setTimeout(() => process.exit(0), 100); };
     process.on('SIGTERM', end);
     process.on('SIGINT', end);
     process.on('uncaughtException', (e) => log('uncaught: ' + (e && e.stack || e)));
 }
 
-module.exports = { Service, OPTS };
+/* 1.8.6: which speeds (1.8.8: and power, torque) this head unit's software can read, by name, once a start, into the log (Save logs): to find the
+ * one BMW's own dial shows. Names alone: nothing is asked of the car */
+function speedNames() {
+    const file = '/etc/oap/someip/someip-interfaces.json';
+    fs.stat(file, (e, st) => {
+        if (e || st.size > 32 << 20) return log('speed names: ' + (e ? e.code : 'too big'));
+        fs.readFile(file, 'utf8', (err, t) => {
+            if (err) return log('speed names: ' + err.code);
+            const l = speedsIn(t);
+            for (let i = 0; i < l.length; i += 20) log('speed names: ' + l.slice(i, i + 20).join(' '));
+            if (!l.length) log('speed names: none');
+        });
+    });
+}
+function speedsIn(text) { return Array.from(new Set((text.match(/"[A-Za-z0-9_.]*(?:speed|velocity|power|torque)[A-Za-z0-9_.]*"/gi) || []).map((s) => s.slice(1, -1)))).sort().slice(0, 600); }
+
+module.exports = { Service, OPTS, speedsIn };

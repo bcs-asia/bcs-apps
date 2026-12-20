@@ -105,7 +105,7 @@ struct VideoEdge {
 extern const char *const kEdgeAtlasFragmentShader;
 std::string edge_block_shader(bool indexed);
 /* BCS NAV 1.3.0, from Cockpit+ (Hyperionism/idrive7-cockpit-plus, native/fullview-patch.js): a host's video drawn
- * through the KOMBI4 dial mask (mask_mode 1 the dials' contour, 2 the centre, 3 the centre engine off), its alpha
+ * through the KOMBI4 dial mask (mask_mode 1 the dials' contour, 2 the centre, 3 the centre engine off, 4 the left dial alone: 1's contour, faded out from x 656 to 744), its alpha
  * the mask's, discarded where 0, so the cluster's own dials show round the map; the atlas's and the direct packed
  * blocks' (a dictionary-packed 1088x480 map is not masked: the mask stays off for it). */
 extern const char *const kMaskAtlasFragmentShader;

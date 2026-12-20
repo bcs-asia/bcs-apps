@@ -137,6 +137,36 @@ float similarity(const std::vector<float> &a, const std::vector<float> &b)
     return hi > 0 ? lo / hi : 0;
 }
 
+/* 1.8.6: how alike two Chinese characters are: their cells softened by a neighbour each way (thin strokes a cell off
+ * still meet), then their correlation, -1 to 1 */
+float loose(const std::vector<float> &a, const std::vector<float> &b)
+{
+    const int n = (int)kGlyphN;
+    auto soft = [n](const std::vector<float> &v) {
+        std::vector<float> o(v.size());
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++) {
+                float s = 0;
+                for (int d = 0; d < 9; d++) {
+                    const int X = x + d % 3 - 1, Y = y + d / 3 - 1;
+                    if (X >= 0 && Y >= 0 && X < n && Y < n) s += v[(size_t)Y * n + X] * (d == 4 ? 4 : d % 2 ? 2 : 1);
+                }
+                o[(size_t)y * n + x] = s / 16;
+            }
+        float mean = 0;
+        for (float q : o) mean += q / o.size();
+        for (float &q : o) q -= mean;
+        return o;
+    };
+    const std::vector<float> p = soft(a), q = soft(b);
+    float pq = 0, pp = 0, qq = 0;
+    for (size_t i = 0; i < p.size(); i++) pq += p[i] * q[i], pp += p[i] * p[i], qq += q[i] * q[i];
+    return pp > 0 && qq > 0 ? pq / std::sqrt(pp * qq) : 0;
+}
+
+/* a template of a Chinese character (three bytes of UTF-8) */
+bool han(const std::string &label) { return label.size() == 3 && (unsigned char)label[0] >= 0xe3; }
+
 /* The icon's feature: the box of its parts of at least 5% of the largest. */
 bool icon_feature(const Gray &g, std::vector<float> *v)
 {
@@ -418,7 +448,7 @@ int Templates::load_dir(const std::string &dir, std::string *log, const std::str
         else if (kind == "icon")
             used = add_icon(label, g);
         else if (kind == "dist")
-            used = add_line(label, g);
+            used = add_line(hex_label(label).empty() ? label : hex_label(label), g);   /* (1.8.6: hex for the Chinese units) */
         else if (kind == "str")
             used = !hex_label(label).empty() && add_line(hex_label(label), g, true);
         if (used)
@@ -455,7 +485,21 @@ std::string Recogniser::read_text(const Gray &g) const
         }
         float best = kGlyphMin;
         std::string c = "?";
+        /* 1.8.6: a character higher than the line's first (a digit) and as wide as that is high: Chinese. It is one
+         * of the units or none, and no letter is ever taken for one */
+        const Comp &b = line.box[i];
+        if (i > 0 && line.h[i] * 100 >= line.h[0] * 104 && (b.x1 - b.x0 + 1) * 100 >= line.h[0] * 92) {
+            best = 0.6f;
+            for (const Templates::T &t : t_->glyph_set())
+                if (han(t.label)) {
+                    const float s = loose(line.v[i], t.v);
+                    if (s > best) best = s, c = t.label;
+                }
+            out += c;
+            continue;
+        }
         for (const Templates::T &t : t_->glyph_set()) {
+            if (han(t.label)) continue;
             const float s = similarity(line.v[i], t.v) - 0.6f * std::fabs(line.rel_h[i] - t.rel_h);
             if (s > best) {
                 best = s;
@@ -488,7 +532,7 @@ std::string Recogniser::read_words(const Gray &g, float min_score) const
     std::vector<std::vector<float>> sim(n);
     for (size_t i = 0; i < n; i++)
         for (size_t k = 0; !line.point[i] && k < set.size(); k++)
-            sim[i].push_back(similarity(line.v[i], set[k].v));
+            sim[i].push_back(han(set[k].label) ? -1.0f : similarity(line.v[i], set[k].v));
     auto best_of = [&](const std::vector<float> &m, float h, float ref, float *score) {
         size_t at = 0;
         *score = -1;
@@ -517,10 +561,15 @@ std::string Recogniser::read_words(const Gray &g, float min_score) const
             gl.push_back(G{".", false, false, space});
             continue;
         }
+        const Comp &b = line.box[i];
+        /* 1.8.8: Waze's dot between a road and its direction ("Lebuhraya DUKE \u2022 Ipoh"): round, small, at mid height */
+        if (line.h[i] * 10 < ref * 5 && std::abs((b.x1 - b.x0) - (b.y1 - b.y0)) <= 3 && i > 0 && !gl.empty() && line.box[i - 1].y1 - b.y1 > ref * 0.15f && b.y0 - line.box[i - 1].y0 > ref * 0.2f) {
+            gl.push_back(G{",", false, false, false});
+            continue;
+        }
         glyphs++;
         float v;
         const size_t k = best_of(sim[i], (float)line.h[i], ref, &v);
-        const Comp &b = line.box[i];
         const int bw = b.x1 - b.x0 + 1;
         if (v < min_score && bw * 10 > ref * 6 && cuts < 3) {   /* two letters touching? */
             cuts++;
@@ -676,7 +725,10 @@ std::string parse_distance(const std::string &text)
     std::string num;
     while (i < text.size() && (std::isdigit((unsigned char)text[i]) || text[i] == '.' || text[i] == ','))
         num.push_back(text[i] == ',' ? '.' : text[i]), i++;
-    const std::string unit = text.substr(i);
+    std::string unit = text.substr(i);
+    /* 1.8.6: Waze in Chinese; shown as m and km, which BMW's guidance takes too */
+    if (unit == "\u7c73" || unit == "\u516c\u5c3a") unit = "m";
+    else if (unit == "\u516c\u91cc" || unit == "\u5343\u7c73") unit = "km";
     if (num.empty() || !std::isdigit((unsigned char)num[0]) || !std::isdigit((unsigned char)num.back()) ||
         std::count(num.begin(), num.end(), '.') > 1 || (num[0] == '0' && num.size() > 1 && num[1] != '.'))
         return "";

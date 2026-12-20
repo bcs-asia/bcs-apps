@@ -7,15 +7,18 @@ const CHOICES = {
     // 1.1.0: each display its own: the phone's map, BCS TUBE's picture (parked only) or nothing
     cluster: [['map', 'Phone map'], ['video', 'BCS TUBE'], ['off', 'Off']],
     hud: [['map', 'Phone map'], ['video', 'BCS TUBE'], ['off', 'Off']],
-    size: [['normal', 'Normal'], ['full', 'Full']],
+    size: [['normal', 'Standard'], ['full', 'Full'], ['acc', 'ACC']],   // 1.8.16: acc: the map in the left dial, BMW's assistance view free in the middle
+    // 1.8.16: full size's and ACC's right side (right.js PAGES), also stepped by the BC button
+    right_page: [['media', 'Media'], ['power', 'Power'], ['tyres', 'Tyres'], ['gforce', 'G-force'], ['trip', 'Consumption'], ['empty', 'Empty']],
     card: [['top', 'On'], ['off', 'Off']],   // 1.0.2: always at the top (1.0.1's 'bottom' reads as 'top')
-    torque: [['lbft', 'lb-ft'], ['nm', 'Nm']],   // 1.8.0: the power page's unit
+    // 1.8.8: the top of the power page's hp bar; auto: the next hundred over the most this car has made, 400 at least
+    hp_max: [[0, 'Auto']].concat([300, 400, 500, 600, 700, 800, 900, 1000, 1200].map((n) => [n, n + ' hp'])),
 };
-const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 0, hud_x: 0, hud_y: 0, ring_inset: 0, sides: false, edge: 'wide', torque: 'lbft', vitals: true };
+const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 85, hud_x: 0, hud_y: 0, ring_inset: 0, sides: false, edge: 'wide', hp_max: 0, vitals: true };
 const RING = { step: 6, max: 60 };   // full size's fit to the meter rings: px a press, +-
-// the HUD's size (0: Standard, else 30..85 % in steps of 5) and place (from the centre, 10 px a press, +-400):
+// the HUD's size (30..85 % in steps of 5; 1.8.8: the biggest is the standard, also for a kept 0, the standard until then) and place (from the centre, 10 px a press, +-400):
 // the same numbers BCS NAV Map keeps for its HUD map, so the map, BCS TUBE's picture and the turn card agree
-const HUD = { min: 30, max: 85, step: 5, standard: 57, move: 10, moveMax: 400 };
+const HUD = { min: 30, max: 85, step: 5, standard: 85, move: 10, moveMax: 400 };
 const AGREED = 1;   // the disclaimer's version: a new wording asks again
 
 const DISCLAIMER = 'BCS NAV puts your phone\'s navigation map, the next turn and the arrival time on the instrument ' +
@@ -42,20 +45,21 @@ function clean(get) {
         ring_inset: int('ring_inset', -RING.max, RING.max),
         sides: false,
         edge: 'wide',   // 1.8.3: the one edge (it was a choice)
-        torque: pick('torque'),
+        hp_max: pick('hp_max'),
         vitals: true,   // 1.6.0: no switch any more
-        hud_pct: Number.isInteger(pct) && pct >= HUD.min && pct <= HUD.max ? pct : 0,
+        hud_pct: Number.isInteger(pct) && pct >= HUD.min && pct <= HUD.max ? pct : HUD.standard,
         hud_x: int('hud_x', -HUD.moveMax, HUD.moveMax), hud_y: int('hud_y', -HUD.moveMax, HUD.moveMax) };
 }
 
-/* 1.8.2: the car's real speed as BMW's dial and HUD show it, a little above (Cockpit+'s curve for BMW's: 2.5 % and
- * 1.5 km/h); 1.4.0-1.8.1 showed the real speed, so always less than the HUD */
+/* 1.8.2: the car's real speed as BMW's dial and HUD show it, a little above; 1.4.0-1.8.1 showed the real speed, so
+ * always less than the HUD. 1.8.8: 2 km/h less than Cockpit+'s curve (2.5 % and 1.5 km/h), which read 2 above the HUD at
+ * every speed on BCS's car. Still worked out: the dial's own number isn't known to be readable (bcs-nav-d's log) */
 function dashSpeed(kmh) {
     if (typeof kmh !== 'number' || !isFinite(kmh) || kmh < 0 || kmh >= 400) return null;
-    return kmh < 0.8 ? 0 : Math.round(kmh * 1.025 + 1.5);
+    return kmh < 0.8 ? 0 : Math.max(1, Math.round(kmh * 1.025 - 0.5));
 }
 
-/* the HUD's size one step smaller (dir -1) or bigger (+1); Standard (0) counts as about 57 % */
+/* the HUD's size one step smaller (dir -1) or bigger (+1) */
 function hudPctStep(pct, dir) {
     const cur = pct || HUD.standard;
     const base = dir < 0 ? Math.ceil(cur / HUD.step) * HUD.step - HUD.step : Math.floor(cur / HUD.step) * HUD.step + HUD.step;
@@ -67,7 +71,7 @@ function hudMove(x, y, dir) {
     const c = (v) => Math.max(-HUD.moveMax, Math.min(HUD.moveMax, v));
     return [c(x + d[0] * HUD.move), c(y + d[1] * HUD.move)];
 }
-function hudSizeText(pct) { return pct ? pct + ' %' : 'Standard'; }
+function hudSizeText(pct) { return !pct || pct >= HUD.standard ? 'Full' : pct + ' %'; }
 function hudPosText(x, y) {
     if (!x && !y) return 'Centre';
     const h = x > 0 ? x + ' px right' : x < 0 ? -x + ' px left' : '';
@@ -109,7 +113,7 @@ function headline(m) {
     }
     const map = m.map || '';
     const ws = wocShow(m.s, false);
-    if (/^Showing/.test(map)) return ['Map on ' + where(ws) + (m.s.size === 'full' && m.s.cluster === 'map' ? ', full' : ''), '#39d353'];
+    if (/^Showing/.test(map)) return ['Map on ' + where(ws) + (m.s.size !== 'normal' && m.s.cluster === 'map' ? (m.s.size === 'acc' ? ', ACC' : ', full') : ''), '#39d353'];
     if (/^Error/.test(map)) return ['Map error', '#ff5a4f'];
     if (/Waiting/.test(map)) return [map.replace(/^Waiting for the /, 'Waiting for ').replace(/^./, (c) => c.toUpperCase()), '#ffb020'];
     return ['Map: ' + (map || 'connecting'), '#ffb020'];
