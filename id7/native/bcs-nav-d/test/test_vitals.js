@@ -84,7 +84,7 @@ const cr = {
     effect: (o) => { ops.push({ op: 'effect', o: o }); return next++; },
     animate: (ref, o) => { ops.push({ op: 'animate', ref: ref, o: o }); return 1; },
     set: (ref, o) => { ops.push({ op: 'set', ref: ref, o: o }); },
-    drop: () => {},
+    drop: (ref) => { ops.push({ op: 'drop', ref: ref }); },
 };
 const v = new Vitals(cr, () => {});
 v.draw(true, 1000);
@@ -123,22 +123,22 @@ const pw = (hp, rpm, o) => Object.assign({ page: 'power', hp: hp, pf: hp / 600, 
 let bytes = 0; cr.pixels = (ref, rects, p) => { px++; bytes += p.length; return true; };
 px = 0;
 show(pw(136, 2500), 1700);
-assert.ok(['hp', 'rpm', '104', '--'].every((t) => texts().includes(t)) && px === 5 && ops.filter((o) => o.op === 'effect').length === 4 && seen(0) >= 3, 'power: four gauges and their dark patch; the page before hidden');
+assert.ok(['hp', 'rpm', '104', '--'].every((t) => texts().includes(t)) && px === 2 && ops.filter((o) => o.op === 'effect').length === 0 && seen(0) >= 3, 'power: made ahead while media showed (1.8.19), only its values sent now; the page before hidden');
 assert.deepStrictEqual(ops.filter((o) => o.name === 'u_num').map((o) => [o.v[0], o.v[3]]), [[600, 1], [8000, 1]], 'the readouts, counted by the shader');
 ops.length = 0;
 v.draw(true, 1700);
-assert.ok(px === 5 && ops.every((o) => o.op === 'setText'), 'the same values: nothing sent');
+assert.ok(px === 2 && ops.every((o) => o.op === 'setText'), 'the same values: nothing sent');
 bytes = 0; show(pw(150, 2600), 1750);
 v.right.frame(1800);
-assert.ok(px === 5 && bytes === 0 && ops.filter((o) => o.name === 'u_at').length === 2 && v.right.frame(1810) && !v.right.frame(9000), 'moved: no pixels, one message a bar; then at rest');
+assert.ok(px === 2 && bytes === 0 && ops.filter((o) => o.name === 'u_at').length === 2 && v.right.frame(1810) && !v.right.frame(9000), 'moved: no pixels, one message a bar; then at rest');
 show(pw(150, 2600, { pm: 800 }), 1760);
-assert.ok(px === 6, 'another scale: that bar\'s words alone sent again');
+assert.ok(px === 3, 'another scale: that bar\'s words alone sent again');
 assert.ok(v.right.page === 'power' && RS.clean({ page: 'temps', rows: [] }) === null, 'no temperature page any more');
 show({ page: 'tyres', unit: 'bar', t: [['2.4', '32\u00b0C'], ['2.5', ''], ['1.9', '34\u00b0C', true], ['2.6', '35\u00b0C']] }, 1900);
-assert.ok(['bar', '2.4', '1.9', '32', '\u00b0C'].every((t) => texts().includes(t)) && px === 8, 'tyres: the dark patch and the car ' + px);
-v.draw(true, 1900); assert.strictEqual(px, 8, 'the same: the car not drawn again');
+assert.ok(['bar', '2.4', '1.9', '32', '\u00b0C'].every((t) => texts().includes(t)) && px === 5, 'tyres: the dark patch and the car ' + px);
+v.draw(true, 1900); assert.strictEqual(px, 5, 'the same: the car not drawn again');
 show({ page: 'tyres', unit: 'bar', t: [['2.4', '32\u00b0C', 1], ['2.5', '', 1], ['1.9', '34\u00b0C', 3], ['2.1', '35\u00b0C', 2]] }, 1950);
-assert.strictEqual(px, 9, 'a tyre\'s colour: the car drawn once');
+assert.strictEqual(px, 6, 'a tyre\'s colour: the car drawn once');
 {
     const C = require('../car.js'), c = C.carPixels([1, 2, 3, 0]), at = (l, a) => { const i = (C.WHEELS[a] * C.K * C.W + (l ? 4 : C.W - 5)) * 4; return Array.from(c.slice(i, i + 3)); };
     assert.deepStrictEqual([at(1, 0), at(0, 0), at(1, 1), at(0, 1)], [1, 2, 3, 0].map((l) => C.TYRE[l]), 'green, orange, red, not known');
@@ -157,7 +157,7 @@ assert.ok(v.right.frame(10070) && ops.length === 1 && ops[0].name === 'u_at' && 
 show({ page: 'gforce', x: 3, y: 0, g: 3, max: 3 }, 12000); ops.length = 0; v.right.frame(13000);
 assert.ok(Math.abs(ops.filter((o) => o.name === 'u_at').pop().v[0] - 1) < 1e-9, 'past the outer ring: on it');
 show({ page: 'trip', rows: [['12.3', 'L/100 km'], ['', ''], ['48213', 'km']] }, 13500);
-assert.ok(['Total mileage', '12.3', 'L/100 km', '--', '48213', 'km'].every((t) => texts().includes(t)), 'consumption, range, mileage');
+assert.ok(['12.3', 'L/100 km', '--', '48213', 'km'].every((t) => texts().includes(t)), 'consumption, range, mileage');
 assert.deepStrictEqual(RS.clean({ page: 'trip', rows: [['<b>', 'x']] }).rows[0][0], '');
 {   // 1.8.17: every reading fits its box: seven digits of mileage, and the unit after it inside the dial
     const F = require('../vitals.js').loadFonts(), far = F.digits.measure('8888888', RS.ROWS.value).width;
@@ -186,10 +186,10 @@ assert.ok(ops.length === 5 && ops.every((o) => o.o.x + o.o.w <= 520), 'ACC: the 
         return { w: w, has: has };
     };
     const a = go(true), made = () => ops.filter((o) => ['font', 'image', 'text', 'effect'].includes(o.op));
-    assert.ok(a.has('preload', 1) === 1 && made().filter((o) => o.op === 'effect').length === 5 && made().every((o) => !o.o.visible) && seen(1) === 0, 'ahead: all made once, nothing shows');
+    assert.ok(a.has('preload', 1) === 1 && made().filter((o) => o.op === 'effect').length === 4 && made().every((o) => !o.o.visible) && seen(1) === 0, 'ahead: the chosen page (power) made once, nothing shows');
     const n = made().length;
     a.w.take(Object.assign({ kmh: null, mode: 'COMFORT' }, { right: pw(0, 850) }), 9000); a.w.draw(true, 9000);
-    assert.ok(made().length === n && texts().includes('--') && texts().includes('COMFORT') && seen(1) > 8 && !a.has('others_fps', 15), 'the map there: only shown; no speed yet: the rest all the same');
+    assert.ok(made().slice(n).every((o) => !o.o.visible) && texts().includes('--') && texts().includes('COMFORT') && seen(1) > 8 && !a.has('others_fps', 15), 'the map there: only shown (1.8.19: the next page made ahead, hidden); no speed yet: the rest all the same');
     a.w.draw(false, 9100); a.w.prepare(false, 9200); a.w.prepare(false, 9300);
     assert.strictEqual(a.has('preload', 0), 1, 'full size off: the scene let go');
     const b = go(false);
@@ -197,4 +197,19 @@ assert.ok(ops.length === 5 && ops.every((o) => o.o.x + o.o.w <= 520), 'ACC: the 
     assert.ok(b.has('others_fps', 15) === 1 && !b.has('others_fps', 0), 'late: the map held back');
     b.w.draw(true, 3100); assert.strictEqual(b.has('others_fps', 0), 1, 'for 2 s');
 }
-console.log('ok   vitals: the speed, the three pages of the right side, hidden when stale or with no live map');
+{   // 1.8.18: one page's layers at a time (1.8.19: and the next): every page in turn stays well under bcs-nav-render's 64 a client
+    let n2 = 1000; const live = new Set(), c3 = Object.assign({}, cr, { preload: true });
+    ['font', 'image', 'text', 'effect', 'asset'].forEach((k) => { c3[k] = (o) => { const r = n2++; if (k !== 'asset' && k !== 'font') live.add(r); return r; }; });
+    c3.drop = (ref) => live.delete(ref);
+    const w = new Vitals(c3, () => {});
+    w.prepare(true, 1000);
+    let most = 0;
+    const pages = [pw(0, 850), { page: 'tyres', unit: 'bar', t: [['2.4', '30\u00b0C', 0], ['2.4', '30\u00b0C', 0], ['2.5', '31\u00b0C', 0], ['2.5', '31\u00b0C', 0]] },
+        { page: 'media', title: 'x', artist: 'y', pos: 1, dur: 9 }, { page: 'gforce', x: 0.1, y: 0.2, g: 0.2, max: 0.5 },
+        { page: 'trip', rows: [['8.1', 'l/100km'], ['420', 'km'], ['123456', 'km']] }, { page: 'empty' }];
+    for (let round = 0; round < 3; round++) pages.forEach((r, i) => { const t = 20000 + round * 1000 + i * 100; w.take({ kmh: 50, mode: 'COMFORT', right: r }, t); w.draw(true, t); most = Math.max(most, live.size); });
+    assert.ok(most <= 45, 'every page in turn, three times: at most ' + most + ' layers at once');
+    w.take({ kmh: 50, right: pw(0, 850) }, 30000); w.draw(true, 30000);
+    assert.ok(w.right.gauge && Object.keys(w.right.pages).sort().join() === 'power,tyres', 'power again: it and the next page (tyres) alone');
+}
+console.log('ok   vitals: the speed, the pages of the right side (one made at a time), hidden when stale or with no live map');

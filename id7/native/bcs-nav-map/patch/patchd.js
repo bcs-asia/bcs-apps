@@ -2640,7 +2640,7 @@ function rebootCmd(sock) {
  * remount lock; busy is set before anything asynchronous, so no second
  * operation or reboot starts meanwhile. Without the lock within
  * OP_LOCK_WAIT_MS it gives up and writes nothing. */
-function operate(target, label, fn) {
+function operate(target, label, fn, after) {   /* after: called once it is over (BCS NAV 1.8.19) */
     busy = target;
     if (target === 'aa') status(null, { reason: label }); else status({ reason: label });
     lock.acquire(OP_LOCK_WAIT_MS, function (got) {
@@ -2650,6 +2650,7 @@ function operate(target, label, fn) {
             log(label + ': ' + why);
             if (target === 'aa') { aaError = why; status(null, { state: 'error', reason: why }); } else status({ state: 'error', reason: why });
             quitWhenIdle();
+            if (after) after(new Error(why));
             return;
         }
         fn(function (pErr, roErr, activation) {
@@ -2671,6 +2672,7 @@ function operate(target, label, fn) {
                 else status(activation ? { carplay: activation } : {}, null, { fresh: true });
             }
             quitWhenIdle();
+            if (after) after(pErr || roErr || null);
         });
     });
 }
@@ -3058,11 +3060,39 @@ function bcsPower(on, why) {
     log('bcs-power ' + (on ? 'on' : 'off') + ' (' + why + '): ' + r.steps.join('; '));
     return r;
 }
+/* BCS NAV 1.8.19: turned off, the cluster went back to BMW's for 2-3 s and then the phone's map came back: the patched
+ * CarPlay (and Android Auto) in memory kept sending it to the cluster without BCS NAV's services. Off now also takes the
+ * map patches off at once (carplay restarted as it ships: the phone reconnects within seconds), noting which were on;
+ * on puts those back (the app's own "CarPlay map" apply: panel high, the media bus). */
+var POWER_PATCHES = process.env.BCS_POWER_PATCHES || '/var/opt/bcs-nav-map/power-off-patches.json';
+function patchOn(t) { var rec = inmem.readRecord(t.name); return !!rec && rec.enabled !== false; }
+function bcsPowerPatches(on, done) {
+    if (busy || quitting || rebooting) { log('bcs-power: the map patches left as they are (' + (busy || 'stopping') + ')'); done(); return; }
+    if (!on) {
+        var had = { carplay: patchOn(CP), aa: patchOn(AA) };
+        try { fs.writeFileSync(POWER_PATCHES, JSON.stringify(had) + '\n'); } catch (e) { log('bcs-power: ' + e.message); }
+        var aaOff = function () { if (!had.aa) { done(); return; } operate('aa', 'reverting', function (cb) { aaRevert(false, false, cb); }, function () { done(); }); };
+        if (had.carplay) operate('carplay', 'reverting', function (cb) { inmemRevert(CP, false, false, cb); }, aaOff); else aaOff();
+        return;
+    }
+    var was = null;
+    try { was = JSON.parse(fs.readFileSync(POWER_PATCHES, 'utf8')); } catch (e) {}
+    try { fs.unlinkSync(POWER_PATCHES); } catch (e) {}
+    if (!was) { done(); return; }
+    var hu = headUnit.refused();
+    var aaOn = function () { if (!was.aa || hu) { done(); return; } operate('aa', 'applying', aaEnable, function () { done(); }); };
+    if (was.carplay && !hu) operate('carplay', 'applying', function (cb) {
+        inmemApply(CP, planArgs('high', 'avb'), false, function (e, r, a, conflict, why) { cb(e || (conflict || why ? new Error(conflict || why) : null), r, a); });
+    }, aaOn); else aaOn();
+}
 function bcsPowerCmd(msg, sock) {
     if (msg.on !== 0 && msg.on !== 1) { reply(sock, { ev: 'bcs-power-reply', ok: false, on: !bcsPowerOff(), reason: 'on must be 0 or 1' }); return; }
-    var r = bcsPower(msg.on === 1, 'the app');
+    var on = msg.on === 1;
+    if (!on) bcsPowerPatches(false, function () {});   /* first: the map off the cluster at once */
+    var r = bcsPower(on, 'the app');
     reply(sock, { ev: 'bcs-power-reply', ok: !r.error, on: !bcsPowerOff(), reason: r.error || '' });
     status();
+    if (on) bcsPowerPatches(true, function () { status(); });
 }
 
 function takeOver() {

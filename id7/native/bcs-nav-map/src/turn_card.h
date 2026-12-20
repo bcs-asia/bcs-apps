@@ -75,11 +75,15 @@ struct Maneuver {
     std::string arrival;    /* the arrival time at the destination, "HH:MM"; "" none */
     std::string remaining;  /* the time left to it, "12 min", "1 h 05"; only with arrival */
     std::string dist_left;  /* BCS NAV: the distance left to it, "18 km", "850 m"; "" not known (arrival.h) */
+    /* BCS NAV 1.8.19: the row under Waze's card as it shows (its lanes, or "and then" and the turn after): an ink mask
+     * lanes_w x kLaneRows (hud_maparrow.h read_card_band); empty: none. On the HUD's card under the road. */
+    std::vector<uint8_t> lanes;
+    unsigned lanes_w = 0;
 
     bool operator==(const Maneuver &o) const
     {
         return kind == o.kind && exit_deg == o.exit_deg && clockwise == o.clockwise && exit_no == o.exit_no && distance == o.distance && road == o.road &&
-               arrival == o.arrival && remaining == o.remaining && dist_left == o.dist_left;
+               arrival == o.arrival && remaining == o.remaining && dist_left == o.dist_left && lanes_w == o.lanes_w && lanes == o.lanes;
     }
     bool operator!=(const Maneuver &o) const { return !(*this == o); }
 };
@@ -118,6 +122,7 @@ void render_eta_strip(const Maneuver &m, std::vector<uint8_t> *rgba);
 /* BCS NAV 1.7.0: the head-up display's card, kTurnCardW x kTurnCardH RGBA, its content in the left kHudW pixels: the
  * arrow, then two lines: the distance with the arrival time at the right end, and the road under them (no road: the
  * arrival time there). No plate, frame or bar: on the windscreen every lit line is in the view of the road. */
+const unsigned kLaneRows = 30;   /* 1.8.19: Maneuver::lanes' height (hud_maparrow.h kLaneH) */
 const unsigned kHudW = 300;   /* 1.8.2: the arrival time, the time and the distance left on a line of their own at the foot */
 /* 1.8.3: all of it against the right end (x kHudW), and the arrival line in the last kHudEtaH rows (*eta_h; 0: none), so
  * bcs-nav-d can put it in the HUD's bottom right corner, beside the car's speed. */

@@ -1,5 +1,26 @@
 # Changelog
 
+## BCS NAV 1.8.19 (bcs-nav-map 0.21.14, bcs-nav-d 0.11.18, bcs-nav-render 0.10.1)
+
+- Waze's time left and distance left on long trips: from an hour on Waze writes "2:38 hrs", which was not read, and
+  the km went with it. Both read now ("2 h 38", "249 km"); the km also when the time left is not read.
+- Turn off: the cluster went back to BMW's for 2-3 s and then the phone's map came back (the patched CarPlay kept
+  sending it). Turning off now also takes the CarPlay and Android Auto map patches off at once (CarPlay restarts as it
+  ships; the phone reconnects within seconds); turning on puts back the ones that were on.
+- HUD: the row under Waze's card (its lane arrows, or "and then" and the turn after) copied under the road on the HUD's
+  card, as Waze shows it: the lanes to take white, the others grey. Only while Waze's card shows; Google Maps not yet.
+- The right side: the page the BC button brings next is made ahead too (1.8.18 made it only when chosen, so it came
+  slowly); two pages at most, still well under bcs-nav-render's 64 layers with the ETA.
+- Not tested on a car. The lane row was tested only on a picture made to look like Waze's (no screen capture of it yet).
+
+## BCS NAV 1.8.18 (bcs-nav-map 0.21.13, bcs-nav-d 0.11.17, bcs-nav-render 0.10.1)
+
+- The ETA is back on the cluster and the HUD (gone since 1.8.16). bcs-nav-d made all five right-side pages ahead of time
+  (1.8.14 power, tyres and media; 1.8.16 added G-force and trip): 67 layers with the speed and the cards, past
+  bcs-nav-render's 64 a client, so the ETA strip and the HUD's arrival line, made last, were refused. Now only the page
+  the driver has is made ahead; another page is made when chosen and the one left is dropped (about 23 layers in all).
+- Not tested on a car. Choosing another right-side page now builds it then (a moment), instead of having it ready.
+
 ## BCS NAV 1.8.17 (bcs-nav-map 0.21.13, bcs-nav-d 0.11.16, bcs-nav-render 0.10.1)
 
 - The right side: the total mileage whole (its sixth digit was cut off).

@@ -117,7 +117,7 @@ class Vitals {
     prepare(on, now) {
         if (on && !this.layers && !this.make()) return;
         if (!this.layers) return;
-        if (on) { if (!this.madeAt) this.madeAt = now; this.right.prepare(); }
+        if (on) { if (!this.madeAt) this.madeAt = now; this.right.prepare(this.v && this.v.right ? this.v.right.page : 'power'); }
         if (this.cr.preload && this.loaded !== on) { this.loaded = on; this.cr.set(this.layers.backL, { preload: on ? 1 : 0 }); }
     }
 

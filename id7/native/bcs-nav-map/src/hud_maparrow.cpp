@@ -861,8 +861,10 @@ std::string parse_remaining(const std::string &text)
     static const std::regex m_only("^\\s*([0-9]{1,3})\\s*(?:min|\u5206)");
     /* 1.8.6: Chinese: "1 \u5c0f\u65f6 5 \u5206\u949f": the hours' own characters are not read, so only that something stands there */
     static const std::regex zh_hm("^\\s*([0-9]{1,2})[^0-9]{2,16}([0-9]{1,2})\\s*\u5206");
+    /* 1.8.19: Waze from an hour on: "2:38 hrs" (its colon read as ':', '?', '.' or not at all) */
+    static const std::regex hcolon("^\\s*([0-9]{1,2})\\s*[:?.]?\\s*([0-9]{2})\\s*h(?:r|rs|our|ours)?\\b");
     std::smatch m;
-    if (std::regex_search(text, m, hm) || std::regex_search(text, m, zh_hm)) {
+    if (std::regex_search(text, m, hm) || std::regex_search(text, m, zh_hm) || std::regex_search(text, m, hcolon)) {
         const int h = std::atoi(m[1].str().c_str()), mi = std::atoi(m[2].str().c_str());
         if (mi > 59) return "";
         char b[32];
@@ -914,14 +916,95 @@ EtaReading read_eta(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p
             if (crop(y, w, h, r, &g)) {
                 const std::string t = rec.read_text(g);
                 e.remaining = parse_remaining(t);
-                e.dist_left = e.remaining.empty() ? "" : parse_dist_left(t);
-                if (!e.remaining.empty())
+                e.dist_left = parse_dist_left(t);   /* 1.8.19: the km even when the time left is not read */
+                if (!e.remaining.empty() || !e.dist_left.empty())
                     break;
             }
         }
         break;
     }
     return e;
+}
+
+bool read_card_band(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p, std::vector<uint8_t> *mask, unsigned *mw)
+{
+    mask->clear();
+    *mw = 0;
+    if (!y || !p.found() || p.width < 100 || p.left < 0 || p.left + p.width > (int)w)
+        return false;
+    const float s = p.width / 522.0f;
+    /* the sides, inside the rounded corners (their radius about 24 px at 522) */
+    const int xl = p.left + (int)std::lround(34 * s), xr = p.left + p.width - 1 - (int)std::lround(34 * s);
+    auto at = [&](int x, int yy) -> int { return y[(size_t)yy * w + x]; };
+    auto side = [&](int yy) -> int {   /* the mean of 5 px on each side, -1 when the two differ by more than 10 */
+        int a = 0, b = 0;
+        for (int k = 0; k < 5; k++) a += at(xl + k, yy), b += at(xr - k, yy);
+        a /= 5, b /= 5;
+        return std::abs(a - b) <= 10 ? (a + b) / 2 : -1;
+    };
+    /* down the black body from row 30 (the top band locate_card found) */
+    int yy = p.top + (int)std::lround(30 * s);
+    const int body_min = (int)std::lround(60 * s);
+    int body = 0;
+    for (; yy < (int)h; yy++, body++) {
+        const int v = side(yy);
+        if (v < 0 || v > 30) break;
+    }
+    if (body < body_min || yy >= (int)h)
+        return false;
+    /* the band: past an edge of at most 3 rows, its grey steady */
+    int start = -1, bg = -1;
+    for (int k = 0; k < 4 && yy + k < (int)h; k++) {
+        const int v = side(yy + k);
+        if (v >= 31 && v <= 110) { start = yy + k; bg = v; break; }
+    }
+    if (start < 0)
+        return false;
+    int end = start;
+    while (end < (int)h) {
+        const int v = side(end);
+        if (v < 0 || std::abs(v - bg) > 10) break;
+        end++;
+    }
+    const int bh = end - start, lo = (int)std::lround(24 * s), hi = (int)std::lround(130 * s);
+    if (bh < lo || bh > hi)
+        return false;
+    /* its ink: brighter than the band by more than 30 */
+    const int x0 = p.left + (int)std::lround(8 * s), x1 = p.left + p.width - (int)std::lround(8 * s);
+    const int bw = x1 - x0;
+    std::vector<uint8_t> ink((size_t)bw * bh, 0);
+    int l = bw, r = -1, t = bh, b = -1;
+    size_t n = 0;
+    for (int j = 0; j < bh; j++)
+        for (int i = 0; i < bw; i++) {
+            const int d = at(x0 + i, start + j) - bg - 30;
+            if (d <= 0) continue;
+            const int v = std::min(255, d * 255 / std::max(40, 220 - bg));
+            ink[(size_t)j * bw + i] = (uint8_t)v;
+            if (v > 60) { n++; l = std::min(l, i); r = std::max(r, i); t = std::min(t, j); b = std::max(b, j); }
+        }
+    if (r < 0 || n < (size_t)(bw * bh) / 400 || b - t + 1 < (int)std::lround(8 * s))
+        return false;
+    /* trimmed to the ink with 2 px round it, kLaneH high (the band's own height scaled), at most kLaneMaxW wide */
+    l = std::max(0, l - 2), r = std::min(bw - 1, r + 2);
+    const float k = (float)kLaneH / bh;
+    unsigned ow = (unsigned)std::lround((r - l + 1) * k);
+    float kx = k;
+    if (ow > kLaneMaxW) ow = kLaneMaxW, kx = (float)ow / (r - l + 1);
+    if (!ow) return false;
+    mask->assign((size_t)ow * kLaneH, 0);
+    for (unsigned oy = 0; oy < kLaneH; oy++)
+        for (unsigned ox = 0; ox < ow; ox++) {
+            /* a box filter over the source pixels this one covers */
+            const int sy0 = (int)(oy / k), sy1 = std::max(sy0 + 1, (int)((oy + 1) / k));
+            const int sx0 = l + (int)(ox / kx), sx1 = std::max(sx0 + 1, l + (int)((ox + 1) / kx));
+            unsigned sum = 0, cnt = 0;
+            for (int j = sy0; j < sy1 && j < bh; j++)
+                for (int i = sx0; i < sx1 && i <= r; i++) sum += ink[(size_t)j * bw + i], cnt++;
+            (*mask)[(size_t)oy * ow + ox] = cnt ? (uint8_t)(sum / cnt) : 0;
+        }
+    *mw = ow;
+    return true;
 }
 
 }  // namespace woc
