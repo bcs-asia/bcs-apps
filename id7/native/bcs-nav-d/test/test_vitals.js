@@ -3,7 +3,7 @@
 const assert = require('assert');
 const { Vitals, loadFonts, linePixels, PLACES } = require('../vitals.js');
 const F = loadFonts();
-assert.ok(F.text.glyphs.size >= 70 && F.text.sdf === 8 && F.digits.glyphs.size === 12, 'the fonts: the text\'s, the ten digits, point and minus');
+assert.ok(F.text.glyphs.size >= 70 && F.text.sdf === 8 && F.digits.glyphs.size === 18, 'the fonts: the text\'s, the ten digits, point and minus, the gears\' letters');
 assert.strictEqual(F.digits.measure('111', 56).width, F.digits.measure('888', 56).width, 'every digit as wide: the speed does not jump');
 const L = PLACES.left;
 assert.ok(F.digits.measure('288', L.speed.h).width <= L.speed.w && F.text.measure('km/h', L.unit.h).width <= L.unit.w, 'the speed fits');
@@ -71,6 +71,7 @@ const G = require('../gauges.js');
     assert.deepStrictEqual([G.hpSteps(600).n, G.hpSteps(900).n, G.hpSteps(1200).n, G.hpSteps(1200).label(6)], [6, 9, 6, '12']);
 }
 assert.deepStrictEqual(require('../clusterd.js').speedsIn('{"a":"statusDisplayedSpeed","b":{"speedVehicle":1},"c":"statusDisplayedSpeed","d":"x"}'), ['speedVehicle', 'statusDisplayedSpeed']);
+const M1 = require('../../../apps/bcs_nav/model.js'), trip1 = () => ({ page: 'trip', rows: [['8', 'L'], ['1', 'km'], ['2', 'km']] });
 const ops = [];
 let next = 1;
 const cr = {
@@ -186,7 +187,7 @@ assert.ok(ops.length === 5 && ops.every((o) => o.o.x + o.o.w <= 520), 'ACC: the 
         return { w: w, has: has };
     };
     const a = go(true), made = () => ops.filter((o) => ['font', 'image', 'text', 'effect'].includes(o.op));
-    assert.ok(a.has('preload', 1) === 1 && made().filter((o) => o.op === 'effect').length === 4 && made().every((o) => !o.o.visible) && seen(1) === 0, 'ahead: the chosen page (power) made once, nothing shows');
+    assert.ok(a.has('preload', 1) === 1 && made().filter((o) => o.op === 'effect').length === 5 && made().every((o) => !o.o.visible) && seen(1) === 0, 'ahead: the chosen page (power) made once, nothing shows');
     const n = made().length;
     a.w.take(Object.assign({ kmh: null, mode: 'COMFORT' }, { right: pw(0, 850) }), 9000); a.w.draw(true, 9000);
     assert.ok(made().slice(n).every((o) => !o.o.visible) && texts().includes('--') && texts().includes('COMFORT') && seen(1) > 8 && !a.has('others_fps', 15), 'the map there: only shown (1.8.19: the next page made ahead, hidden); no speed yet: the rest all the same');
@@ -206,10 +207,69 @@ assert.ok(ops.length === 5 && ops.every((o) => o.o.x + o.o.w <= 520), 'ACC: the 
     let most = 0;
     const pages = [pw(0, 850), { page: 'tyres', unit: 'bar', t: [['2.4', '30\u00b0C', 0], ['2.4', '30\u00b0C', 0], ['2.5', '31\u00b0C', 0], ['2.5', '31\u00b0C', 0]] },
         { page: 'media', title: 'x', artist: 'y', pos: 1, dur: 9 }, { page: 'gforce', x: 0.1, y: 0.2, g: 0.2, max: 0.5 },
-        { page: 'trip', rows: [['8.1', 'l/100km'], ['420', 'km'], ['123456', 'km']] }, { page: 'empty' }];
+        { page: 'trip', rows: [['8.1', 'l/100km'], ['420', 'km'], ['123456', 'km']] }, { page: 'gear', gear: 'D4' }, { page: 'empty' }];
     for (let round = 0; round < 3; round++) pages.forEach((r, i) => { const t = 20000 + round * 1000 + i * 100; w.take({ kmh: 50, mode: 'COMFORT', right: r }, t); w.draw(true, t); most = Math.max(most, live.size); });
     assert.ok(most <= 45, 'every page in turn, three times: at most ' + most + ' layers at once');
     w.take({ kmh: 50, right: pw(0, 850) }, 30000); w.draw(true, 30000);
     assert.ok(w.right.gauge && Object.keys(w.right.pages).sort().join() === 'power,tyres', 'power again: it and the next page (tyres) alone');
+}
+{   // 1.8.20: the car's photo (2026-12-20): a page dropped and made again has its units after its numbers, every time
+    let n4 = 1; const at = new Map(), said = new Map(), c4 = Object.assign({}, cr);
+    ['image', 'text', 'effect', 'asset', 'font'].forEach((k) => { c4[k] = (o) => { at.set(n4, o && o.x); return n4++; }; });
+    c4.set = (ref, o) => { if (o.x !== undefined) at.set(ref, o.x); };
+    c4.setText = (ref, t) => { said.set(ref, t); return true; };
+    c4.drop = (ref) => { at.delete(ref); said.delete(ref); };
+    const w = new Vitals(c4, () => {});
+    const trip = { page: 'trip', rows: [['12.4', 'L/100 km'], ['767', 'km'], ['137021', 'km']] };
+    const tyre = { page: 'tyres', unit: 'bar', t: [0, 1, 2, 3].map(() => ['2.4', '30\u00b0C', 1]) };
+    let T = 40000; const go = (r) => { T += 100; w.take({ kmh: 91, right: r }, T); w.draw(true, T); return w.right.pages[r.page]; };
+    for (let round = 0; round < 3; round++) {
+        const L = go(trip);
+        [0, 1, 2].forEach((i) => assert.ok(at.get(L['u' + i].ref) >= RS.ROWS.x + F.digits.measure(trip.rows[i][0], RS.ROWS.value).width + 11, 'round ' + round + ': ' + trip.rows[i][1] + ' after ' + trip.rows[i][0]));
+        go({ page: 'empty' }); go({ page: 'media', title: 'x', artist: 'y', pos: 1, dur: 9 });
+        const P = go(pw(0, 850)); assert.ok(at.get(P.dOil.ref) >= RS.P.oil.x + F.digits.measure('104', RS.P.oil.h).width - 1, 'the oil\'s degree sign');
+        const Y = go(tyre); [1, 3].forEach((i) => assert.ok(at.get(Y['d' + i].ref) > at.get(Y['c' + i].ref) + F.digits.measure('30', 22).width, 'the tyres\' too'));
+        go({ page: 'gforce', x: 0, y: 0, g: 0, max: 0 });
+    }
+    // the gear page
+    const S = (g) => { const L = go({ page: 'gear', gear: g }); assert.strictEqual(Object.keys(L).sort().join(), 'dark,gear,line', 'the gear and the line, no word'); return said.get(L.gear.ref); };
+    assert.deepStrictEqual(['P', 'R', 'N', 'D4', 'S3', 'M2', 'D', ''].map(S), ['P', 'R', 'N', 'D4', 'S3', 'M2', 'D', '--']);
+    assert.deepStrictEqual(['D0', 'X', 'P1', 'M10', 4].map((g) => RS.clean({ page: 'gear', gear: g }).gear), ['', '', '', 'M10', '']);
+    const l = PLACES.left.line, m = RS.GEAR.line;
+    assert.ok(m.y === l.y && m.w === l.w && m.x === 1920 - l.x - l.w && RS.GEAR.gear.y === PLACES.left.speed.y && RS.GEAR.gear.h === PLACES.left.speed.h, 'the speed\'s mirror image');
+    assert.ok(F.digits.measure('M10', 56).width < RS.GEAR.gear.w && Array.from('PRNDSM').every((k) => F.digits.glyphs.has(k.charCodeAt(0))), 'every letter there');
+}
+{   // 1.8.21: the power page: the left side a gauge too, its top and unit the driver's, its colour the driving mode's
+    const { GAUGE } = require('../vitals.js'); let n5 = 1; const L5 = new Map(), uni = [], pix = [];
+    const c5 = Object.assign({}, cr);
+    ['image', 'text', 'effect', 'asset', 'font'].forEach((k) => { c5[k] = (o) => { L5.set(n5, Object.assign({ k: k }, o)); return n5++; }; });
+    c5.set = (ref, o) => Object.assign(L5.get(ref), o); c5.setText = (ref, t) => { L5.get(ref).s = t; return true; }; c5.drop = (ref) => L5.delete(ref);
+    c5.uniform = (ref, name, v) => uni.push([ref, name, v]); c5.pixels = (ref) => { pix.push(ref); return true; };
+    const w = new Vitals(c5, () => {}); let T = 50000;
+    const go = (o, r) => { T += 100; w.take(Object.assign({ kmh: 165, unit: 'km/h', max: 330, gear: 'D4', mode: 'COMFORT', right: r || pw(100, 2000) }, o), T); w.draw(true, T); };
+    const on = (k) => L5.get(w.refOf(w.layers[k])).visible === 1, said = (k) => L5.get(w.layers[k].ref).s, at = (k) => { const l = L5.get(w.refOf(w.layers[k])); return [l.x, l.y]; };
+    go();
+    assert.ok(['gDark', 'gBar', 'gSpeed', 'gUnit', 'gGear', 'lineL', 'mode'].every(on) && !['backL', 'speed', 'unit'].some(on), 'the gauge in the plain speed\'s place');
+    assert.deepStrictEqual([said('gSpeed'), said('gUnit'), said('gGear'), said('mode'), at('mode')], ['165', 'km/h', 'D4', 'COMFORT', [GAUGE.mode.x, GAUGE.mode.y]]);
+    const bar = w.layers.gBar, last = (ref, name) => uni.filter((u) => u[0] === ref && u[1] === name).pop()[2];
+    w.frame(T + 5000); assert.ok(Math.abs(last(bar, 'u_at')[0] - 0.5) < 1e-9 && last(bar, 'u_n')[0] === 11, '165 of 330: half way; a number each 30');
+    const hp = w.right.pages.power.hp, rgbOf = (ref) => last(ref, 'u_c2').map((x) => Math.round(x * 255));
+    assert.deepStrictEqual([rgbOf(bar), rgbOf(hp)], [G.TONES.comfort[2], G.TONES.comfort[2]], 'comfort: orange, all three');
+    go({ mode: 'SPORT PLUS' }); w.frame(T + 200); const mid = rgbOf(bar); assert.ok(mid[1] < 78 && mid[1] > 58, 'on its way'); w.frame(T + 500);
+    assert.deepStrictEqual([rgbOf(bar), rgbOf(hp), rgbOf(w.right.pages.power.rpm)], [G.TONES.sport[2], G.TONES.sport[2], G.TONES.sport[2]], 'sport: red');
+    const q = uni.length; w.frame(T + 9000); w.frame(T + 9100); assert.strictEqual(uni.length, q, 'at rest: nothing sent');
+    go({ mode: 'ECO PRO' }); w.frame(T + 500); assert.deepStrictEqual(rgbOf(bar), G.TONES.eco[2], 'eco: blue');
+    const pn = pix.length; go({ kmh: 60, unit: 'mph', max: 200, mode: 'ECO PRO' }); w.frame(T + 900);
+    assert.ok(said('gUnit') === 'mph' && pix.length === pn + 1 && last(bar, 'u_n')[0] === 10 && Math.abs(last(bar, 'u_at')[0] - 0.3) < 1e-9, 'miles, up to 200: its words drawn once');
+    go({ kmh: 999, max: 5 }); go({ kmh: 399, max: 330 }); w.frame(T + 900); assert.strictEqual(last(bar, 'u_at')[0], 1, 'past its top: full');
+    go({}, trip1()); assert.ok(!['gDark', 'gBar', 'gSpeed', 'gUnit', 'gGear'].some(on) && ['backL', 'speed', 'unit', 'lineL', 'mode'].every(on), 'another page: the plain speed');
+    assert.deepStrictEqual([at('mode'), at('lineL')], [[PLACES.left.mode.x, PLACES.left.mode.y], [PLACES.left.line.x, PLACES.left.line.y]], 'in its own place');
+    go({ mode: 'SPORT' }, trip1()); go({ mode: 'SPORT' }); assert.deepStrictEqual(rgbOf(w.right.pages.power.hp), G.TONES.sport[2], 'changed while away: right when it comes');
+    w.place(true); go(); assert.ok(!on('gBar') && on('speed'), 'ACC: the map is there: no gauge'); w.place(false); go(); assert.ok(on('gBar'));
+    w.draw(false, T); assert.ok(!['gBar', 'gSpeed', 'mode', 'lineL'].some(on), 'the map off: hidden');
+    M1.CHOICES.spd_max.forEach((m) => { const s = G.speedSteps(m[0]); assert.ok(s.n <= 11 && s.label(s.n) === String(m[0]), 'a scale for ' + m[0]); });
+    M1.CHOICES.spd_max.forEach((m) => assert.ok(m[0] >= 100 && m[0] <= 400));
+    ['SPORT INDIVIDUAL', 'COMFORT INDIVIDUAL', 'ECO PRO INDIVIDUAL'].forEach((m) => assert.ok(F.bold.measure(m, GAUGE.mode.h).width <= GAUGE.mode.w, m + ' fits'));
+    assert.ok(!/\bu_(mvp|mv|m|v|p|normal)\b|NaN|undefined/.test(G.SPEED_FS + G.BAR_FS));
 }
 console.log('ok   vitals: the speed, the pages of the right side (one made at a time), hidden when stale or with no live map');

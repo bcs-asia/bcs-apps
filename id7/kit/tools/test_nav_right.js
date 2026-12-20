@@ -196,6 +196,21 @@ function png(n, c) {
     assert.deepStrictEqual(one.now().rows, [['12.3', 'L/100 km'], ['412', 'km'], ['48213', 'km']]);
     assert.deepStrictEqual([[100, 4], [250, 3], [4095, 1], [100, 7]].map((q) => R.consumptionOf(q[0], q[1])), [['10.0', 'km/L'], ['25.0', 'mpg'], null, null]);
     one.choose('nope', 'x'); assert.strictEqual(one.page, 'trip', 'an unknown page: no change');
+    // 1.8.20: the gear, shown as soon as the car says it
+    one.next('BC button'); assert.deepStrictEqual(one.now(), { page: 'gear', gear: '' }, 'nothing said yet');
+    let told = 0; one.onReading = () => { told++; };
+    const box = H['de.bmw.infrastructure.VehicleInformation'], md = H['de.bmw.infotainment.misc.MDrive'];
+    const drive = (s, g, o) => { box.statusGearboxDrive(Object.assign({ statusActualStageDrive: s, statusActualGearDrive: g }, o)); return one.now().gear; };
+    assert.deepStrictEqual([drive('P', 'N_OR_P'), drive('R', 'R'), drive('N', 'N_OR_P'), drive('D', 'G1'), drive('D', 'G8'), drive(4, 6), drive(1, 2)], ['P', 'R', 'N', 'D1', 'D8', 'D4', 'P']);
+    assert.strictEqual(told, 7, 'each at once');
+    drive('D', 'G2'); md.dataDisplayGearbox({ displayProgramGearbox: 'M_MINUS_PROGRAMM' }); assert.strictEqual(one.now().gear, 'M2');
+    md.dataDisplayGearbox({ displayProgramGearbox: 1 }); assert.strictEqual(one.now().gear, 'S2');
+    assert.strictEqual(drive('P', 'N_OR_P'), 'P', 'parked in a program: P');
+    md.dataDisplayGearbox({ displayProgramGearbox: 0 }); assert.strictEqual(drive('D', 'G3'), 'D3');
+    assert.deepStrictEqual([drive('D', 'G3', { statusGearboxProgram: 'SPORT' }), drive('D', 'G3', { statusSelectorLever: 'MANUELL' }), drive('D', 'G3')], ['S3', 'M3', 'D3'], 'a program in the gearbox\'s own message, and gone with it');
+    box.DataPowerTrain2({ statusGearSelectionDrive: 9 }); assert.strictEqual(one.now().gear, 'D5');
+    box.DataPowerTrain2({ statusGearSelectionDrive: '_2' }); assert.strictEqual(one.now().gear, 'D2');
+    box.DataPowerTrain2({ statusGearSelectionDrive: 15 }); drive('?', 99); assert.strictEqual(one.now().gear, 'D2', 'not known: the last kept');
     one.next('BC button'); assert.deepStrictEqual(one.now(), { page: 'empty' });
     await new Promise((f) => setTimeout(f, 500));
     assert.strictEqual(new R.Right(ctx, null, settings, { active: () => false }).page, 'empty', 'the next start: what the driver chose');

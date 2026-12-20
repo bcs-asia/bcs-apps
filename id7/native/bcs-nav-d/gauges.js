@@ -11,7 +11,9 @@
  * 1.8.10: the scale's number the reading has reached is white and half as big again, growing and shrinking with the
  * reading; the readout under a bar is the white line's, counted by the shader, so it changes with every picture.
  * 1.8.11: u_v and u_m are the renderer's own names (its matrices), so the car refused the gauges: u_val and u_high.
- * The red bar is the reading; the white line is the highest one, which stays and then goes down to it (right.js Hold).
+ * 1.8.21: the speed's bar at the left (SPEED): the right ones turned round (leaning left) and a sixth bigger, no readout of its
+ * own (vitals.js writes it); and the bars' colour follows the driving mode (Tone): orange, sport red, eco blue.
+ * The bar is the reading; the white line is the highest one, which stays and then goes down to it (right.js Hold).
  */
 'use strict';
 
@@ -54,12 +56,25 @@ class Mask {
  * 1.8.10: their readouts are in the picture too (the foot); 1.8.13: in the middle under the bar, clear of the scale's 0 */
 const BARS = { y0: 236, y1: 472, th: 44, hp: 1228, rpm: 1346, left: 46, top: 28, foot: 66, w: 286 };
 const TEMPS = { y0: 312, y1: 432, th: 11, oil: 1522, water: 1622, left: 46, top: 10, foot: 10, w: 124, lo: 50, hi: 150, hot: 0.85 };
-const highOf = (o) => o.y1 - o.y0 + o.top + o.foot;
+// 1.8.21: the speed's: foot: its right end; left: its picture's room right of that; labels up to three digits
+const SPEED = { y0: 218, y1: 490, th: 52, foot: 692, left: 12, top: 28, bottom: 16, w: 312, flip: true };
+SPEED.x = SPEED.foot + SPEED.left - SPEED.w;
+const highOf = (o) => o.y1 - o.y0 + o.top + (o.bottom || o.foot);
 
 /* the words of a bar, one picture: ten digits for the readout (h NUM.h), the scale's numbers as big as they get (BIG
  * high, ROW a row), the title. The shader takes each from its place and makes the numbers smaller */
 const NUM = { h: 25, w: 26, cw: 28, ch: 30, y: 504 }, BIG = 27, SMALL = 18, CELL = { w: 64, h: 36 }, ROW = 5, TITLE_H = 24;
 const SHEET = { w: 320, h: NUM.ch + 3 * CELL.h + TITLE_H };
+const WIDE = { w: 90, row: 4 }, WIDE_SHEET = { w: 360, h: SHEET.h };   // the speed's: cells for three digits, four a row
+/* the speed's scale, right-aligned in its cells (they stand left of the bar); its title */
+function speedMask(F, title, n, label) {
+    const p = new Mask(WIDE_SHEET.w, WIDE_SHEET.h);
+    for (let i = 0; i <= n; i++) p.text(F.digits, label(i), (i % WIDE.row + 1) * WIDE.w - 2, NUM.ch + Math.floor(i / WIDE.row) * CELL.h + (CELL.h - BIG) / 2, BIG, 1);
+    p.text(F.text, title, WIDE_SHEET.w / 2, NUM.ch + 3 * CELL.h + 2, 20, 0);
+    return p.px;
+}
+/* its steps: twenties, thirties or forties, at most 11 */
+function speedSteps(max) { const by = [20, 30, 40].find((s) => max % s === 0 && max / s <= 11) || max / 10; return { n: Math.round(max / by), label: (i) => String(Math.round(i * by)) }; }
 function barMask(F, title, n, label) {
     const p = new Mask(SHEET.w, SHEET.h);
     for (let i = 0; i < 10; i++) p.text(F.digits, String(i), i * NUM.cw + NUM.cw / 2, 2, NUM.h, 0);
@@ -93,39 +108,46 @@ const head = (o) => [
     'float cv(float d) { return clamp(d + 0.5, 0.0, 1.0); }',
     'vec4 ov(vec4 b, vec3 c, float a) { return vec4(c * a, a) + b * (1.0 - a); }',
 ];
-const BAR_FS = head(BARS).concat([
+/* a bar's: o its place, S its words' picture, C their cells {w, row}. p: the picture's own pixel; g: the bar's, for a flipped one
+ * turned round, so one drawing serves both */
+const barFs = (o, S, C) => head(o).concat([
+    'uniform vec3 u_c0;',
+    'uniform vec3 u_c1;',
+    'uniform vec3 u_c2;',
     'uniform vec2 u_at;',
     'uniform float u_n;',
     'uniform vec4 u_num;',
-    'float sheet(vec2 at) { return texture2D(u_mask, at / vec2(' + f1(SHEET.w) + ', ' + f1(SHEET.h) + ')).r; }',
+    'float sheet(vec2 at) { return texture2D(u_mask, at / vec2(' + f1(S.w) + ', ' + f1(S.h) + ')).r; }',
     'float in2(vec2 a, vec2 size) { vec2 q = step(vec2(0.0), a) * step(a, size); return q.x * q.y; }',
     'void main() {',
-    '    vec2 p = v_uv * vec2(' + f1(BARS.w) + ', ' + f1(highOf(BARS)) + ');',
+    '    vec2 p = v_uv * vec2(' + f1(o.w) + ', ' + f1(highOf(o)) + '), g = ' + (o.flip ? 'vec2(' + f1(o.w) + ' - p.x, p.y)' : 'p') + ';',
+    '    vec3 ink = mix(u_c1, u_c2, 0.5), pale = mix(ink, vec3(1.0), 0.3);',
     '    float v = clamp(u_at.x, 0.0, 1.0), m = clamp(max(u_at.x, u_at.y), 0.0, 1.0);',
-    '    float U = p.x - LEFT - (Y1 - p.y) * SL, cut = Y1 - H * v, lit = cv(p.y - cut), t = (p.y - Y0) / H;',
+    '    float U = g.x - LEFT - (Y1 - p.y) * SL, cut = Y1 - H * v, lit = cv(p.y - cut), t = (p.y - Y0) / H;',
     '    float inside = min(cv(min(U, TH - U) * K), cv(min(p.y - Y0, Y1 - p.y)));',
-    '    vec4 c = ov(vec4(0.0), mix(' + rgb([70, 8, 18]) + ', mix(' + rgb([205, 14, 34]) + ', ' + rgb([255, 58, 62]) + ', t), lit), inside * mix(0.82, 1.0, lit));',
+    '    vec4 c = ov(vec4(0.0), mix(u_c0, mix(u_c1, u_c2, t), lit), inside * mix(0.82, 1.0, lit));',
     '    float tall = cv(min(p.y - Y0 + 1.0, Y1 - p.y)), xt = LEFT + H * SL;',
     '    float edge = max(max(cv(1.0 - abs(U) * K), cv(3.2 - abs(U - TH - 1.0) * K)) * tall,',
-    '        cv(1.0 - abs(p.y - Y0)) * cv(min(p.x - xt + 18.0, xt + TH + 4.0 - p.x)));',
-    '    c = ov(c, ' + rgb([230, 36, 50]) + ', edge);',
+    '        cv(1.0 - abs(p.y - Y0)) * cv(min(g.x - xt + 18.0, xt + TH + 4.0 - g.x)));',
+    '    c = ov(c, ink, edge);',
     // the step this row is nearest to: its mark in the bar, lit once the reading reaches it
     '    float i = floor(clamp((Y1 - p.y) / H, 0.0, 1.0) * u_n + 0.5), ty = Y1 - H * i / u_n, tx = LEFT + (Y1 - ty) * SL;',
     '    float on = cv(ty - cut + 1.0), inner = step(0.5, i) * step(i, u_n - 0.5);',
-    '    c = ov(c, mix(' + rgb([235, 50, 62]) + ', ' + rgb([250, 246, 248]) + ', on), 0.95 * inner * cv(1.5 - abs(p.y - ty)) * cv(min(p.x - tx - TH + 13.0, tx + TH - 1.0 - p.x)));',
+    '    c = ov(c, mix(ink, ' + rgb([250, 246, 248]) + ', on), 0.95 * inner * cv(1.5 - abs(p.y - ty)) * cv(min(g.x - tx - TH + 13.0, tx + TH - 1.0 - g.x)));',
     // the numbers of this step and its two neighbours (a big one reaches over its row): how big, from the reading
     '    for (int k = -1; k <= 1; k++) {',
     '        float j = i + float(k), x = v * u_n;',
     '        if (j < -0.5 || j > u_n + 0.5) continue;',
     '        float w = smoothstep(j - 0.45, j - 0.03, x) * (1.0 - smoothstep(j + 0.55, j + 0.97, x));',
     '        float jy = Y1 - H * j / u_n, jx = LEFT + (Y1 - jy) * SL + TH + 14.0;',
-    '        vec2 q = (p - vec2(jx, jy)) / mix(' + f1(SMALL / BIG) + ', 1.0, w) + vec2(2.0, ' + f1(CELL.h / 2) + ');',
-    '        float r = floor(j / ' + f1(ROW) + ' + 0.01), in1 = in2(q, vec2(' + f1(CELL.w) + ', ' + f1(CELL.h) + '));',
-    '        float a = sheet(vec2((j - r * ' + f1(ROW) + ') * ' + f1(CELL.w) + ', ' + f1(NUM.ch) + ' + r * ' + f1(CELL.h) + ') + clamp(q, vec2(0.5), vec2(' + f1(CELL.w - 0.5) + ', ' + f1(CELL.h - 0.5) + ')));',
-    '        c = ov(c, mix(' + rgb([236, 96, 108]) + ', vec3(1.0), w), a * in1);',
+    '        vec2 q = (p - vec2(' + (o.flip ? f1(o.w) + ' - jx' : 'jx') + ', jy)) / mix(' + f1(SMALL / BIG) + ', 1.0, w) + vec2(' + f1(o.flip ? C.w - 2 : 2) + ', ' + f1(CELL.h / 2) + ');',
+    '        float r = floor(j / ' + f1(C.row) + ' + 0.01), in1 = in2(q, vec2(' + f1(C.w) + ', ' + f1(CELL.h) + '));',
+    '        float a = sheet(vec2((j - r * ' + f1(C.row) + ') * ' + f1(C.w) + ', ' + f1(NUM.ch) + ' + r * ' + f1(CELL.h) + ') + clamp(q, vec2(0.5), vec2(' + f1(C.w - 0.5) + ', ' + f1(CELL.h - 0.5) + ')));',
+    '        c = ov(c, mix(pale, vec3(1.0), w), a * in1);',
     '    }',
-    '    vec2 tq = p - vec2(xt + TH * 0.5 + 6.0 - ' + f1(SHEET.w / 2) + ', Y0 - 29.0);',
-    '    c = ov(c, ' + rgb([236, 96, 108]) + ', sheet(vec2(0.0, ' + f1(NUM.ch + 3 * CELL.h) + ') + tq) * in2(tq, vec2(' + f1(SHEET.w) + ', ' + f1(TITLE_H - 1) + ')));',
+    '    vec2 tq = p - vec2(' + (o.flip ? f1(o.w) + ' - (xt + TH * 0.5 + 6.0)' : 'xt + TH * 0.5 + 6.0') + ' - ' + f1(S.w / 2) + ', Y0 - 29.0);',
+    '    c = ov(c, pale, sheet(vec2(0.0, ' + f1(NUM.ch + 3 * CELL.h) + ') + tq) * in2(tq, vec2(' + f1(S.w) + ', ' + f1(TITLE_H - 1) + ')));',
+]).concat(o.flip ? [] : [
     // the readout: the white line's value, its digits from the right, as many as it has, round the middle
     '    float val = floor(m * u_num.x / u_num.y + 0.5) * u_num.y, n = val < 9.5 ? 1.0 : val < 99.5 ? 2.0 : val < 999.5 ? 3.0 : 4.0;',
     '    vec2 nq = vec2(u_num.z + n * ' + f1(NUM.w / 2) + ' - p.x, p.y - ' + f1(NUM.y - BARS.y0 + BARS.top - 2) + ');',
@@ -135,11 +157,13 @@ const BAR_FS = head(BARS).concat([
     '        d = floor(d - 10.0 * floor(d / 10.0 + 0.001) + 0.5);',
     '        c = ov(c, ' + rgb([250, 246, 248]) + ', u_num.w * sheet(vec2(d * ' + f1(NUM.cw) + ' + ' + f1((NUM.cw - NUM.w) / 2) + ' + (k + 1.0) * ' + f1(NUM.w) + ' - nq.x, nq.y)));',
     '    }',
+]).concat([
     '    float my = Y1 - H * m, mx = LEFT + (Y1 - my) * SL;',
-    '    c = ov(c, ' + rgb([250, 246, 248]) + ', cv(2.0 - abs(p.y - my)) * cv(min(p.x - mx + 1.0, mx + TH + 2.0 - p.x)));',
+    '    c = ov(c, ' + rgb([250, 246, 248]) + ', cv(2.0 - abs(p.y - my)) * cv(min(g.x - mx + 1.0, mx + TH + 2.0 - g.x)));',
     '    gl_FragColor = c;',
     '}',
 ]).join('\n');
+const BAR_FS = barFs(BARS, SHEET, { w: CELL.w, row: ROW }), SPEED_FS = barFs(SPEED, WIDE_SHEET, WIDE);
 const TEMP_FS = head(TEMPS).concat([
     'uniform float u_val;',
     'void main() {',
@@ -258,6 +282,37 @@ class Bar {
     scale(k, now) { this.v.scale(k, now); this.m.scale(k, now); this.was = Math.min(1, this.was * k); }
 }
 
+/* 1.8.21: the bars' colour by the driving mode: the unlit part, the lit one's foot and its top. Another mode: there in FADE_MS,
+ * step() as the gauges'; nothing sent at rest */
+const TONES = { sport: [[70, 8, 18], [205, 14, 34], [255, 58, 62]], eco: [[6, 24, 66], [14, 82, 205], [72, 164, 255]], comfort: [[70, 14, 6], [214, 36, 8], [255, 78, 24]] };
+const FADE_MS = 450;
+const toneOf = (mode) => mode[0] === 'S' ? 'sport' : mode[0] === 'E' ? 'eco' : 'comfort';   // (comfort, adaptive, not known: red-orange, 1.8.22; the dials' orange before)
+class Tone {
+    constructor(cr) { this.cr = cr; this.refs = new Set(); this.name = 'comfort'; this.from = this.now = [].concat.apply([], TONES.comfort); this.goal = this.now; this.t0 = 0; this.still = true; }
+
+    add(ref) { this.refs.add(ref); this.send(ref); }
+    drop(ref) { this.refs.delete(ref); }
+    send(ref) { [0, 1, 2].forEach((i) => this.cr.uniform(ref, 'u_c' + i, this.now.slice(i * 3, i * 3 + 3).map((v) => Math.round(v / 255 * 1e4) / 1e4))); }
+
+    /* show: a gauge is up (else the new colour at once, for when it is) */
+    to(mode, now, show) {
+        const name = toneOf(mode || '');
+        if (name === this.name) return;
+        this.name = name; this.from = this.now; this.goal = [].concat.apply([], TONES[name]); this.still = false;
+        this.t0 = show ? now : now - FADE_MS;
+        this.step(now);
+    }
+
+    step(now) {
+        if (this.still) return false;
+        const t = Math.max(0, Math.min(1, (now - this.t0) / FADE_MS)), k = t * t * (3 - 2 * t);
+        this.now = this.goal.map((v, i) => this.from[i] + (v - this.from[i]) * k);
+        this.still = t >= 1;
+        this.refs.forEach((r) => this.send(r));
+        return !this.still;
+    }
+}
+
 /* 1.8.16: the G-force page: rings at each third of max g, a cross, the dot (u_at: to the right and up, 1 at the outer
  * ring), a red ring at the most so far (u_max) */
 const GF = { cx: 1412, cy: 312, r: 120, pad: 16, max: 1.2 };
@@ -308,4 +363,4 @@ class Dot {
 /* the hp scale's labels, hundreds: at most 10 steps */
 function hpSteps(max) { const n = Math.max(1, Math.round(max / 100)), by = n > 10 ? 2 : 1; return { n: Math.round(n / by), label: (i) => String(i * by) }; }
 
-module.exports = { BARS, TEMPS, SL, FALL_MS, BAR_FS, TEMP_FS, highOf, SHEET, NUM, barMask, tempMask, Glide, Needle, Pace, Bar, GF, G_FS, Dot, hpSteps };
+module.exports = { SPEED, SPEED_FS, WIDE_SHEET, speedMask, speedSteps, Tone, TONES, toneOf, FADE_MS, BARS, TEMPS, SL, FALL_MS, BAR_FS, TEMP_FS, highOf, SHEET, NUM, barMask, tempMask, Glide, Needle, Pace, Bar, GF, G_FS, Dot, hpSteps };

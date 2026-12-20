@@ -47,7 +47,7 @@ function fake(sock, hello) {
         const get = (o) => (k) => o[k];
         assert.deepStrictEqual(M.clean(get({})), M.DEFAULTS, 'nothing saved: the defaults');
         assert.deepStrictEqual(M.clean(get({ cluster: 'video', hud: 'x', size: 'full', card: 'off', hud_card: false })),
-            { cluster: 'video', hud: 'off', size: 'full', card: 'off', hud_card: false, ring_inset: 0, sides: false, edge: 'wide', hp_max: 0, vitals: true, hud_pct: 85, hud_x: 0, hud_y: 0 }, 'an unknown value: its default');
+            { cluster: 'video', hud: 'off', size: 'full', card: 'off', hud_card: false, ring_inset: 0, sides: false, edge: 'wide', hp_max: 0, spd_max: 330, spd_unit: 'km/h', vitals: true, hud_pct: 85, hud_x: 0, hud_y: 0 }, 'an unknown value: its default');
         // 1.0.x settings: one source, where it showed
         const old = M.clean(get({ source: 'video', show: 'both' }));
         assert.ok(old.cluster === 'video' && old.hud === 'video', '1.0.x both: each display');
@@ -55,7 +55,8 @@ function fake(sock, hello) {
         assert.strictEqual(M.clean(get({ hud_pct: 12, hud_x: 999 })).hud_pct, 85, 'a size out of range: full');
         assert.strictEqual(M.hudPctStep(0, 1), 85, 'full: no bigger');
         assert.strictEqual(M.hudPctStep(85, -1), 80, 'smaller: 80 %');
-        assert.deepStrictEqual([0, 0.5, 50, 100, null].map(M.dashSpeed), [0, 0, 51, 102, null], 'the speed as BMW shows it');
+        assert.deepStrictEqual([0, 0.5, 50, 100, null].map((v) => M.dashSpeed(v)), [0, 0, 51, 102, null], 'the speed as BMW shows it');
+        assert.deepStrictEqual([0, 0.5, 100, 200].map((v) => M.dashSpeed(v, 'mph')), [0, 0, 63, 127], '1.8.21: in miles');
         assert.deepStrictEqual(M.hudMove(395, 0, 'right'), [400, 0], 'kept within 400 px');
         assert.strictEqual(M.next('cluster', 'map'), 'video');
         assert.strictEqual(M.next('cluster', 'off'), 'map', 'round again');
@@ -128,7 +129,7 @@ function fake(sock, hello) {
     const { Canvas } = require(path.join(hu.kitDir, 'canvas')), { play } = require(path.join(hu.kitDir, 'record'));
     // the words of the page as last drawn (the app draws again only on a change, or once a second)
     let drawn = '';
-    const frame = async () => { strs.length = 0; await hu.loopFn(); if (strs.some((x) => /^NAV$|^NAV · HUD$|Before you start|Locked by BCS/.test(x))) drawn = strs.join(' | '); return drawn; };
+    const frame = async () => { strs.length = 0; await hu.loopFn(); if (strs.some((x) => /^NAV$|^NAV · (HUD|Gauges)$|Before you start|Locked by BCS/.test(x))) drawn = strs.join(' | '); return drawn; };
     const shot = (name) => {
         if (!process.env.SHOTS || !hu.lastCv) return;
         const src = hu.lastCv, c = new Canvas(src.w || 1600, (src.h || 520) + ((disp.place && disp.place.extra) || 0));
@@ -212,6 +213,18 @@ function fake(sock, hello) {
     // no bar of buttons any more: everything on the page
     assert.ok(!JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'bcs_nav', 'app.json'), 'utf8')).screens.some((x) => x.buttons), 'no bar buttons');
     // the HUD page: size and place, to BCS NAV Map (its HUD map) and bcs-nav-d (BCS TUBE, the HUD card)
+    // 1.8.21: the gauges' page: the speed's unit and top, sent with the speed
+    f = await tap('go:gauges');
+    assert.ok(/NAV · Gauges/.test(f) && /Speed gauge goes up to \(km\/h\)/.test(f) && /330/.test(f), 'the gauges\' page: ' + f.slice(0, 300));
+    shot('5-gauges');
+    const vit = () => svc.cmds('vitals').pop();
+    await tap('set:spd_max:280'); await sleep(400);
+    assert.deepStrictEqual([vit().unit, vit().max], ['km/h', 280]);
+    f = await tap('set:spd_unit:mph'); await sleep(400);
+    assert.ok(/up to \(mph\)/.test(f) && vit().unit === 'mph' && vit().max === 200 && vit().gear === '', 'miles: up to 200');
+    await tap('set:hp_max:600'); await tap('set:spd_unit:km/h'); await sleep(400);
+    assert.strictEqual(vit().max, 330);
+    f = await tap('gauges:done'); assert.ok(/Size on the cluster/.test(f), 'and back');
     f = await tap('go:hud');
     assert.ok(/Size on the HUD/.test(f) && /Full/.test(f) && /Centre/.test(f), 'the HUD page: ' + f.slice(0, 300));
     await tap('hud:smaller');

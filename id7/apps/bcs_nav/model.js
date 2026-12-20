@@ -9,12 +9,16 @@ const CHOICES = {
     hud: [['map', 'Phone map'], ['video', 'BCS TUBE'], ['off', 'Off']],
     size: [['normal', 'Standard'], ['full', 'Full'], ['acc', 'ACC']],   // 1.8.16: acc: the map in the left dial, BMW's assistance view free in the middle
     // 1.8.16: full size's and ACC's right side (right.js PAGES), also stepped by the BC button
-    right_page: [['media', 'Media'], ['power', 'Power'], ['tyres', 'Tyres'], ['gforce', 'G-force'], ['trip', 'Consumption'], ['empty', 'Empty']],
+    right_page: [['media', 'Media'], ['power', 'Power'], ['tyres', 'Tyres'], ['gforce', 'G-force'], ['trip', 'Consumption'], ['gear', 'Gear'], ['empty', 'Empty']],
     card: [['top', 'On'], ['off', 'Off']],   // 1.0.2: always at the top (1.0.1's 'bottom' reads as 'top')
+    // 1.8.21: the speed gauge's top, in its unit; the unit of the speed on the cluster
+    spd_max: [120, 160, 180, 200, 220, 240, 280, 300, 330, 360, 400].map((n) => [n, String(n)]),
+    spd_unit: [['km/h', 'km/h'], ['mph', 'mph']],
     // 1.8.8: the top of the power page's hp bar; auto: the next hundred over the most this car has made, 400 at least
     hp_max: [[0, 'Auto']].concat([300, 400, 500, 600, 700, 800, 900, 1000, 1200].map((n) => [n, n + ' hp'])),
 };
-const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 85, hud_x: 0, hud_y: 0, ring_inset: 0, sides: false, edge: 'wide', hp_max: 0, vitals: true };
+const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 85, hud_x: 0, hud_y: 0, ring_inset: 0, sides: false, edge: 'wide', hp_max: 0, spd_max: 330, spd_unit: 'km/h', vitals: true };
+const SPD_TOP = { 'km/h': 330, mph: 200 };   // the gauge's top as the unit is chosen
 const RING = { step: 6, max: 60 };   // full size's fit to the meter rings: px a press, +-
 // the HUD's size (30..85 % in steps of 5; 1.8.8: the biggest is the standard, also for a kept 0, the standard until then) and place (from the centre, 10 px a press, +-400):
 // the same numbers BCS NAV Map keeps for its HUD map, so the map, BCS TUBE's picture and the turn card agree
@@ -45,7 +49,7 @@ function clean(get) {
         ring_inset: int('ring_inset', -RING.max, RING.max),
         sides: false,
         edge: 'wide',   // 1.8.3: the one edge (it was a choice)
-        hp_max: pick('hp_max'),
+        hp_max: pick('hp_max'), spd_max: pick('spd_max'), spd_unit: pick('spd_unit'),
         vitals: true,   // 1.6.0: no switch any more
         hud_pct: Number.isInteger(pct) && pct >= HUD.min && pct <= HUD.max ? pct : HUD.standard,
         hud_x: int('hud_x', -HUD.moveMax, HUD.moveMax), hud_y: int('hud_y', -HUD.moveMax, HUD.moveMax) };
@@ -54,9 +58,9 @@ function clean(get) {
 /* 1.8.2: the car's real speed as BMW's dial and HUD show it, a little above; 1.4.0-1.8.1 showed the real speed, so
  * always less than the HUD. 1.8.8: 2 km/h less than Cockpit+'s curve (2.5 % and 1.5 km/h), which read 2 above the HUD at
  * every speed on BCS's car. Still worked out: the dial's own number isn't known to be readable (bcs-nav-d's log) */
-function dashSpeed(kmh) {
+function dashSpeed(kmh, unit) {
     if (typeof kmh !== 'number' || !isFinite(kmh) || kmh < 0 || kmh >= 400) return null;
-    return kmh < 0.8 ? 0 : Math.max(1, Math.round(kmh * 1.025 - 0.5));
+    return kmh < 0.8 ? 0 : Math.max(1, Math.round((kmh * 1.025 - 0.5) / (unit === 'mph' ? 1.609344 : 1)));
 }
 
 /* the HUD's size one step smaller (dir -1) or bigger (+1) */
@@ -162,4 +166,4 @@ function guideLine(svc) {
     return 'Next: ' + [g.distance, g.road].filter(Boolean).join(' · ') + (eta ? '   ' + eta : '');
 }
 
-module.exports = { dashSpeed, CHOICES, DEFAULTS, AGREED, DISCLAIMER, HUD, clean, next, wocShow, headline, videoLine, guideLine, where, hudPctStep, hudMove, hudSizeText, hudPosText, mapAdvice, directionsLine, anyOn, anyMap, anyVideo, RING };
+module.exports = { SPD_TOP, dashSpeed, CHOICES, DEFAULTS, AGREED, DISCLAIMER, HUD, clean, next, wocShow, headline, videoLine, guideLine, where, hudPctStep, hudMove, hudSizeText, hudPosText, mapAdvice, directionsLine, anyOn, anyMap, anyVideo, RING };

@@ -7,12 +7,14 @@
  *   power   the power the crankshaft's torque makes at the engine's speed, that speed, oil and water temperature (1.8.6)
  *   gforce  1.8.16: the force on the driver and the most of it since the start
  *   trip    1.8.16: average consumption, range, total mileage
+ *   gear    1.8.20: the gear: P R N, D1-D8, S1-S8 (sport program), M1-M8 (manual)
  *   empty   1.8.16: nothing
  *   tyres   pressures (in the unit the car is set to) and temperatures
  *
  * The signals and their decoding are Cockpit+'s (Hyperionism/idrive7-cockpit-plus, signals.js), read on real cars:
  *   CDS statusEngineSpeed2: x 0.25 rpm; statusEngineTemperature: - 48 C
  *   (1.5.0-1.7.0 showed the oil without it: 138 for 90); FES statusActualValueTorque2: x 0.5 - 1023.5 Nm;
+ *   VehicleInformation statusGearboxDrive / DataPowerTrain2: selector and gear; MDrive dataDisplayGearbox: the S / M program;
  *   TPMS: pressure x 0.1 in the car's unit, temperature - 40.
  * The BC button: the cluster's selection (KombiIF statusActivationInstrumentPackBC) changes with each press; where it
  * is never seen, the stalk's bit 0x40 (a tap). A press counts only while our full-size map is up: else the button is
@@ -23,7 +25,7 @@
 const { MediaTracker } = require('./media_tracker');
 const { TubeNow } = require('./tube_now');
 
-const PAGES = ['media', 'power', 'tyres', 'gforce', 'trip', 'empty'];
+const PAGES = ['media', 'power', 'tyres', 'gforce', 'trip', 'gear', 'empty'];
 const SETTLE_MS = 2500;       // 1.8.16: our map just up: the cluster's selection changes by itself then
 const TAP_MS = 1200;
 const STALE_MS = 3000;         // torque and engine speed: the car sends them many times a second
@@ -57,6 +59,33 @@ function modeOf(raw) {
     if (n !== null) return MODES[n] || '';
     const s = typeof raw === 'string' ? raw.toUpperCase() : '', base = /SPORT/.test(s) ? 'SPORT' : /COMFORT/.test(s) ? 'COMFORT' : /ECO/.test(s) ? 'ECO PRO' : /ADAPTIVE/.test(s) ? 'ADAPTIVE' : '';
     return !base || base === 'ADAPTIVE' ? base : base + (/PLUS|EXPERT/.test(s) ? ' PLUS' : /INDIVIDUAL/.test(s) ? ' INDIVIDUAL' : '');
+}
+/* 1.8.20: the gearbox, the values by name or number (Cockpit+'s signals.js, read on real cars) */
+const GEARS = { R: -1, N_OR_P: 0, 1: -1, 2: 0 }, STAGES = { P: 'P', R: 'R', N: 'N', D: 'D', 1: 'P', 2: 'R', 3: 'N', 4: 'D' };
+const PROGRAMS = { S_MINUS_PROGRAMM: 'S', M_MINUS_PROGRAMM: 'M', 1: 'S', 2: 'M' };
+for (let i = 1; i <= 10; i++) { GEARS['G' + i] = i; GEARS[i + 2] = i; }
+/* DataPowerTrain2's selection: [stage or undefined, gear]; null: not known */
+function selectionOf(x) {
+    const m = /^_([1-9])$/.exec(String(x)), n = m ? 4 + Number(m[1]) : isNum(x) ? x : { N: 1, R: 2, P: 3, NP: 4 }[x];
+    return n >= 5 && n <= 13 ? ['D', n - 4] : { 1: ['N', 0], 2: ['R', -1], 3: ['P', 0], 4: [undefined, 0] }[n] || null;
+}
+/* the S or M program, where the gearbox's own message says it ('' : neither) */
+function programOf(v) {
+    let p = '';
+    Object.keys(v).forEach((k) => {
+        if (k === 'statusActualGearDrive' || /StageDrive/.test(k) || !/select|lever|position|program|mode|range|manual|sport|tip/i.test(k)) return;
+        const on = v[k] === true || v[k] === 1, x = String(v[k]).toUpperCase();
+        if (/NOT|INACTIVE|INVALID|SIGNAL|UNKNOWN|OFF|NO_/.test(x)) return;
+        if (on ? /manual|tip/i.test(k) : /MANU|TIPP|^M$|^M_|_M$|^M\d/.test(x)) p = 'M';
+        else if (!p && (on ? /sport/i.test(k) : /SPORT|^S$|_S$|^DS$/.test(x))) p = 'S';
+    });
+    return p;
+}
+/* as it is shown: 'P', 'R', 'N', 'D4', 'S4', 'M4', 'D' (no gear engaged); '' not known */
+function gearText(stage, gear, program) {
+    if (stage === 'P' || stage === 'R' || stage === 'N') return stage;
+    if (stage !== 'D' && !(gear > 0)) return gear === -1 ? 'R' : '';
+    return (program || 'D') + (gear > 0 ? gear : '');
 }
 /* 1.8.8: the hp bar's top: the next hundred over the peak (320: 400, 800: 900), 400 at least; even hundreds over 1000 */
 function hpTop(peak) {
@@ -138,6 +167,7 @@ class Right {
         this.holdRpm = new Hold(); this.holdHp = new Hold();
         this.oil = null; this.coolant = null;
         this.mode = ''; this.modeRaw = null;
+        this.stage = ''; this.gear = null; this.program = ''; this.mdrive = ''; this.boxSeen = {};   // 1.8.20
         this.gx = null; this.gy = null; this.gAt = 0; this.gMax = 0;   // 1.8.16
         this.use = null; this.range = null; this.odo = null;
         this.liveSince = 0;
@@ -196,6 +226,14 @@ class Right {
         if (this.page === 'gforce' && this.active()) this.onReading();
     }
 
+    /* 1.8.20: the gearbox said something: shown at once (the gear page; 1.8.21: the power page's left gauge). what: its raw form, into the log at each new one (40 at most) */
+    gearbox(what) {
+        if (this.log && !this.boxSeen[what] && Object.keys(this.boxSeen).length < 40) { this.boxSeen[what] = 1; this.log.info('gearbox: ' + what.slice(0, 300) + ' -> ' + (this.gearNow() || 'not known')); }
+        if ((this.page === 'gear' || this.page === 'power') && this.active()) this.onReading();
+    }
+
+    gearNow() { return gearText(this.stage, this.gear, this.mdrive || this.program); }
+
     corner(into, v, name) {
         if (!v || typeof v !== 'object') return;
         ['FL', 'FR', 'RL', 'RR'].forEach((c) => { const x = v[name + c + 'H']; if (isNum(x)) into[c] = x; });
@@ -220,6 +258,31 @@ class Right {
                 if (!v || typeof v !== 'object') return;
                 const u = v.statusUnitOfMeasurementConsumptionBC;
                 this.use = consumptionOf(v.consumptionAverage1BC1, u) || consumptionOf(v.consumptionAverage2BC2, u) || this.use;
+            },
+        });
+        // 1.8.20: the gear: listened to only (these have no getter: the first value comes with the car's next message)
+        w('de.bmw.infrastructure.VehicleInformation', {
+            statusGearboxDrive: (v) => {
+                if (!v || typeof v !== 'object') return;
+                const st = STAGES[v.statusActualStageDrive], g = GEARS[v.statusActualGearDrive];
+                if (st) this.stage = st;
+                if (g !== undefined) this.gear = g;
+                this.program = programOf(v);
+                this.gearbox('drive ' + JSON.stringify(v));
+            },
+            DataPowerTrain2: (v) => {
+                const q = selectionOf(v && v.statusGearSelectionDrive);
+                if (!q) return;
+                if (q[0]) this.stage = q[0];
+                this.gear = q[1];
+                this.gearbox('selection ' + v.statusGearSelectionDrive);
+            },
+        });
+        w('de.bmw.infotainment.misc.MDrive', {
+            dataDisplayGearbox: (v) => {
+                if (!v || typeof v !== 'object') return;
+                this.mdrive = PROGRAMS[v.displayProgramGearbox] || '';
+                this.gearbox('program ' + v.displayProgramGearbox);
             },
         });
         w('de.bmw.infotainment.vehicle.CDS2', {
@@ -316,6 +379,7 @@ class Right {
             const mi = !!this.use && this.use[1] === 'mpg', far = (km) => km === null ? ['', ''] : [String(Math.round(mi ? km / 1.609344 : km)), mi ? 'mi' : 'km'];   // (the car sends km)
             return { page: 'trip', rows: [this.use || ['', ''], far(this.range), far(this.odo)] };
         }
+        if (this.page === 'gear') return { page: 'gear', gear: this.gearNow() };
         if (this.page === 'empty') return { page: 'empty' };
         if (this.page === 'tyres') {
             const all = ['FL', 'FR', 'RL', 'RR'], ps = all.map((c) => pressureOf(this.tp[c])), unit = (ps.find((p) => p) || {}).unit || '';
@@ -347,4 +411,4 @@ class Right {
     resend() { this.artSent = ''; }
 }
 
-module.exports = { gOf, consumptionOf, SETTLE_MS, Right, Hold, HOLD_MS, FALL_MS, PAGES, rpmOf, torqueOf, tempOf, modeOf, hpOf, hpTop, pressureOf, pressureText, tyreLevel, tyreTempOf, RPM_MAX };
+module.exports = { selectionOf, programOf, gearText, gOf, consumptionOf, SETTLE_MS, Right, Hold, HOLD_MS, FALL_MS, PAGES, rpmOf, torqueOf, tempOf, modeOf, hpOf, hpTop, pressureOf, pressureText, tyreLevel, tyreTempOf, RPM_MAX };

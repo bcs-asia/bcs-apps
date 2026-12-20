@@ -208,7 +208,7 @@ function mgvf(file, w, h, seq, format) {
     // 1.8.14: but the sides are made by now, hidden, the cluster asked to keep the panel loaded
     const onPanel = (k) => r.msgs.filter((m) => m.op === 'layer' && m.target === 'panel' && m.kind === k);
     const textSeen = () => onPanel('text').some((m) => r.lastSet(m.ref).visible !== 0), made = onPanel('text').length;
-    assert.ok(made > 8 && onPanel('effect').length === 4 && !textSeen() && r.msgs.some((m) => m.preload === 1), 'made ahead, hidden: ' + made);
+    assert.ok(made > 8 && onPanel('effect').length === 5 && !textSeen() && r.msgs.some((m) => m.preload === 1), 'made ahead, hidden: ' + made);
     mapIs('starting', 'waiting for the cluster renderer');
     await sleep(1300);
     assert.ok(!r.ops('host').length, 'the map tool starting: not yet');

@@ -58,12 +58,12 @@ mgu.run({
         let vitalsSent = '', vitalsAt = 0, kmhSent = null, kmhAt = 0, kmhTimer = null;
         const sendVitals = () => {
             try {
-                const k = M.dashSpeed(parked.speed()), v = { kmh: k, mode: right.mode, right: right.now() }, j = JSON.stringify(v), t = Date.now();
+                const k = M.dashSpeed(parked.speed(), s.spd_unit), v = { kmh: k, unit: s.spd_unit, max: s.spd_max, gear: right.gearNow(), mode: right.mode, right: right.now() }, j = JSON.stringify(v), t = Date.now();
                 if (j !== vitalsSent || t - vitalsAt >= 2000) { vitalsSent = j; vitalsAt = t; kmhSent = k; kmhAt = t; svc.send(Object.assign({ cmd: 'vitals' }, v)); }
             } catch (e) { log.error('vitals', e); }
         };
         newSpeed = (kmh) => {
-            if (!svc || kmhTimer || M.dashSpeed(kmh) === kmhSent) return;
+            if (!svc || kmhTimer || M.dashSpeed(kmh, s.spd_unit) === kmhSent) return;
             kmhTimer = setTimeout(() => { kmhTimer = null; sendVitals(); }, Math.max(0, 50 - (Date.now() - kmhAt)));
         };
         // 1.8.9: power and engine speed as they come too, at most every 40 ms (bcs-nav-d moves the bars between
@@ -126,6 +126,7 @@ mgu.run({
         function set(key, value) {
             if (s[key] === value) return;
             settings.set(key, value);
+            if (key === 'spd_unit') settings.set('spd_max', M.SPD_TOP[value]);
             s = M.clean((k) => settings.get(k));
             right.hpMax = s.hp_max;
             log.info('set ' + key + ' ' + value);
@@ -279,8 +280,8 @@ mgu.run({
             }
             // the logs (1.6.0: the HUD page's button is in the right column, where it always fits)
             y += 86;
-            // 1.8.8: the top of the power page's hp bar
-            button(cv, x0 + 320, y, 300, 52, 'HP bar: ' + M.CHOICES.hp_max.find((c) => c[0] === s.hp_max)[1], 'act:hp', () => set('hp_max', M.next('hp_max', s.hp_max)));
+            // 1.8.21: the gauges' tops and the speed's unit (1.8.8: the hp bar's alone, here)
+            button(cv, x0 + 320, y, 300, 52, 'Gauges', 'go:gauges', () => { mode = 'gauges'; });
             if (y + 52 < bottom - 44) {
                 button(cv, x0, y, 300, 52, logsState && logsState.sending ? 'Sending…' : 'Send logs to BCS', 'act:logs', sendLogs);
             }
@@ -410,6 +411,21 @@ mgu.run({
             cv.text(fit(cv, note, 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
         }
 
+        /* 1.8.21: the power page's gauges: the speed's top and unit, the hp bar's top */
+        function drawGauges(cv, x0, top, bottom) {
+            logo(cv, x0, top);
+            cv.text('NAV · Gauges', x0 + BCS_LOGO.w + 14, top + 30, 34, '#ffffff', LITB);
+            button(cv, W - 40 - 180, top - 6, 180, 52, 'Done', 'gauges:done', () => { mode = 'main'; }, true);
+            const w = W - 40 - x0;
+            [['Speed unit', 'spd_unit', 400], ['Speed gauge goes up to (' + s.spd_unit + ')', 'spd_max', w], ['Power gauge goes up to', 'hp_max', w]].forEach((q, i) => {
+                const y = top + 84 + i * 104;
+                cv.text(q[0], x0, y, 22, C.dim, LIT);
+                segment(cv, q[1], x0, y + 12, q[2], s[q[1]], true);
+            });
+            const room = footer(cv, x0, bottom) - x0;
+            cv.text(fit(cv, 'For the Power page in Full size. Colours follow the driving mode: Comfort red-orange, Sport red, Eco blue.', 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
+        }
+
         function drawRisk(cv, x0, top, bottom) {
             const mid = (x0 + W) / 2;
             logo(cv, Math.round(mid - BCS_LOGO.w / 2), top);
@@ -454,6 +470,7 @@ mgu.run({
             else if (mode === 'risk') drawRisk(cv, x0, top, bottom);
             else if (woc.bcsPower() === 'off' || woc.bcsPowerAsked === 'on') drawOff(cv, x0, top, bottom);   // 1.3.3
             else if (mode === 'hud') drawHud(cv, x0, top, bottom);
+            else if (mode === 'gauges') drawGauges(cv, x0, top, bottom);
             else drawMain(cv, x0, top, bottom);
             last = cv;
             return ui.image('VIEW_GFX', cv);
