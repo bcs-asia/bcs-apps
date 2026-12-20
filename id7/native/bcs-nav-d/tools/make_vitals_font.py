@@ -5,9 +5,11 @@ vitals_font.json (one atlas each, for cluster_render_text.js's Font):
   text    the units and the on-board computer line: Roboto Medium (Christian Robertson, Apache License 2.0), the
           openly licensed face nearest in proportion to the cluster's lettering.
   digits  the speed's digits 0-9: drawn here by BCS (DIGITS below), squared with small round corners and heavy strokes
-          to suit the M cluster's dials. Not taken from any font of BMW's.
+          to suit the M cluster's dials. Not taken from any font of BMW's. 1.8.20: the gears' letters P R N D S M too
+          (letter() below); --digits makes these two alone again and leaves the text's as it is.
 
     python3 tools/make_vitals_font.py Roboto-Medium.ttf vitals_font.json
+    python3 tools/make_vitals_font.py --digits vitals_font.json
 """
 import base64, json, sys
 import numpy as np
@@ -96,7 +98,38 @@ def digit_font():
             im.paste(q.crop(box), box)
             d = ImageDraw.Draw(im)
         out.append(glyph(c, np.array(im) >= 128, w, h, (W - gw) // 2 - PAD, 1 - PAD, W + 5))   # one width: no jumping
+    out += [letter(c) for c in 'PRNDSM']
     return {'line': LINE, 'sdf': SDF, 'source': 'BCS digits (GPL-3.0-or-later)', 'glyphs': out}
 
+def letter(c):
+    gw = 58 if c == 'M' else W
+    w, h = gw + 2 * PAD, H + 2 * PAD
+    im = Image.new('L', (w * K, h * K), 0)
+    d = ImageDraw.Draw(im)
+    # a box x0 y0 x1 y1, its corners (tl tr br bl) round by r
+    def box(x0, y0, x1, y1, r=0, corners=(0, 0, 0, 0), fill=255):
+        d.rounded_rectangle([(x0 + PAD) * K, (y0 + PAD) * K, (x1 + PAD) * K - 1, (y1 + PAD) * K - 1], r * K, fill, corners=tuple(map(bool, corners)))
+    def poly(*pts): d.polygon([((x + PAD) * K, (y + PAD) * K) for x, y in pts], fill=255)
+    right = (0, 1, 1, 0)
+    if c == 'D':
+        box(0, 0, W, H, 15, right); box(V, B, W - V, H - B, 6, right, 0)
+    elif c in 'PR':
+        low = 30
+        box(0, 0, W, low, 9, right); box(V, B, W - V, low - B, 3, right, 0)
+        box(0, 0, V, H)
+        if c == 'R': poly((17, low - 1), (33, low - 1), (W + 1, H), (W - 15, H))
+    elif c == 'N':
+        poly((0, 0), (15, 0), (W, H), (W - 15, H))
+        box(0, 0, 12, H); box(W - 12, 0, W, H)
+    elif c == 'M':
+        poly((0, 0), (14, 0), (36, 34), (22, 34)); poly((gw, 0), (gw - 14, 0), (22, 34), (36, 34))
+        box(0, 0, 12, H); box(gw - 12, 0, gw, H)
+    elif c == 'S':   # rounder than the 5
+        box(0, 0, W, M1, 10, (1, 1, 0, 1)); box(V, B, W, M0, 4, (1, 0, 0, 1), 0)
+        box(0, M0, W, H, 10, (0, 1, 1, 1)); box(0, M1, W - V, H - B, 4, (0, 1, 1, 0), 0)
+        box(0, M0, 10, M1, 0, fill=0); box(0, 14, V, M0); box(0, M0 - 10, W / 2, M1, 10, (0, 0, 0, 1)); box(V, B, W, M0, 4, (1, 0, 0, 1), 0)
+    return glyph(c, np.array(im) >= 128, w, h, -PAD, 1 - PAD, gw + 5)
+
 if __name__ == '__main__':
-    json.dump({'text': text_font(sys.argv[1]), 'digits': digit_font()}, open(sys.argv[2], 'w'), separators=(',', ':'))
+    text = json.load(open(sys.argv[2]))['text'] if sys.argv[1] == '--digits' else text_font(sys.argv[1])
+    json.dump({'text': text, 'digits': digit_font()}, open(sys.argv[2], 'w'), separators=(',', ':'))

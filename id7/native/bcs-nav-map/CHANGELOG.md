@@ -1,5 +1,32 @@
 # Changelog
 
+## BCS NAV 1.8.23 (bcs-nav-map 0.21.14, bcs-nav-d 0.11.22, bcs-nav-render 0.10.1)
+
+- The Gear page: the gear and the line alone; the word under it (DRIVE, PARK ...) is gone.
+- Not tested on a car.
+
+## BCS NAV 1.8.22 (bcs-nav-map 0.21.14, bcs-nav-d 0.11.21, bcs-nav-render 0.10.1)
+
+- The gauges in comfort: red-orange (orange in 1.8.21). Sport's red and eco's blue unchanged.
+- Not tested on a car.
+
+## BCS NAV 1.8.21 (bcs-nav-map 0.21.14, bcs-nav-d 0.11.20, bcs-nav-render 0.10.1)
+
+- With the Power page at the right, the left side is a gauge too (Full size): the speed's bar, the right ones' mirror image
+  and a little bigger, 0-330 km/h, with the speed, the gear (D1, S3, M2 ...) and the driving mode beside it.
+- The bars' colour follows the driving mode, fading over: comfort orange, sport red, eco blue.
+- The app: "Gauges": the speed's unit (km/h, mph; everywhere BCS NAV shows it), the speed gauge's top, the hp bar's top.
+- Not tested on a car. Not in ACC, where the phone's map is in the left dial.
+
+## BCS NAV 1.8.20 (bcs-nav-map 0.21.14, bcs-nav-d 0.11.19, bcs-nav-render 0.10.1)
+
+- Average consumption, range and total mileage: the units after the numbers again, not on them. Since 1.8.18 a page is
+  dropped when left and made again, but where its units stood was remembered, so they were not put in place the second
+  time. The same for the power page's and the front and rear right tyres' degree signs.
+- The right side: a new page, Gear (after Consumption; BC button or the app's "Right side"): P, R, N, D1-D8, S1-S8, M1-M8,
+  the speed's mirror image: the same squared digits, the thin line under it, and the word (DRIVE, SPORT, MANUAL ...).
+- Not tested on a car. The gear shows "--" until the car first says it; the raw gearbox values go into the log.
+
 ## BCS NAV 1.8.19 (bcs-nav-map 0.21.14, bcs-nav-d 0.11.18, bcs-nav-render 0.10.1)
 
 - Waze's time left and distance left on long trips: from an hour on Waze writes "2:38 hrs", which was not read, and

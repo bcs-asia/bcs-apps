@@ -5,6 +5,7 @@
  *   media    the album picture over the dial's whole inside (1.8.2), title, artist, the time played and the length, a progress line
  *   power    1.8.6: power and engine speed as two bars leaning right, oil and water temperature beside them (gauges.js)
  *   gforce, trip, empty   1.8.16: the force on the driver (gauges.js); average consumption, range, total mileage; nothing
+ *   gear     1.8.20: the gear (P R N D4 S4 M4): the speed's digits and its line turned round, no word (1.8.23)
  *   tyres    the four pressures and temperatures round a car (car.js), its tyres green, orange or red (1.8.8)
  *
  * Light: a page's layers are made the first time it shows and hidden after; a text is sent when it changes; a gauge's
@@ -51,6 +52,19 @@ const P = {
 const GW = { now: { x: 1276, y: 452, w: 194, h: 44 }, g: { x: 1480, y: 469, w: 40, h: 28 }, max: { x: 1302, y: 504, w: 220, h: 24 } };
 // (w: room for a mileage of seven digits; 1.8.16's 260 px cut the sixth)
 const ROWS = { x: 1296, w: 340, y: [214, 318, 422], label: 23, value: 46, unit: 26, names: ['Average consumption', 'Range', 'Total mileage'] };
+
+// 1.8.20: the gear page: vitals.js's speed (its PLACES.left), mirrored about the panel's middle
+const GEAR = { back: { x: 1160, y: 270, w: 470, h: 230 }, line: { x: 1227, y: 409, w: 321, h: 4 }, gear: { x: 1227, y: 342, w: 321, h: 56 } };
+/* the speed's line turned round: w x h RGBA, its break near its outer (right) end */
+function gearLine(w, h) {
+    const px = Buffer.alloc(w * h * 4);
+    for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+            if (w - 1 - x >= 237 && w - 1 - x < 245) continue;
+            px.set([205, 198, 204, y === 0 || y === h - 1 ? 130 : 255], (y * w + x) * 4);
+        }
+    return px;
+}
 
 /* how much of the picture shows at COVER's own pixel (x, y): the dial's curve, the fade into the map, the foot */
 let coverMask = null;
@@ -138,6 +152,7 @@ const str = (x, n) => typeof x === 'string' ? x.slice(0, n) : '';
 const num = (x, lo, hi) => typeof x === 'number' && isFinite(x) ? Math.max(lo, Math.min(hi, x)) : null;
 
 /* what the app sent, checked: null when it is no page */
+const GEAR_RE = /^([PRN]|[DSM](10|[1-9])?)$/;
 function clean(r) {
     if (!r || typeof r !== 'object') return null;
     if (r.page === 'media') return { page: 'media', title: str(r.title, 120), artist: str(r.artist, 120), pos: num(r.pos, 0, 359999), dur: num(r.dur, 0, 359999), art: str(r.art, 40) };
@@ -146,12 +161,13 @@ function clean(r) {
     if (r.page === 'tyres') return { page: 'tyres', unit: str(r.unit, 4), t: [0, 1, 2, 3].map((i) => { const x = (r.t || [])[i] || []; return [str(x[0], 6), str(x[1], 8), x[2] === true ? 3 : [1, 2, 3].indexOf(x[2]) >= 0 ? x[2] : 0]; }) };
     if (r.page === 'gforce') return { page: 'gforce', x: num(r.x, -3, 3), y: num(r.y, -3, 3), g: num(r.g, 0, 5), max: num(r.max, 0, 5) || 0 };
     if (r.page === 'trip') return { page: 'trip', rows: [0, 1, 2].map((i) => { const q = (r.rows || [])[i] || []; return [/^\d{0,7}(\.\d)?$/.test(q[0]) ? q[0] : '', str(q[1], 10)]; }) };
+    if (r.page === 'gear') return { page: 'gear', gear: GEAR_RE.test(r.gear) ? r.gear : '' };
     if (r.page === 'empty') return { page: 'empty' };
     return null;
 }
 
-const PAGES = ['power', 'tyres', 'media', 'gforce', 'trip'];
-const CYCLE = ['media', 'power', 'tyres', 'gforce', 'trip', 'empty'];   // the BC button's order (the app's right.js)
+const PAGES = ['power', 'tyres', 'media', 'gforce', 'trip', 'gear'];
+const CYCLE = ['media', 'power', 'tyres', 'gforce', 'trip', 'gear', 'empty'];   // the BC button's order (the app's right.js)
 
 class RightSide {
     /* fonts(): { text, digits, bold, textRef, digitsRef, boldRef } or null; o.titlePicture(title, artist, cb(rgba | null)) */
@@ -162,6 +178,8 @@ class RightSide {
         this.pages = {};       // page -> its layers
         this.vis = new Map();  // ref -> shown
         this.color = new Map();
+        this.left = new Map(); // ref -> where move() put it
+        this.tone = new G.Tone(cr);   // 1.8.21: the bars' colour
         this.gauge = null;     // the power page's four, as they move (gauges.js)
         this.art = null;       // { id, px }
         this.artDrawn = null;   // the id whose picture is up ('' the note), null: none yet
@@ -181,6 +199,14 @@ class RightSide {
         if (!ref || this.vis.get(ref) === on) return;
         this.vis.set(ref, on);
         this.cr.set(ref, { visible: on ? 1 : 0 });
+    }
+
+    /* a word that follows a number: its left edge. 1.8.20: kept by the layer, gone with it (free()): until 1.8.19 kept by
+     * name, so a page made again (1.8.18 on) was taken to have its units in place, and they stood on the numbers */
+    move(t, x) {
+        if (this.left.get(t.ref) === x) return;
+        this.left.set(t.ref, x);
+        this.cr.set(t.ref, { x: x });
     }
 
     tint(t, c) {
@@ -227,6 +253,7 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
             this.cr.uniform(hp.ref, 'u_n', [q.n]); this.cr.uniform(rpm.ref, 'u_n', [RPM_MAX / 1000]);
             this.gauge = { hp: new G.Bar(this.cr, hp.ref), rpm: new G.Bar(this.cr, rpm.ref), oil: new G.Needle(this.cr, oil.ref, 'u_val'), water: new G.Needle(this.cr, water.ref, 'u_val') };
             this.hpMask = hp.mask;
+            this.tone.add(hp.ref); this.tone.add(rpm.ref);
             this.num = {};
             return {
                 dark: this.image(G_SHADE, 32, 16, shade(237), 'bilinear', Z - 1),
@@ -257,6 +284,10 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
             });
             return L;
         }
+        if (page === 'gear') return {
+            dark: this.image(GEAR.back, 32, 16, shade(190), 'bilinear', Z - 1), line: this.image(GEAR.line, GEAR.line.w, GEAR.line.h, gearLine(GEAR.line.w, GEAR.line.h)),
+            gear: this.text(GEAR.gear, WHITE, 'center', 3, 'digits'),
+        };
         // 1.8.8: the numbers in the power page's squared digits, each pair at its tyre
         this.levels = '';
         const F = this.fonts(), dark = this.image(SHADE, 32, 16, shade(150), 'bilinear', Z - 1);
@@ -285,9 +316,10 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
             const x = L[k];
             if (x && typeof x === 'object' && typeof x.drop === 'function') x.drop();
             else if (x) this.cr.drop(x);
-            this.vis.delete(x && typeof x === 'object' ? x.ref : x);
+            const ref = x && typeof x === 'object' ? x.ref : x;
+            this.vis.delete(ref); this.color.delete(ref); this.left.delete(ref);
         });
-        if (page === 'power') { (this.masks || []).forEach((m) => this.cr.drop(m)); this.masks = null; this.gauge = null; this.hpMask = 0; this.num = {}; }
+        if (page === 'power') { this.tone.drop(L.hp); this.tone.drop(L.rpm); (this.masks || []).forEach((m) => this.cr.drop(m)); this.masks = null; this.gauge = null; this.hpMask = 0; this.num = {}; }
         if (page === 'gforce') this.dot = null;
         if (page === 'tyres') this.levels = '';
         if (page === 'media') { this.artDrawn = null; this.titleKey = ''; this.titlePic = ''; this.fillW = 0; }
@@ -372,7 +404,7 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
         [['nOil', 'dOil', r.oil, P.oil], ['nWater', 'dWater', r.water, P.water]].forEach((q) => {
             const t = q[2] === null ? '' : String(Math.round(q[2])), x = Math.round(q[3].x + F.digits.measure(t, q[3].h).width);
             L[q[0]].set(t); L[q[1]].set(t ? '\u00b0' : '--');
-            if (this['_x' + q[1]] !== x) { this['_x' + q[1]] = x; this.cr.set(L[q[1]].ref, { x: x }); }
+            this.move(L[q[1]], x);
         });
         Object.keys(L).forEach((k) => this.show(L[k], true));
     }
@@ -394,8 +426,14 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
         r.rows.forEach((q, i) => {
             const t = q[0] || '--', x = Math.round(ROWS.x + F.digits.measure(t, ROWS.value).width + 12);
             L['v' + i].set(t); L['u' + i].set(q[0] ? q[1] : '');
-            if (this['_xt' + i] !== x) { this['_xt' + i] = x; this.cr.set(L['u' + i].ref, { x: x }); }
+            this.move(L['u' + i], x);
         });
+        Object.keys(L).forEach((q) => this.show(L[q], true));
+    }
+
+    /* 1.8.20: the gear over the line */
+    gear(L, r) {
+        L.gear.set(r.gear || '--');
         Object.keys(L).forEach((q) => this.show(L[q], true));
     }
 
@@ -408,10 +446,10 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
             L['p' + i].set(t[0]); this.tint(L['p' + i], t[2] === 3 ? RED : t[2] === 2 ? ORANGE : WHITE); this.show(L['p' + i], true);
             const n = /^(-?\d+)(.*)$/.exec(t[1]) || ['', '', ''], x = P.car.x + P.car.w + 10 + (n[1] ? F.digits.measure(n[1], TY.t).width + 2 : 0);
             L['c' + i].set(n[1]); L['d' + i].set(n[2]);
-            if (i % 2 && this['_xd' + i] !== Math.round(x)) { this['_xd' + i] = Math.round(x); this.cr.set(L['d' + i].ref, { x: Math.round(x) }); }
+            if (i % 2) this.move(L['d' + i], Math.round(x));
             this.show(L['c' + i], !!n[1]); this.show(L['d' + i], !!n[1]);
         });
     }
 }
 
-module.exports = { GW, ROWS, iconAt, ICON, COVER, coverPixels, RightSide, clean, clock, fit, ART, TITLE, TEXT_W, P, SHADE, G_SHADE, RPM_MAX };
+module.exports = { GEAR_RE, shade, GEAR, gearLine, GW, ROWS, iconAt, ICON, COVER, coverPixels, RightSide, clean, clock, fit, ART, TITLE, TEXT_W, P, SHADE, G_SHADE, RPM_MAX };

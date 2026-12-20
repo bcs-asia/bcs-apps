@@ -9,6 +9,9 @@
  * parts. The gear is the cluster's own, in its bottom bar. 1.8.13: the driving mode under the line. Only over a map that is live on the panel
  * (clusterd.js vitalsWanted): with the map off, or in normal size, nothing of ours is on the panel.
  *
+ * 1.8.21: with the power page at the right, the left is a gauge too: the speed's bar, the right ones' mirror image and a little
+ * bigger, beside it the speed, the gear and the driving mode (GAUGE); its top and unit from the app. Not in ACC (the map is there).
+ *
  * Light: two small atlases sent once, two text layers (a change sends its few characters), a line, two shades.
  */
 'use strict';
@@ -17,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const { Font, Text } = require('./vendor/cluster_render_text.js');
 const Right = require('./rightside.js');
+const G = require('./gauges.js');
 
 const FRESH_MS = 5000;
 const Z = 26;   // over the full-size map and its card (20)
@@ -30,6 +34,9 @@ const PLACES = {
         speed: { x: 222, y: 460, w: 150, h: 44 }, unit: { x: 382, y: 483, w: 90, h: 21 },
         mode: { x: 252, y: 521, w: 220, h: 22 } },
 };
+// 1.8.21: the gauge page's left: a column left of the bar, its middle at x 365
+const GAUGE = { dark: { x: 190, y: 130, w: 590, h: 470 }, speed: { x: 260, y: 334, w: 210, h: 62 }, unit: { x: 290, y: 398, w: 150, h: 24 },
+    line: { x: 265, y: 430, w: 200, h: 4 }, gear: { x: 265, y: 444, w: 200, h: 48 }, mode: { x: 205, y: 506, w: 320, h: 26 } };
 const WHITE = [0.97, 0.96, 0.98, 1], GREY = [0.66, 0.66, 0.69, 1];
 const MODE = { S: [1, 0.36, 0.3, 1], E: [0.45, 0.75, 1, 1] };   // sport, eco; the others white
 const LINE = [205, 198, 204, 255];
@@ -102,10 +109,11 @@ class Vitals {
         this.smooth = null;   // how evenly the gauges' pictures went (note)
     }
 
-    /* a value from the app: { kmh, right: rightside.js's page | null } */
+    /* a value from the app: { kmh (in the unit), unit, max (the gauge's top), gear, mode, right: rightside.js's page | null } */
     take(m, now) {
         const mode = typeof m.mode === 'string' && /^[A-Z ]{1,24}$/.test(m.mode) ? m.mode : '';
-        this.v = { kmh: typeof m.kmh === 'number' && m.kmh >= 0 && m.kmh < 400 ? Math.round(m.kmh) : null, mode: mode, right: Right.clean(m.right) };
+        const unit = m.unit === 'mph' ? 'mph' : 'km/h', max = Number.isInteger(m.max) && m.max >= 100 && m.max <= 400 ? m.max : unit === 'mph' ? 200 : 330;
+        this.v = { unit: unit, max: max, gear: Right.GEAR_RE.test(m.gear) ? m.gear : '', kmh: typeof m.kmh === 'number' && m.kmh >= 0 && m.kmh < 400 ? Math.round(m.kmh) : null, mode: mode, right: Right.clean(m.right) };
         this.at = now;
     }
 
@@ -117,7 +125,7 @@ class Vitals {
     prepare(on, now) {
         if (on && !this.layers && !this.make()) return;
         if (!this.layers) return;
-        if (on) { if (!this.madeAt) this.madeAt = now; this.right.prepare(this.v && this.v.right ? this.v.right.page : 'power'); }
+        if (on) { if (!this.madeAt) this.madeAt = now; this.right.prepare(this.v && this.v.right ? this.v.right.page : 'power'); if (this.right.pages.power) this.gaugeMake(); }
         if (this.cr.preload && this.loaded !== on) { this.loaded = on; this.cr.set(this.layers.backL, { preload: on ? 1 : 0 }); }
     }
 
@@ -128,9 +136,51 @@ class Vitals {
             this.timer = null;
             const now = Date.now();
             this.note(now);
-            if (this.shown && this.together(() => this.right.frame(now))) this.pump(); else if (this.smooth) this.smooth.last = 0;
+            if (this.shown && this.together(() => this.frame(now))) this.pump(); else if (this.smooth) this.smooth.last = 0;
         }, 16);
         if (this.timer.unref) this.timer.unref();
+    }
+
+    /* every gauge where it is now; true: one still moves */
+    frame(now) {
+        const a = this.right.frame(now), b = !!this.gauge && this.gaugeOn && this.gauge.bar.step(now), c = this.right.tone.step(now);
+        return a || b || c;
+    }
+
+    /* 1.8.21: the speed's gauge, hidden, with the power page (made ahead as that is); kept after: five layers */
+    gaugeMake() {
+        if (this.gauge || !this.layers) return;
+        const o = G.SPEED, S = G.WIDE_SHEET, F = this.fonts, R = this.refs, cr = this.cr;
+        const mask = cr.asset({ target: 'panel', format: 'r8', w: S.w, h: S.h, sampling: 'bilinear' });
+        const ref = cr.effect({ target: 'panel', klass: 'overlay', z: Z, x: o.x, y: o.y0 - o.top, w: o.w, h: o.y1 - o.y0 + o.top + o.bottom, fs: G.SPEED_FS, blend: 'premultiplied', visible: 0 });
+        cr.bind(ref, 'u_mask', mask);
+        const text = (r, f, color, n) => new Text(cr, F[f], R[f + 'Ref'], { target: 'panel', klass: 'overlay', z: Z, x: r.x, y: r.y, w: r.w, h: r.h, align: 'center', color: color, maxGlyphs: n, visible: 0 });
+        const dark = cr.image({ target: 'panel', klass: 'overlay', z: Z - 1, x: GAUGE.dark.x, y: GAUGE.dark.y, w: GAUGE.dark.w, h: GAUGE.dark.h, iw: 32, ih: 16, sampling: 'bilinear', visible: 0 });
+        cr.pixels(dark, null, Right.shade(225));
+        Object.assign(this.layers, { gDark: dark, gBar: ref, gSpeed: text(GAUGE.speed, 'digits', WHITE, 4), gUnit: text(GAUGE.unit, 'text', GREY, 4), gGear: text(GAUGE.gear, 'digits', WHITE, 3) });
+        this.gauge = { bar: new G.Bar(cr, ref), mask: mask, max: 0 };
+        this.right.tone.add(ref);
+        cr.uniform(ref, 'u_at', [0, 0]);
+        this.gaugeScale(this.v ? this.v.max : 330);
+    }
+
+    /* its top: another scale, its words drawn again */
+    gaugeScale(max) {
+        if (this.gauge.max === max) return;
+        const q = G.speedSteps(max), ref = this.layers.gBar;
+        this.gauge.max = max;
+        this.cr.pixels(this.gauge.mask, null, G.speedMask(this.fonts, 'Speed', q.n, q.label));
+        this.cr.uniform(ref, 'u_n', [q.n]);
+        this.gauge.bar = new G.Bar(this.cr, ref);   // (at the new place at once)
+    }
+
+    gaugeDraw(v, now) {
+        this.gaugeScale(v.max);
+        const at = Math.max(0, Math.min(1, (v.kmh || 0) / v.max));
+        this.gauge.bar.show(at, at, now);
+        this.layers.gSpeed.set(v.kmh === null ? '--' : String(v.kmh));
+        this.layers.gUnit.set(v.unit);
+        this.layers.gGear.set(v.gear || '--');
     }
 
     /* 1.8.17: what fn sends goes as one: the gauges of one picture reach the cluster together, in one update, not one each */
@@ -185,7 +235,7 @@ class Vitals {
     }
 
     placeAll() {
-        const P = this.acc ? PLACES.acc : PLACES.left, at = { backL: P.back, lineL: P.line, speed: P.speed, unit: P.unit, mode: P.mode };
+        const P = this.acc ? PLACES.acc : PLACES.left, at = this.gaugeOn ? { lineL: GAUGE.line, mode: GAUGE.mode } : { backL: P.back, lineL: P.line, speed: P.speed, unit: P.unit, mode: P.mode };
         Object.keys(at).forEach((k) => this.cr.set(this.refOf(this.layers[k]), { x: at[k].x, y: at[k].y, w: at[k].w, h: at[k].h }));
     }
 
@@ -198,14 +248,22 @@ class Vitals {
         if (!this.layers) return;
         if (on) {
             const v = this.v;
+            const page = v.right ? v.right.page : '', gauge = page === 'power' && !this.acc;
+            if (gauge) this.gaugeMake();
+            if (gauge !== !!this.gaugeOn) { this.gaugeOn = gauge; this.placeAll(); }
+            if (gauge) this.gaugeDraw(v, now);
+            this.right.tone.to(v.mode, now, page === 'power' && this.shown);
+            this.layers.unit.set(v.unit);
             this.layers.speed.set(v.kmh === null ? '--' : String(v.kmh));   // (no speed from the car yet: the rest shows all the same)
-            this.vis(['backL', 'lineL', 'speed', 'unit'], true);
+            this.vis(['lineL'], true);
+            this.vis(['backL', 'speed', 'unit'], !gauge);
+            if (this.gauge) this.vis(['gDark', 'gBar', 'gSpeed', 'gUnit', 'gGear'], gauge);
             if (v.mode && this.modeShown !== v.mode) { this.modeShown = v.mode; this.layers.mode.set(v.mode); this.layers.mode.color(MODE[v.mode[0]] || WHITE); }
             this.vis(['mode'], !!v.mode);
-            const page = v.right ? v.right.page : '';
             this.vis(['backR'], page === 'tyres');   // (the others darken themselves)
             this.together(() => this.right.draw(v.right, now));
-            if (this.right.frame(now)) this.pump();
+            if (this.right.pages.power) this.gaugeMake();   // (the next page: made ahead with it)
+            if (this.frame(now)) this.pump();
             // made only now (the map was there first): the map at 15 a second for 2 s, so ours are not kept waiting
             if (!this.madeAt) this.madeAt = now;
             if (!this.shown && now - this.madeAt < 3000 && this.cr.othersFps) { this.holdAt = now; this.cr.set(this.layers.lineL, { others_fps: 15 }); }
@@ -229,4 +287,4 @@ class Vitals {
     }
 }
 
-module.exports = { Vitals, PLACES, loadFonts, linePixels, vignette, FRESH_MS };
+module.exports = { GAUGE, Vitals, PLACES, loadFonts, linePixels, vignette, FRESH_MS };
