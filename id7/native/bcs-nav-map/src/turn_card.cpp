@@ -662,7 +662,9 @@ void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *ta
     const CardFont &df = card_font_distance(), &rf = card_font_road();
     const std::vector<std::string> roads = wrap(rf, road_of(m), room, 4);
     const bool eta = !(m.arrival.empty() && m.remaining.empty() && m.dist_left.empty());
-    const unsigned turn = kTurnCardH + (roads.size() > 1 ? (unsigned)(roads.size() - 1) * pitch : 0);
+    const bool has_lanes = m.lanes_w > 0 && m.lanes_w <= kHudW && m.lanes.size() == (size_t)m.lanes_w * kLaneRows;
+    const unsigned lanes_top = kTurnCardH + (roads.size() > 1 ? (unsigned)(roads.size() - 1) * pitch : 0);
+    const unsigned turn = lanes_top + (has_lanes ? kLaneRows + 4 : 0);   /* 1.8.19: the lanes under the road */
     const unsigned foot = eta ? kHudEtaH : 0, th = turn + foot;
     if (tall) *tall = th;
     if (eta_h) *eta_h = foot;
@@ -695,6 +697,13 @@ void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *ta
     draw_line(&c, dist, lines.empty() ? end_x - dist_w : x0, lines.empty() ? 36 : 23, ac[0], ac[1], ac[2]);
     for (size_t i = 0; i < lines.size(); i++)
         draw_line(&c, lines[i], x0, 48 + (int)i * pitch, 255, 255, 255);
+    /* 1.8.19: Waze's lanes (or "and then") as they show, white, against the right end */
+    if (has_lanes)
+        for (unsigned yy = 0; yy < kLaneRows; yy++)
+            for (unsigned xx = 0; xx < m.lanes_w; xx++) {
+                const uint8_t a = m.lanes[(size_t)yy * m.lanes_w + xx];
+                if (a) c.blend(end_x - (int)m.lanes_w + (int)xx, (int)(lanes_top + 2 + yy), 255, 255, 255, a / 255.0f);
+            }
     /* the arrival time, the time left and the distance left, as many as fit, at the foot */
     struct Part { std::vector<CardRun> runs; int w; bool first; };
     std::vector<Part> parts;

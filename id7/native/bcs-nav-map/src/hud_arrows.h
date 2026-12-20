@@ -173,6 +173,10 @@ public:
     Reading shown() const;
     /* BCS NAV: Waze's arrival box (read every 2 s while a card shows; kept 10 s) */
     const EtaReading &eta() const { return eta_; }
+    /* BCS NAV 1.8.19: the row under Waze's card (its lanes, or "and then"), read_card_band's mask (kLaneH high, lanes_w()
+     * wide; empty: none), read every half second while a card shows */
+    const std::vector<uint8_t> &lanes() const { return lanes_; }
+    unsigned lanes_w() const { return lanes_w_; }
     /* BCS NAV 1.2.2: the white arrow Waze draws on the cluster map, read once a second while no card shows ("" none) */
     const std::string &map_hint() const { return map_hint_; }
     /* BCS NAV: the card was last found in the screen's right half: a right-hand-drive car, so traffic keeps left
@@ -196,6 +200,9 @@ private:
     std::unique_ptr<CardReader> card_;
     CardPlace place_;
     EtaReading eta_;
+    std::vector<uint8_t> lanes_;
+    unsigned lanes_w_ = 0;
+    int64_t lanes_ms_ = -1000000;
     std::string icon_logged_;
     int64_t eta_read_ms_ = -1000000, eta_seen_ms_ = -1000000;             /* where card_ reads (BCS NAV: either side) */
     Rect roi_;                    /* the card's dump crop there */

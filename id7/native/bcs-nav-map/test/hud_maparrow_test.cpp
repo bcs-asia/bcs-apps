@@ -246,12 +246,40 @@ int main()
             ok(std::string("eta ") + n + ": 11:25, 31 min (" + e.arrival + ", " + e.remaining + ")", e.arrival == "11:25" && e.remaining == "31 min");
             ok(std::string("eta ") + n + ": the distance left (" + e.dist_left + ")", e.dist_left == "24 km");
         }
+        /* 1.8.19: the row under the card (lanes): a band of grey under the black body, copied; none without it */
+        {
+            const unsigned W = 1920, H = 720;
+            std::vector<uint8_t> scr((size_t)W * H, 200);   /* a light map */
+            const int L0 = 1200, CW = 522, top = 12;
+            for (unsigned yy = top; yy < top + 300; yy++)
+                for (int xx = L0; xx < L0 + CW; xx++) scr[(size_t)yy * W + xx] = yy < top + 220 ? 8 : 45;   /* body, then the band */
+            for (unsigned yy = top + 240; yy < top + 280; yy++)   /* two lane arrows: one white, one grey */
+                for (int xx = 0; xx < 12; xx++) { scr[(size_t)yy * W + L0 + 200 + xx] = 250; scr[(size_t)yy * W + L0 + 240 + xx] = 140; }
+            CardPlace cp; cp.left = L0, cp.width = CW, cp.top = top - 12;
+            std::vector<uint8_t> m; unsigned mw = 0;
+            const bool got = read_card_band(scr.data(), W, H, cp, &m, &mw);
+            unsigned bright = 0, grey = 0;
+            for (uint8_t v : m) bright += v > 200, grey += v > 60 && v < 200;
+            ok("lanes: the row under the card read (" + std::to_string(mw) + " wide)", got && mw > 10 && mw < 120 && m.size() == (size_t)mw * kLaneH && bright > 20 && grey > 20);
+            for (unsigned yy = top + 220; yy < top + 300; yy++)
+                for (int xx = L0; xx < L0 + CW; xx++) scr[(size_t)yy * W + xx] = (uint8_t)(150 + (xx * 7 + yy * 13) % 90);   /* the map right under it */
+            ok("lanes: none under a card without that row", !read_card_band(scr.data(), W, H, cp, &m, &mw) && m.empty() && mw == 0);
+            Gray dg;
+            if (read_pgm("test/data/waze-card-road-dot.pgm", &dg)) {
+                const CardPlace dp = locate_card(dg.px.data(), dg.w, dg.h);
+                ok("lanes: none on the photo's card", !dp.found() || !read_card_band(dg.px.data(), dg.w, dg.h, dp, &m, &mw));
+            }
+        }
         ok("arrival: 11?25 arrival", parse_arrival("11?25 arrival") == "11:25");
         ok("arrival: 9.05 pm", parse_arrival("9.05 pm") == "21:05");
         ok("arrival: no time in a street", parse_arrival("Jalan SBC 7").empty());
         ok("remaining: 1 h 5 min", parse_remaining("1 h 5 min ? 80 km") == "1 h 05");
         ok("distance left", parse_dist_left("31min?24km") == "24 km" && parse_dist_left("1h5min.1,5km") == "1.5 km" && parse_dist_left("2 min . 300 m") == "300 m" && parse_dist_left("31min").empty());
         ok("remaining: 31 min", parse_remaining("31 min ? 24 km") == "31 min");
+        /* 1.8.19: Waze from an hour on (the car, 2026-12-20: "2:38 hrs \u00b7 249 km" lost its time left and km) */
+        ok("remaining: 2:38 hrs", parse_remaining("2:38 hrs ? 249 km") == "2 h 38" && parse_remaining("2?38hrs?249km") == "2 h 38" &&
+                                      parse_remaining("2.38 hrs . 249 km") == "2 h 38" && parse_remaining("1:05 hr") == "1 h 05");
+        ok("distance left: 2:38 hrs ? 249 km", parse_dist_left("2:38 hrs ? 249 km") == "249 km");
         /* BCS NAV: a roundabout icon (a ring 10 px thick, the entry from below, an exit arm): found, its exit's way */
         for (int want : {90, -90, 0, 45}) {
             const unsigned iw = 85, ih = 90;

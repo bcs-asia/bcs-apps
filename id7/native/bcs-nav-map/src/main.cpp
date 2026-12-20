@@ -656,7 +656,9 @@ int serve(Config cfg)
             else if (wr.maneuver.empty())
                 waze_eta = EtaReading();
             if (!wr.maneuver.empty() && !(guided && guidance.on_hook())) {
-                const Maneuver m = maneuver_from_card(wr, waze_eta.arrival, waze_eta.remaining, waze_eta.dist_left, waze.card_on_right());
+                Maneuver m = maneuver_from_card(wr, waze_eta.arrival, waze_eta.remaining, waze_eta.dist_left, waze.card_on_right());
+                if (!live.maneuver.empty() && waze.lanes_w() && waze.lanes().size() == (size_t)waze.lanes_w() * kLaneRows)
+                    m.lanes = waze.lanes(), m.lanes_w = waze.lanes_w();   /* 1.8.19: only while the card shows (not held) */
                 if (!waze_owns || m != waze_m) {
                     waze_m = m;
                     server.set_guided(m);

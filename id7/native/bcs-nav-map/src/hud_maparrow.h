@@ -142,6 +142,13 @@ struct EtaReading {
     bool operator==(const EtaReading &o) const { return arrival == o.arrival && remaining == o.remaining && dist_left == o.dist_left; }
 };
 EtaReading read_eta(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p, const Templates *street);
+/* BCS NAV 1.8.19: the row Waze's card has under its black body (lane arrows, or "and then" and the turn after), copied
+ * as it shows: a band of its own grey under the black (the body's luma 30 or less, the band's 31-110, the same down both
+ * of its sides and from row to row within 10), 24-130 px high at a 522 px card, with ink in it. *mask: its ink (0-255,
+ * the brighter the more: the recommended lanes white, the others grey), trimmed to the ink and kLaneH high, at most
+ * kLaneMaxW wide; false (and *mask empty) when the card has no such row. */
+const unsigned kLaneH = 30, kLaneMaxW = 300;
+bool read_card_band(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p, std::vector<uint8_t> *mask, unsigned *mw);
 /* "11?25 arrival" (the colon reads as a mark) into "11:25"; "" when not a time */
 std::string parse_arrival(const std::string &text);
 /* "31 min . 24 km", "1 h 5 min" into "31 min", "1 h 05"; "" when no time */

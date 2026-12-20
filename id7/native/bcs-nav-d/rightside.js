@@ -150,6 +150,9 @@ function clean(r) {
     return null;
 }
 
+const PAGES = ['power', 'tyres', 'media', 'gforce', 'trip'];
+const CYCLE = ['media', 'power', 'tyres', 'gforce', 'trip', 'empty'];   // the BC button's order (the app's right.js)
+
 class RightSide {
     /* fonts(): { text, digits, bold, textRef, digitsRef, boldRef } or null; o.titlePicture(title, artist, cb(rgba | null)) */
     constructor(cr, fonts, o) {
@@ -207,6 +210,7 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
             fill: this.image(P.track, 1, 1, solid([236, 30, 46, 255]), 'nearest', Z + 1), pos: this.text(P.pos, WHITE, 'left', 8), dur: this.text(P.dur, WHITE, 'right', 8),
         };
         if (page === 'power') {
+            this.masks = [];
             const F = this.fonts(), B = G.BARS, T = G.TEMPS;
             const icon = (kind) => (x, y, n) => iconAt(kind, (x + 0.5) * ICON / n, (y + 0.5) * ICON / n, n / ICON);
             const gauge = (o, x, fs, words, sheet) => {
@@ -214,6 +218,7 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
                 const ref = this.cr.effect({ target: 'panel', klass: 'overlay', z: Z, x: x - o.left, y: o.y0 - o.top, w: w, h: h, fs: fs, blend: 'premultiplied', visible: 0 });
                 this.cr.pixels(mask, null, words);
                 this.cr.bind(ref, 'u_mask', mask);
+                (this.masks = this.masks || []).push(mask);   // 1.8.18: dropped with the page
                 return { ref: ref, mask: mask };
             };
             const q = G.hpSteps(this.hpMax = r.pm);
@@ -266,8 +271,27 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
         return L;
     }
 
-    /* 1.8.14: the pages made, hidden, before any shows: their words and pictures are on the cluster by then */
-    prepare() { ['power', 'tyres', 'media', 'gforce', 'trip'].forEach((p) => { if (!this.pages[p]) this.pages[p] = this.make(p, { pm: this.hpMax || 400 }); }); }
+    /* 1.8.14: the page made, hidden, before it shows: its words and pictures are on the cluster by then. 1.8.18: only the
+     * page the driver has (1.8.19: and the next, ahead()): all five at once were 67 layers with the speed and the cards, past
+     * bcs-nav-render's 64 a client, and the ETA strip and the HUD's arrival line, made last, were refused */
+    prepare(page) { if (PAGES.indexOf(page) >= 0 && !this.pages[page]) this.pages[page] = this.make(page, { pm: this.hpMax || 400 }); }
+
+    /* 1.8.18: a page left goes from the cluster (its layers and pictures), so one page's layers are kept at a time */
+    free(page) {
+        const L = this.pages[page];
+        if (!L) return;
+        delete this.pages[page];
+        Object.keys(L).forEach((k) => {
+            const x = L[k];
+            if (x && typeof x === 'object' && typeof x.drop === 'function') x.drop();
+            else if (x) this.cr.drop(x);
+            this.vis.delete(x && typeof x === 'object' ? x.ref : x);
+        });
+        if (page === 'power') { (this.masks || []).forEach((m) => this.cr.drop(m)); this.masks = null; this.gauge = null; this.hpMask = 0; this.num = {}; }
+        if (page === 'gforce') this.dot = null;
+        if (page === 'tyres') this.levels = '';
+        if (page === 'media') { this.artDrawn = null; this.titleKey = ''; this.titlePic = ''; this.fillW = 0; }
+    }
 
     /* the gauges where they are now; true: still moving */
     frame(now) {
@@ -284,6 +308,18 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
         if (!r) return;
         const L = this.pages[page] || (this.pages[page] = this.make(page, r));
         this[page](L, r, this.fonts(), now);
+        this.ahead(page);
+    }
+
+    /* 1.8.19: the page the BC button brings next made ahead too (1.8.18 made it only when chosen: it came slowly), and
+     * every other dropped: two pages' layers at most, well under bcs-nav-render's 64 a client with the cards and ETA */
+    ahead(page) {
+        const i = CYCLE.indexOf(page);
+        if (i < 0) return;
+        let next = CYCLE[(i + 1) % CYCLE.length];
+        if (next === 'empty') next = CYCLE[(i + 2) % CYCLE.length];
+        Object.keys(this.pages).forEach((p) => { if (p !== page && p !== next) this.free(p); });
+        this.prepare(next);
     }
 
     media(L, r, F) {

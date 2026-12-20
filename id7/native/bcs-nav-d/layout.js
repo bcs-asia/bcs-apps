@@ -196,7 +196,7 @@ function vignette(w, h) {
     }
     return { w: iw, h: ih, px: px };
 }
-const CARD = { w: 360, h: 56, compactH: 34, etaH: 30, maxH: 160 };   // the card and the ETA strip (bcs-nav-map turn_card.h)
+const CARD = { w: 360, h: 56, compactH: 34, etaH: 30, maxH: 200 };   // 1.8.19: 200 (the HUD's card with Waze's lanes)   // the card and the ETA strip (bcs-nav-map turn_card.h)
 
 const SOURCES = ['map', 'video', 'off'];   // 1.1.0: each display has its own: the cluster's, the HUD's
 const SIZES = ['normal', 'full', 'acc'];   // acc (1.8.16): the map in the left dial, BMW's own middle (its assistance view) free
