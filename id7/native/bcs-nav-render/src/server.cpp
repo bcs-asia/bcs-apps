@@ -1948,7 +1948,7 @@ void Server::op_host(Client &c, uint32_t ref, const cr::Json &j)
     }
     /* the optional edge drawn on the hosted picture (PROTOCOL.md "host") */
     static const char *const edge_keys[] = {"edge_top", "edge_bottom", "edge_fade", "edge_dim", "edge_blur", "mask_mode", "mask_feather"};
-    static const double edge_max[] = {720, 720, 360, 4096, 32, 3, 160};
+    static const double edge_max[] = {720, 720, 360, 4096, 32, 4, 160};
     double ev[7] = {0, 0, 0, 0, 0, 0, 52};
     for (size_t i = 0; i < 7; i++)
         if (!num(j, edge_keys[i], 0, edge_max[i], &ev[i], &err)) {

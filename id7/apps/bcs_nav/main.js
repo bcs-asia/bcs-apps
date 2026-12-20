@@ -47,17 +47,18 @@ mgu.run({
         const kick = () => { dirty = true; if (viewLoop && viewLoop.kick) viewLoop.kick(); };
 
         /* ---------- the parts ---------- */
-        let newSpeed = () => {};
+        let newSpeed = () => {}, newReading = () => {};
         const parked = Parked.watch(ctx, log, { strict: true, onSpeed: (k) => newSpeed(k) });
         let svc = null;
-        const right = new Right(ctx, log, settings, { active: () => !!(svc && svc.status && svc.status.full === 'live'), onArt: (a) => svc.send(Object.assign({ cmd: 'art' }, a)) });
+        const right = new Right(ctx, log, settings, { active: () => !!(svc && svc.status && svc.status.full === 'live'), onArt: (a) => svc.send(Object.assign({ cmd: 'art' }, a)), onReading: () => newReading() });
+        right.hpMax = s.hp_max;
         // the speed and the right side's page to bcs-nav-d (drawn over a live full-size map): on a change, at most
-        // 8 times a second (torque and power), and every 2 s so it knows they are fresh; nothing while it is not live.
+        // 25 times a second (power and engine speed), and every 2 s so it knows they are fresh; nothing while it is not live.
         // 1.8.2: a new speed at once (as it comes from the car, at most every 50 ms), not at the next 250 ms tick
-        let vitalsSent = '', vitalsAt = 0, vitalsTick = 0, kmhSent = null, kmhAt = 0, kmhTimer = null;
+        let vitalsSent = '', vitalsAt = 0, kmhSent = null, kmhAt = 0, kmhTimer = null;
         const sendVitals = () => {
             try {
-                const k = M.dashSpeed(parked.speed()), v = { kmh: k, right: right.now(s.torque === 'lbft') }, j = JSON.stringify(v), t = Date.now();
+                const k = M.dashSpeed(parked.speed()), v = { kmh: k, mode: right.mode, right: right.now() }, j = JSON.stringify(v), t = Date.now();
                 if (j !== vitalsSent || t - vitalsAt >= 2000) { vitalsSent = j; vitalsAt = t; kmhSent = k; kmhAt = t; svc.send(Object.assign({ cmd: 'vitals' }, v)); }
             } catch (e) { log.error('vitals', e); }
         };
@@ -65,7 +66,10 @@ mgu.run({
             if (!svc || kmhTimer || M.dashSpeed(kmh) === kmhSent) return;
             kmhTimer = setTimeout(() => { kmhTimer = null; sendVitals(); }, Math.max(0, 50 - (Date.now() - kmhAt)));
         };
-        setInterval(() => { if (svc && (!(++vitalsTick % 2) || right.page === 'power')) { sendVitals(); if (right.falling()) setTimeout(sendVitals, 62); } }, 125);   // (1.8.4: a bar going down: 16 a second)
+        // 1.8.9: power and engine speed as they come too, at most every 40 ms (bcs-nav-d moves the bars between
+        // two of them)
+        newReading = () => { if (svc && !kmhTimer) kmhTimer = setTimeout(() => { kmhTimer = null; sendVitals(); }, Math.max(0, 40 - (Date.now() - vitalsAt))); };
+        setInterval(() => { if (svc) sendVitals(); }, 250);   // (1.8.14: bcs-nav-d moves the white line down by itself)
         const env = process.env;   // (the tests' sockets)
         const woc = new WazeClusterControl({ log: log, renderPath: env.BCS_WOC_RENDER, patchPath: env.BCS_WOC_PATCH, pendingPath: env.BCS_WOC_PENDING, aaPendingPath: env.BCS_WOC_AA_PENDING });
         svc = new Clusterd({ socket: env.BCS_CLUSTER_SOCK });
@@ -123,6 +127,7 @@ mgu.run({
             if (s[key] === value) return;
             settings.set(key, value);
             s = M.clean((k) => settings.get(k));
+            right.hpMax = s.hp_max;
             log.info('set ' + key + ' ' + value);
             const o = { cmd: 'set' };
             o[key] = value;
@@ -267,8 +272,15 @@ mgu.run({
             y += 98;
             const sw = 400;
             label(x0, y, 'Size on the cluster'); segment(cv, 'size', x0, y + 12, sw, s.size, s.cluster !== 'off');   // (1.8.3: BCS TUBE's too)
+            // 1.8.16: the right side's page: each press the next one; kept, as a BC button press is
+            if (s.size !== 'normal' && s.cluster !== 'off') {
+                label(x0 + sw + 20, y, 'Right side');
+                button(cv, x0 + sw + 20, y + 14, colW - sw - 20, 52, (M.CHOICES.right_page.find((c) => c[0] === right.page) || ['', ''])[1], 'act:right', () => right.next('the app'));
+            }
             // the logs (1.6.0: the HUD page's button is in the right column, where it always fits)
             y += 86;
+            // 1.8.8: the top of the power page's hp bar
+            button(cv, x0 + 320, y, 300, 52, 'HP bar: ' + M.CHOICES.hp_max.find((c) => c[0] === s.hp_max)[1], 'act:hp', () => set('hp_max', M.next('hp_max', s.hp_max)));
             if (y + 52 < bottom - 44) {
                 button(cv, x0, y, 300, 52, logsState && logsState.sending ? 'Sending…' : 'Send logs to BCS', 'act:logs', sendLogs);
             }
@@ -282,8 +294,6 @@ mgu.run({
             toggle(cv, 'hud_card', rx, ry, 'Turn card & ETA on the HUD', s.hud_card, s.hud !== 'video' && mapOn, () => set('hud_card', !s.hud_card));
             ry += 70;
             button(cv, rx, ry - 4, 320, 52, 'HUD size & position', 'go:hud', () => { mode = 'hud'; }, true);
-            // 1.8.0: the torque's unit on the right side's power page
-            button(cv, rx + 336, ry - 4, 218, 52, 'Torque: ' + (s.torque === 'nm' ? 'Nm' : 'lb-ft'), 'act:torque', () => set('torque', s.torque === 'nm' ? 'lbft' : 'nm'));
             // 1.3.3: BCS NAV off as a whole (other developers' cluster themes can use the cluster); a second press within
             // 4 s turns it off
             if (woc.bcsPower() === 'on') {
@@ -310,8 +320,8 @@ mgu.run({
             if (!svc.status) lines.push(['BCS cluster service (bcs-nav-d) not running: install it from the BCS Store', C.amber]);
             else {
                 if (on && !video) lines.push([M.guideLine(svc.status), C.dim]);
-                if (svc.status.full !== 'off' && svc.status.full !== 'live' && svc.status.full !== 'video' && s.size === 'full')
-                    lines.push(['Full size: ' + (svc.status.full_reason || svc.status.full), C.amber]);
+                if (svc.status.full !== 'off' && svc.status.full !== 'live' && svc.status.full !== 'video' && s.size !== 'normal')
+                    lines.push([(s.size === 'acc' ? 'ACC: ' : 'Full size: ') + (svc.status.full_reason || svc.status.full), C.amber]);
                 const aw = right.artWhy();   // 1.8.1
                 if (aw) lines.push(['Album picture: ' + aw, C.amber]);
             }
@@ -325,7 +335,8 @@ mgu.run({
             // the bottom line: what to know about the choice made
             const room = footer(cv, x0, bottom) - x0;
             const note = M.anyVideo(s) && M.videoLine(svc.status) ? M.videoLine(svc.status)
-                : s.cluster === 'map' && s.size === 'full' ? 'Full size: the map fades into the dials. BC button: media, power, temperatures, tyres.'
+                : s.cluster === 'map' && s.size === 'full' ? 'Full size: the map fades into the dials. BC button: the next right side.'
+                : s.cluster === 'map' && s.size === 'acc' ? 'ACC: the map on the left, BMW\'s assistance view in the middle. BC button: the next right side.'
                     : on ? 'Set Instrument cluster › Central display area to Map view for the map.' : 'BCS NAV is off: the cluster and the HUD show BMW\'s own content.';
             if (note) cv.text(fit(cv, note, 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
         }
@@ -375,7 +386,7 @@ mgu.run({
             cv.text(M.hudSizeText(s.hud_pct), lx + sz + 16 + 130, y + 16 + sz / 2 + 11, 32, '#ffffff', { literal: true, font: 'bold', align: 'center' });
             key(cv, lx + sz + 16 + 260 + 16, y + 16, sz, 'plus', 'hud:bigger', () => setHud(M.hudPctStep(s.hud_pct, 1), s.hud_x, s.hud_y), ok && s.hud_pct !== M.HUD.max);
             y += 16 + sz + 24;
-            button(cv, lx, y, 260, 52, 'Standard size', 'hud:standard', () => setHud(0, s.hud_x, s.hud_y));
+            button(cv, lx, y, 260, 52, 'Full size', 'hud:standard', () => setHud(M.HUD.standard, s.hud_x, s.hud_y));
             y += 76;
             const keep = woc.hudKeepShown ? woc.hudKeepShown() : null;
             if (keep !== null) toggle(cv, 'hud_keep', lx, y, 'Keep the map over BMW pop-ups', keep, woc.canKeepHud(), () => woc.toggleHudKeep());

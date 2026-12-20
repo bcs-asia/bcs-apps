@@ -5,13 +5,13 @@
 #   bcs-youtube-d8   its service (packed here; ytdec built from native/ytdec; ytdlp.pyz as in JustAnotherPU's release 0.3.9, checked below;
 #                    ytaud - native/ytaud and FAAD2 - as in this repository's kept release stable-1, checked below)
 #   bcs-node22       Node.js 22 for the service (packed here from tools/bcs-node22; the binary as in JustAnotherPU/mgu-apps)
-# Usage: MGU_STORE=<a clone of github.com/robertnisipeanu/mgu-store> tools/release_id8.sh
+# Usage: MGU_STORE=<bcs-tools/ of github.com/bcs-asia/app-store> tools/release_id8.sh
 # The prebuilt binaries are taken from JustAnotherPU's published releases and checked against the sha256 pinned here
 # (to build them yourself instead: native/ytdec "make target" with Docker, native/bcs-youtube-d8/tools/build_pyz.sh,
 # tools/bcs-node22/build.sh). Needs curl, tar, node, python3, git, gcc with a static libc, ffmpeg.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-: "${MGU_STORE:?set MGU_STORE to a clone of github.com/robertnisipeanu/mgu-store (its deploy/hu packs the tool kits)}"
+: "${MGU_STORE:?set MGU_STORE to bcs-tools/ of github.com/bcs-asia/app-store (its deploy/hu packs the tool kits)}"
 UP=https://github.com/JustAnotherPU
 dl=$root/build/upstream
 mkdir -p "$dl"

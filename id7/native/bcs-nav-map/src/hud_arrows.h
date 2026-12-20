@@ -110,6 +110,7 @@ private:
  * the map, hud_route.h's geo_json) once traced, card or not. */
 class NativeGuidanceHud : public HudBackend {
 public:
+    /* an empty path: nothing written */
     explicit NativeGuidanceHud(const std::string &path = "/run/bcs-nav-map/hud.json") : path_(path) {}
     void show(const Reading &r, int64_t now_ms) override;
     void context(const std::string &source, bool stream, const std::string &map, int route, int64_t now_ms) override;
@@ -195,6 +196,7 @@ private:
     std::unique_ptr<CardReader> card_;
     CardPlace place_;
     EtaReading eta_;
+    std::string icon_logged_;
     int64_t eta_read_ms_ = -1000000, eta_seen_ms_ = -1000000;             /* where card_ reads (BCS NAV: either side) */
     Rect roi_;                    /* the card's dump crop there */
     std::unique_ptr<ScreenGrab> grab_;

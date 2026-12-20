@@ -154,8 +154,8 @@ void main() {
         float wy = u_mask.w + v_uv.y * u_mask_sz.y;
         float ax = abs(wx - 960.0);
         float fPx = clamp(u_mask.y > 1.0 ? u_mask.y : 52.0, 28.0, 160.0);
-        if (u_mask.x < 1.5) {
-            if (ax < 620.0 - fPx * 1.4 && wy > 112.0 + fPx * 1.2 && wy < 598.0 - fPx) {
+        if (u_mask.x < 1.5 || u_mask.x > 3.5) {
+            if (u_mask.x < 1.5 && ax < 620.0 - fPx * 1.4 && wy > 112.0 + fPx * 1.2 && wy < 598.0 - fPx) {
                 ma = 1.0;
             } else {
                 float halfW;
@@ -185,6 +185,7 @@ void main() {
                 nd = -smin_m(-nd, -(sdBot / fBot), 0.45);
                 ma = 1.0 - smoothstep(-1.0, 0.0, nd);
                 ma = ma * (1.0 - 0.35 * dayBoost * (1.0 - ma));
+                if (u_mask.x > 3.5) ma *= 1.0 - smoothstep(656.0, 744.0, wx);
             }
         } else {
             float dy = (wy - 360.0) / 248.0;
@@ -243,8 +244,8 @@ void main() {
         float wy = u_mask.w + v_uv.y * u_mask_sz.y;
         float ax = abs(wx - 960.0);
         float fPx = clamp(u_mask.y > 1.0 ? u_mask.y : 52.0, 28.0, 160.0);
-        if (u_mask.x < 1.5) {
-            if (ax < 620.0 - fPx * 1.4 && wy > 112.0 + fPx * 1.2 && wy < 598.0 - fPx) {
+        if (u_mask.x < 1.5 || u_mask.x > 3.5) {
+            if (u_mask.x < 1.5 && ax < 620.0 - fPx * 1.4 && wy > 112.0 + fPx * 1.2 && wy < 598.0 - fPx) {
                 ma = 1.0;
             } else {
                 float halfW;
@@ -274,6 +275,7 @@ void main() {
                 nd = -smin_m(-nd, -(sdBot / fBot), 0.45);
                 ma = 1.0 - smoothstep(-1.0, 0.0, nd);
                 ma = ma * (1.0 - 0.35 * dayBoost * (1.0 - ma));
+                if (u_mask.x > 3.5) ma *= 1.0 - smoothstep(656.0, 744.0, wx);
             }
         } else {
             float dy = (wy - 360.0) / 248.0;

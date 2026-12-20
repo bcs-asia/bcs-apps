@@ -1,5 +1,117 @@
 # Changelog
 
+## BCS NAV 1.8.17 (bcs-nav-map 0.21.13, bcs-nav-d 0.11.16, bcs-nav-render 0.10.1)
+
+- The right side: the total mileage whole (its sixth digit was cut off).
+- The power page's bars and the G-force dot follow the car sooner: no more trailing for a second after idling or cruising;
+  the bars' movements reach the cluster together. The log says when their pictures come late.
+
+## BCS NAV 1.8.16 (bcs-nav-map 0.21.13, bcs-nav-d 0.11.15, bcs-nav-render 0.10.1)
+
+- Size on the cluster: Standard, Full, ACC. ACC: the phone's map, turn card, arrival line, speed and driving mode in the
+  left dial, the middle BMW's own (its assistance view), our pages on the right.
+- The right side: G-force (the force on the driver, and the most so far); average consumption, range and total mileage;
+  empty. The app's "Right side" steps them too.
+- What the driver chose (BC button or app) is kept within half a second and shown at the next start. The cluster's own
+  change of selection as our map comes up no longer counts as a press.
+- Not tested on a car.
+
+## BCS NAV 1.8.15 (bcs-nav-map 0.21.13, bcs-nav-d 0.11.14)
+
+- The cluster's M logo stays with a Waze route: Waze's turns are no longer passed on to BMW's navigation (hud_bmw 0),
+  which put BMW's turn box in the logo's place. Our cards read Waze themselves, as before. BMW's own HUD arrow no longer
+  shows Waze's turns; BCS NAV's HUD card does. One service less runs.
+- Google Maps and Apple Maps: CarPlay itself tells BMW's navigation, so the box still takes the logo's place.
+- Not tested on a car.
+
+## BCS NAV 1.8.14 (bcs-nav-map 0.21.12, bcs-nav-d 0.11.13)
+
+- The speed and the right side stand with the map: made and sent ahead, hidden, the cluster keeping the panel's scene
+  loaded (preload). Until now they were made once the map showed, their 700 KB of words and pictures behind the map's
+  own. Where the map is there first (the service just started), it is held to 15 a second for 2 s instead.
+- The map's start is seen within a quarter second (a second before), and no speed from the car yet no longer keeps the
+  driving mode and the right side away.
+- The white line goes down evenly, and the bars between two readings: bcs-nav-d sends each place, up to 60 a second while
+  something moves. The renderer's own animations play by the cluster's clock; with that ahead of the head unit's they
+  were over as they began.
+- Not tested on a car.
+
+## BCS NAV 1.8.13 (bcs-nav-map 0.21.12, bcs-nav-d 0.11.12)
+
+- Power page: the white line comes down in one even movement. A redraw while it fell (once a second at least) stopped it
+  and started it again. The bars' movement between two readings follows how often the car sends them.
+- The hp and rpm readouts stand in the middle under their bars, their units under them, clear of the scale's 0.
+- The driving mode under the speed (COMFORT, COMFORT PLUS, SPORT, SPORT PLUS, ECO PRO, ADAPTIVE...), from FES's signal.
+- The log has how often the car sends engine speed and torque, and each driving mode's number.
+- Not tested on a car.
+
+## BCS NAV 1.8.12 (bcs-nav-map 0.21.12, bcs-nav-d 0.11.11)
+
+- Waze's destination no longer reads as a roundabout ("9th exit, Home"): the dark squares of its chequered disc run
+  together on the screen and looked like a ring's hole, the pin over it like the exit. A ring's hole is now empty all the
+  way round inside its edge. A roundabout with an arm as far off as the route's end is the destination too.
+- The log has the icon a roundabout or the destination was read from.
+- Not tested on a car.
+
+## BCS NAV 1.8.11 (bcs-nav-map 0.21.11, bcs-nav-d 0.11.10)
+
+- Power page: the four gauges show again. In 1.8.9 and 1.8.10 two of their shaders' names were ones the cluster's
+  renderer keeps for itself, so it refused them and only the plain text was left.
+- Not tested on a car.
+
+## BCS NAV 1.8.10 (bcs-nav-map 0.21.11, bcs-nav-d 0.11.9)
+
+- Power page: the scale's number the reading has reached turns white and grows by half, and goes back as the next one
+  is reached; before, every number under the reading was white.
+- The hp and rpm readouts are counted by the cluster's renderer with every picture, up and down, so they run instead of
+  stepping. They stand right-aligned before their units.
+- A new hp scale no longer makes the bar jump.
+- Not tested on a car.
+
+## BCS NAV 1.8.9 (bcs-nav-map 0.21.11, bcs-nav-d 0.11.8)
+
+- Power page: the cluster's renderer draws the gauges and moves them itself, at the display's own rate, from one short
+  message a reading (up to 25 a second). Before, the changed rows were sent as pixels, 8 to 16 times a second.
+- The red bar is the reading now and drops at once; the white line and the number stay at the highest for a second, then
+  come down to the bar.
+- Horsepower and engine speed 40 px lower, in the middle of the dial.
+- The map: up to 60 updates a second (30 before), so a phone's frame no longer waits for the next 30th; the phone's own
+  rate is still the limit. The turn card's impulse: 60 a second.
+- Not tested on a car.
+
+## BCS NAV 1.8.8 (bcs-nav-map 0.21.10, bcs-nav-d 0.11.7)
+
+- The road's name is on the turn card again: with Waze's card a few pixels off, its end was looked for in the text's first
+  letters (or the road's sign), so no road was read at all. Waze's dot between road and direction is read as a comma.
+- The turn card's plate is darker: the map's own names showed through its text.
+- Full size's speed is 2 km/h less: it read 2 above the HUD. It is still worked out from the car's real speed.
+- Power page: the hp bar stands next to the engine speed's; its top is the next hundred over the most the car has made
+  (320: 400, 800: 900), 400 at least, or chosen in the app ("HP bar").
+- Tyre page: the power page's digits, a new car from above, its tyres green, orange (over 10 % under the car's own target)
+  or red (over 20 % under); the number too when low.
+- HUD: the biggest size is the standard now (cars left at Standard change; a size chosen in the app stays); the turn and
+  the arrival line stand 10 px lower.
+- The log lists the power and torque names the head unit's software knows too.
+- Not tested on a car.
+
+## BCS NAV 1.8.7 (bcs-nav-map 0.21.9, bcs-nav-d 0.11.6)
+
+- Waze's roundabout as CarPlay draws it (a ring in three arcs, the exit's number in it, no arm): read as a roundabout with
+  its exit, on our card ("2nd exit") and for BMW's guidance; it showed as a plain arrow. Which way the exit goes is not on
+  Waze's icon, so our card draws none.
+- Rings and the destination are looked for a little further right: they were cut there.
+- Not tested on a car.
+
+## BCS NAV 1.8.6 (bcs-nav-map 0.21.8, bcs-nav-d 0.11.5)
+
+- Power page, new: power and engine speed as two bars leaning right with their scales; oil and water temperature as two
+  thin ones beside them. The temperature page is gone (its transmission temperature too): the BC button has media, power,
+  tyres. Torque is no longer shown. A moving bar sends only the rows that changed.
+- Waze in Chinese: the distance (米, 公里, also 公尺 and 千米) and the arrival box are read, and shown as m and km.
+- Waze's destination: "Destination" and the place's name on our card; its icon (a chequered disc with a pin) in the tests.
+- The log lists the speeds the head unit's software knows by name, to find the one BMW's dial shows.
+- Not tested on a car.
+
 ## BCS NAV 1.8.5 (bcs-nav-map 0.21.7, bcs-nav-d 0.11.4)
 
 - Waze's destination on the turn card and BMW's guidance: a chequered flag. Waze shows a map pin there, and the hole in

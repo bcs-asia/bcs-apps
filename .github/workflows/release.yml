@@ -50,8 +50,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg file python3.12 >/dev/null
-          git clone --depth 1 https://github.com/robertnisipeanu/mgu-store "$RUNNER_TEMP/mgu-store"
-          echo "MGU_STORE=$RUNNER_TEMP/mgu-store" >> "$GITHUB_ENV"
+          git clone --depth 1 https://github.com/bcs-asia/app-store "$RUNNER_TEMP/app-store"     # BCS's own tools pack the kits
+          echo "MGU_STORE=$RUNNER_TEMP/app-store/bcs-tools" >> "$GITHUB_ENV"
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - name: oap-sdk placeholder (the car links BMW's own; release.py strips it from the package)
         working-directory: id7
@@ -110,8 +110,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg file >/dev/null
-          git clone --depth 1 https://github.com/robertnisipeanu/mgu-store "$RUNNER_TEMP/mgu-store"
-          echo "MGU_STORE=$RUNNER_TEMP/mgu-store" >> "$GITHUB_ENV"
+          git clone --depth 1 https://github.com/bcs-asia/app-store "$RUNNER_TEMP/app-store"     # BCS's own tools pack the kits
+          echo "MGU_STORE=$RUNNER_TEMP/app-store/bcs-tools" >> "$GITHUB_ENV"
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - name: ytdec (head-unit video decoder, built in Docker)
         working-directory: id8/native/ytdec
@@ -148,12 +148,12 @@ jobs:
           path: built
       - name: Stick folder
         run: |
-          git clone --depth 1 https://github.com/robertnisipeanu/mgu-store "$RUNNER_TEMP/mgu-store"
+          git clone --depth 1 https://github.com/bcs-asia/app-store "$RUNNER_TEMP/app-store"     # BCS's own tools pack the kits
           id7=-; id8=-
           [ -f built/bcs-youtube-id7/catalog.json ] && id7=built/bcs-youtube-id7
           [ -f built/bcs-youtube-id8/catalog.json ] && id8=built/bcs-youtube-id8
           mkdir stick
-          MGU_STORE="$RUNNER_TEMP/mgu-store" sh tools/make_usb.sh stick "$id7" "$id8"
+          MGU_STORE="$RUNNER_TEMP/app-store/bcs-tools" sh tools/make_usb.sh stick "$id7" "$id8"
           cp tools/USB-README.txt stick/README-BCS-YouTube.txt
           find stick -type f | sort | xargs ls -l
       - uses: actions/upload-artifact@v4

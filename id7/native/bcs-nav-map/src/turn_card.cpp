@@ -146,6 +146,11 @@ void roundabout(Icon *ic, int exit_deg)
 {
     const Pt c = {24, 25};
     const float r = 10, ring = 2.6f;
+    if (exit_deg == 999 || exit_deg == -999) {   /* 1.8.7: the exit's number alone is known (the road line has it): the ring and the way in */
+        ic->arcs.push_back({c, r, ring, 0, 360, false});
+        ic->strokes.push_back({{{24, 47}, {24, c.y + r}}, kHalf, false});
+        return;
+    }
     float e = (float)exit_deg;
     if (e > 180 || e <= -180)
         e = std::fmod(std::fmod(e + 180, 360.0f) + 360, 360.0f) - 180;
@@ -379,7 +384,7 @@ float rdist(float fx, float fy, float x0, float y0, float x1, float y1, float r)
 
 /* The see-through glass plate of BCS NAV 1.0.2: a dark tint that lets the map show through (about 40 %), a faint
  * light sheen at the top, a thin edge in the accent colour, brighter at the top, fading down. */
-void glass(Canvas *c, int w, int h, float rad, const uint8_t *ac)
+void glass(Canvas *c, int w, int h, float rad, const uint8_t *ac, float dark = 0.34f)
 {
     for (int y = 0; y < h; y++) {
         const float g = (float)y / (h - 1);
@@ -387,7 +392,7 @@ void glass(Canvas *c, int w, int h, float rad, const uint8_t *ac)
             const float d = rdist(x + 0.5f, y + 0.5f, 0, 0, (float)w, (float)h, rad), cov = edge(d);
             if (cov <= 0)
                 continue;
-            c->blend(x, y, 6, 10, 18, cov * (0.34f + 0.10f * g));
+            c->blend(x, y, 6, 10, 18, cov * (dark + 0.10f * g));
             if (g < 0.45f)   /* the sheen */
                 c->blend(x, y, 255, 255, 255, cov * 0.06f * (1 - g / 0.45f));
             const float ring = 1 - std::fabs(d - 0.8f) / 1.0f;
@@ -575,7 +580,7 @@ void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compac
     if (tall) *tall = th;
     rgba->assign((size_t)kTurnCardW * th * 4, 0);
     c = Canvas{rgba, th};
-    glass(&c, (int)kTurnCardW, (int)th, 14, ac);
+    glass(&c, (int)kTurnCardW, (int)th, 14, ac, 0.68f);   /* 1.8.8: darker, the map's own names showed through the text */
     draw_icon(&c, m, 8, ((int)th - 48) / 2, 48);
     const std::vector<CardRun> road = card_line(rf, roads.empty() ? "" : roads[0], end_x - tx, nullptr);
     const int base = road.empty() ? 37 : 27;

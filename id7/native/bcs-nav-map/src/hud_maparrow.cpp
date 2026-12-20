@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <regex>
 #include <vector>
 
@@ -281,6 +282,59 @@ bool find_roundabout(const std::vector<uint8_t> &fg, unsigned w, unsigned h, int
     return true;
 }
 
+bool ring_of_arcs(const std::vector<uint8_t> &fg, unsigned w, unsigned h, Rect *middle)
+{
+    *middle = Rect{0, 0, 0, 0};
+    if (w < 16 || h < 16 || fg.size() < (size_t)w * h)
+        return false;
+    struct Part { std::vector<unsigned> px; int x0, y0, x1, y1; };
+    std::vector<Part> parts;
+    std::vector<uint8_t> seen(fg.size(), 0);
+    int x0 = (int)w, y0 = (int)h, x1 = -1, y1 = -1;
+    for (unsigned s = 0; s < w * h; s++) {
+        if (!fg[s] || seen[s]) continue;
+        Part p{{s}, (int)w, (int)h, -1, -1};
+        seen[s] = 1;
+        for (size_t i = 0; i < p.px.size(); i++) {
+            const int x = (int)(p.px[i] % w), y = (int)(p.px[i] / w);
+            p.x0 = std::min(p.x0, x), p.x1 = std::max(p.x1, x), p.y0 = std::min(p.y0, y), p.y1 = std::max(p.y1, y);
+            for (int d = 0; d < 9; d++) {
+                const int nx = x + d % 3 - 1, ny = y + d / 3 - 1;
+                if (nx < 0 || ny < 0 || nx >= (int)w || ny >= (int)h) continue;
+                const unsigned j = (unsigned)ny * w + (unsigned)nx;
+                if (fg[j] && !seen[j]) seen[j] = 1, p.px.push_back(j);
+            }
+        }
+        if (p.px.size() < 8) continue;   /* (noise) */
+        x0 = std::min(x0, p.x0), x1 = std::max(x1, p.x1), y0 = std::min(y0, p.y0), y1 = std::max(y1, p.y1);
+        parts.push_back(std::move(p));
+    }
+    const int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (parts.empty() || bh * 100 < (int)h * 28 || bw * 100 < bh * 82 || bh * 100 < bw * 82)
+        return false;
+    const double cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1), r = 0.25 * (bw + bh);
+    /* every part is the ring's (in its band) or the number's (inside it); one across both is another icon */
+    std::vector<uint8_t> round(72, 0);
+    int mx0 = (int)w, my0 = (int)h, mx1 = -1, my1 = -1;
+    for (const Part &p : parts) {
+        double in = 1e9, out = 0;
+        for (unsigned i : p.px) {
+            const double d = std::hypot(i % w - cx, i / w - cy) / r;
+            in = std::min(in, d), out = std::max(out, d);
+        }
+        if (out < 0.66) {
+            mx0 = std::min(mx0, p.x0), mx1 = std::max(mx1, p.x1), my0 = std::min(my0, p.y0), my1 = std::max(my1, p.y1);
+            continue;
+        }
+        if (in < 0.42) return false;
+        for (unsigned i : p.px) round[(size_t)((std::atan2(i / w - cy, i % w - cx) + M_PI) / (2 * M_PI) * 71.999)] = 1;
+    }
+    if (std::count(round.begin(), round.end(), 1) < 58)   /* four fifths of the way round */
+        return false;
+    if (mx1 >= 0) *middle = Rect{(unsigned)mx0, (unsigned)my0, (unsigned)(mx1 - mx0 + 1), (unsigned)(my1 - my0 + 1)};
+    return true;
+}
+
 IconShape icon_shape(const std::vector<uint8_t> &fg, unsigned w, unsigned h)
 {
     if (w < 16 || h < 16 || fg.size() < (size_t)w * h)
@@ -333,10 +387,27 @@ IconShape icon_shape(const std::vector<uint8_t> &fg, unsigned w, unsigned h)
         if (d[i] >= top - 1 && std::hypot((double)(i % w) - (double)(at % w), (double)(i / w) - (double)(at / w)) < 0.5 * r) cx += i % w, cy += i / w, cn++;
     cx /= cn, cy /= cn;
     const Hole *ring = nullptr;
-    size_t cells = 0;
+    size_t cells = 0, all = 0, most = 0;
     for (const Hole &q : holes) {
         cells += q.n * 200 >= n;
+        all += q.n, most = std::max(most, q.n);
         if (std::hypot(0.5 * (q.x0 + q.x1) - cx, 0.5 * (q.y0 + q.y1) - cy) <= 0.35 * r && std::min(q.x1 - q.x0, q.y1 - q.y0) + 1 >= 0.8 * r) ring = &q;
+    }
+    if (cells >= 3 && most * 10 < all * 6)
+        ring = nullptr;   /* 1.8.6: chequers (Waze's destination on CarPlay: a chequered disc): a ring's hole is nearly all of it */
+    bool chequers = false;
+    if (ring) {
+        /* 1.8.12: chequers whose dark squares run together at their corners are one hole too. A ring's is empty all the way
+         * round inside its edge (a number stands in its middle); theirs has light squares there */
+        const double hx = 0.5 * (ring->x0 + ring->x1), hy = 0.5 * (ring->y0 + ring->y1);
+        const double rx = 0.5 * (ring->x1 - ring->x0 + 1), ry = 0.5 * (ring->y1 - ring->y0 + 1);
+        size_t band = 0, ink = 0;
+        for (unsigned y = ring->y0; y <= ring->y1; y++)
+            for (unsigned x = ring->x0; x <= ring->x1; x++) {
+                const double e = std::hypot((x - hx) / rx, (y - hy) / ry);
+                if (e >= 0.75 && e <= 0.93) band++, ink += fg[(size_t)y * w + x] != 0;
+            }
+        if (ink * 100 > band * 8) ring = nullptr, chequers = true;
     }
     /* out of the circle: an arm (anywhere but straight down), and how wide the part straight down is, row by row */
     size_t arm = 0;
@@ -354,13 +425,13 @@ IconShape icon_shape(const std::vector<uint8_t> &fg, unsigned w, unsigned h)
     }
     if (arm >= std::max<size_t>(6, n / 1000)) {
         if (ring) return IconShape::Roundabout;
-        return cells >= 3 ? IconShape::Flag : IconShape::Arrow;
+        return chequers || cells >= 2 ? IconShape::Flag : IconShape::Arrow;
     }
     /* a pin's point gets narrower all the way; a ring's way in is as wide at its end */
     const size_t k = foot.size();
     if (k >= 3 && k >= 0.12 * r && foot[k * 3 / 4] <= 0.65 * foot[k / 4])
         return IconShape::Pin;
-    return ring ? IconShape::Roundabout : cells >= 3 ? IconShape::Flag : IconShape::Arrow;
+    return ring ? IconShape::Roundabout : chequers || cells >= 2 ? IconShape::Flag : IconShape::Arrow;
 }
 
 static bool dark_run(const uint8_t *row, unsigned w, int *l, int *r)
@@ -497,11 +568,12 @@ std::string CardReader::read_street(const uint8_t *y, unsigned w, unsigned h, in
     const float s = c_.street.w / 510.0f;
     auto px = [&](float v) { return (unsigned)std::max(1L, std::lround(v * s)); };
     const unsigned x0 = c_.street.x, x1 = std::min(w, x0 + c_.street.w);
-    const unsigned icon_x1 = std::min(x1, c_.icon.x + c_.icon.w), top0 = c_.icon.y, mx1 = x0 + px(9), mx0 = x0 + px(4);
+    const unsigned icon_x1 = std::min(x1, c_.icon.x + c_.icon.w), top0 = c_.icon.y, mx1 = x0 - std::min(x0, px(2)), mx0 = x0 - std::min(x0, px(7));
     if (x1 <= x0 + px(100) || top0 >= h)
         return "";
     auto ink = [&](unsigned x, unsigned row) { return std::abs((int)y[(size_t)row * w + x] - bg) > 90; };
-    /* the card's end */
+    /* the card's end, by the black between its edge and the text (1.8.8: it was 11 px further right, where the text and the
+     * road's sign begin on the car: the end was found at the first line, so no road at all) */
     unsigned end = std::min(h, top0 + px(300));
     for (unsigned row = top0 + px(20); row < end; row++)
         for (unsigned x = mx0; x < mx1; x++)
@@ -603,7 +675,16 @@ Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
     std::vector<uint8_t> fg;
     if (!crop(y, w, h, c_.icon, &g) || !binarise_fg(g, &fg)) return none;
     for (size_t i = 0; i < fg.size(); i++) g.px[i] = fg[i] ? 255 : 0;
-    const IconShape shape = icon_shape(fg, g.w, g.h);   /* 1.8.5 */
+    /* 1.8.7: rings and the destination are looked for up to the distance's first digit: they are wider than an arrow and
+     * were cut at the right */
+    Rect wide = c_.icon;
+    wide.w = std::min(wide.w + wide.w * 16 / 85, w - wide.x);
+    Gray wg;
+    std::vector<uint8_t> wfg;
+    if (!crop(y, w, h, wide, &wg) || !binarise_fg(wg, &wfg)) return none;
+    for (size_t i = 0; i < wfg.size(); i++) wg.px[i] = wfg[i] ? 255 : 0;
+    const IconShape shape = icon_shape(wfg, wg.w, wg.h);   /* 1.8.5 */
+    ink_ = wfg, ink_w_ = wg.w;
     MapArrowConfig mc;
     mc.car_x = g.w / 2;
     mc.car_y = g.h - 1;
@@ -612,24 +693,38 @@ Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
     Reading r = arrow.read(g.px.data(), g.w, g.h);
     angle_ = arrow.angle();
     if (shape == IconShape::Pin) r.maneuver = "straight", r.score = 1;   /* (a filled pin is no arrow: still a card) */
+    Rect middle{0, 0, 0, 0};
+    const bool arcs = ring_of_arcs(wfg, wg.w, wg.h, &middle);   /* 1.8.7 */
+    if (arcs) r.maneuver = "straight", r.score = 1;
     if (r.maneuver.empty()) return none;
     /* the card's fork (keep, exit) reads 50 degrees, its turn 83 (the car,
      * 2026-11-04); the map's perspective flattens turns, so only here */
     r.maneuver = turn_label(angle_, 65);
-    if (shape == IconShape::Pin || shape == IconShape::Flag) {
+    if (arcs) {
+        r.roundabout = true;
+        r.exit_deg = kExitUnknown;
+        if (middle.w) {   /* the number alone, with room round it */
+            Gray d(middle.w + 12, middle.h + 12);
+            for (unsigned yy = 0; yy < middle.h; yy++)
+                for (unsigned x = 0; x < middle.w; x++) d.px[(size_t)(yy + 6) * d.w + x + 6] = wg.px[(size_t)(middle.y + yy) * wg.w + middle.x + x];
+            const std::string t = rec_.read_text(d);
+            if (!t.empty() && t.size() <= 2 && t.find_first_not_of("0123456789") == std::string::npos) r.exit_no = std::atoi(t.c_str());
+        }
+        /* BMW's guidance by the exit's number; _left: traffic on the left (the card is at the driver's side) */
+        r.maneuver = r.exit_no > 0 ? (c_.icon.x > w / 2 ? "roundabout_left_" : "roundabout_") + std::to_string(r.exit_no) : "straight";
+    } else if (shape == IconShape::Pin || shape == IconShape::Flag) {
         r.maneuver = "arrive";   /* 1.8.5: Waze's destination (its pin was read as a ring: a roundabout) */
     } else {   /* BCS NAV: a roundabout: its exit's turn for the label, the exit's number read in its ring */
         int ed = 0;
         Rect hole;
-        if (shape == IconShape::Roundabout && find_roundabout(fg, g.w, g.h, &ed, &hole)) {
+        if (shape == IconShape::Roundabout && find_roundabout(wfg, wg.w, wg.h, &ed, &hole)) {
             r.roundabout = true;
             r.exit_deg = ed;
             r.maneuver = std::abs(ed) > 150 ? (ed > 0 ? "uturn_right" : "uturn_left") : turn_label((float)ed, 65);
             Gray hg;
-            if (crop(g.px.data(), g.w, g.h, hole, &hg)) {
+            if (crop(wg.px.data(), wg.w, wg.h, hole, &hg)) {
                 const std::string t = rec_.read_text(hg);
-                for (char ch : t)
-                    if (ch >= '1' && ch <= '9') { r.exit_no = ch - '0'; break; }
+                if (!t.empty() && t.size() <= 2 && t.find_first_not_of("0123456789") == std::string::npos) r.exit_no = std::atoi(t.c_str());
             }
         }
     }
@@ -640,6 +735,37 @@ Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
     if (has_street_)
         r.street = read_street(y, w, h, bg);
     return r;
+}
+
+std::string CardReader::icon_text() const
+{
+    std::string s;
+    if (!ink_w_) return s;
+    for (size_t y = 2; y < ink_.size() / ink_w_; y += 4) {
+        if (!s.empty()) s += '/';
+        for (unsigned x = 2; x < ink_w_; x += 16) {
+            int v = 0;
+            for (unsigned k = 0; k < 4; k++) v = v * 2 + (x + 4 * k < ink_w_ && ink_[y * ink_w_ + x + 4 * k]);
+            s += "0123456789abcdef"[v];
+        }
+    }
+    return s;
+}
+
+/* "150 m", "1.2 km" in metres; -1: neither */
+static double metres(const std::string &s)
+{
+    double v = 0;
+    char u[4] = "", tail;
+    if (std::sscanf(s.c_str(), "%lf %3[a-z]%c", &v, u, &tail) != 2) return -1;
+    return !std::strcmp(u, "m") ? v : !std::strcmp(u, "km") ? v * 1000 : -1;
+}
+
+bool is_destination(const Reading &r, const std::string &dist_left)
+{
+    if (!r.roundabout || r.exit_deg == kExitUnknown) return false;
+    const double a = metres(r.distance), b = metres(dist_left);
+    return a >= 0 && b >= 0 && a <= 1000 && b <= 1000 && std::fabs(a - b) <= 30;
 }
 
 bool parse_route_uv(const std::string &s, RouteBounds *b)
@@ -732,9 +858,11 @@ std::string parse_remaining(const std::string &text)
 {
     static const std::regex hm("([0-9]{1,2})\\s*h[a-z]*[^0-9]{0,3}([0-9]{1,2})\\s*m");
     static const std::regex h_only("^\\s*([0-9]{1,2})\\s*h(?:r|rs|our|ours)?\\b");
-    static const std::regex m_only("^\\s*([0-9]{1,3})\\s*min");
+    static const std::regex m_only("^\\s*([0-9]{1,3})\\s*(?:min|\u5206)");
+    /* 1.8.6: Chinese: "1 \u5c0f\u65f6 5 \u5206\u949f": the hours' own characters are not read, so only that something stands there */
+    static const std::regex zh_hm("^\\s*([0-9]{1,2})[^0-9]{2,16}([0-9]{1,2})\\s*\u5206");
     std::smatch m;
-    if (std::regex_search(text, m, hm)) {
+    if (std::regex_search(text, m, hm) || std::regex_search(text, m, zh_hm)) {
         const int h = std::atoi(m[1].str().c_str()), mi = std::atoi(m[2].str().c_str());
         if (mi > 59) return "";
         char b[32];
@@ -750,13 +878,14 @@ std::string parse_remaining(const std::string &text)
 
 std::string parse_dist_left(const std::string &text)
 {
-    static const std::regex re("([0-9]{1,4}(?:[.,][0-9])?)\\s*(km|mi|ft|m)\\s*$");
+    static const std::regex re("([0-9]{1,4}(?:[.,][0-9])?)\\s*(km|mi|ft|m|\u516c\u91cc|\u5343\u7c73|\u516c\u5c3a|\u7c73)\\s*$");
     std::smatch m;
     if (!std::regex_search(text, m, re))
         return "";
     std::string n = m[1].str();
     std::replace(n.begin(), n.end(), ',', '.');
-    return n + " " + m[2].str();
+    const std::string u = m[2].str();
+    return n + " " + (u == "\u7c73" || u == "\u516c\u5c3a" ? "m" : u == "\u516c\u91cc" || u == "\u5343\u7c73" ? "km" : u);
 }
 
 EtaReading read_eta(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p, const Templates *street)

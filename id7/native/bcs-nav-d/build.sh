@@ -4,7 +4,7 @@
 # Usage: MGU_STORE=<a clone of the MGU Store> ./build.sh      (Docker, Node 18+, git)
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-: "${MGU_STORE:?set MGU_STORE to a clone of github.com/robertnisipeanu/mgu-store}"
+: "${MGU_STORE:?set MGU_STORE to bcs-tools/ of github.com/bcs-asia/app-store}"
 node "$here/test/test_clusterd.js"
 node "$here/test/test_vitals.js"
 make -C "$here/guide" target

@@ -270,14 +270,15 @@ function appendPairs(dir, line) {
 /* The GuidanceEventUnion value for a reading, or null for a manoeuvre the
  * HUD has no event for (merge). */
 function eventFor(unionSchema, r, uid) {
-    var kind, extra = {}, mm = /^roundabout_([0-9]+)$/.exec(r.maneuver);
+    var kind, extra = {}, mm = /^roundabout_(left_)?([0-9]+)$/.exec(r.maneuver);
     if (TURNS[r.maneuver]) { kind = 'intersection'; extra.direction = TURNS[r.maneuver]; }
     else if (r.maneuver === 'keep_left' || r.maneuver === 'keep_right') {
         kind = 'branch'; extra.branchType = r.maneuver === 'keep_left' ? 'BRANCH_LEFT' : 'BRANCH_RIGHT';
     } else if (mm) {
         /* carplay without a junction angle: 90, 0, 270 for exits 1, 2, 3+ (right-hand traffic), 0 as 360 */
-        var n = +mm[1];
-        kind = 'roundabout'; extra.exitNumber = n; extra.exitAngle = n === 1 ? 90 : n === 2 ? 360 : 270; extra.driveDirection = 'RIGHT';
+        var n = +mm[2], a = n === 1 ? 90 : n === 2 ? 360 : 270;
+        if (mm[1] && a !== 360) a = 360 - a;   /* BCS NAV 1.8.7: traffic on the left */
+        kind = 'roundabout'; extra.exitNumber = n; extra.exitAngle = a; extra.driveDirection = 'RIGHT';
     } else if (r.maneuver === 'arrive') { kind = 'destinationManeuver'; extra.position = 'CENTER'; extra.isCheckeredFlag = true; }
     else return null;
     var member = unionSchema.e.filter(function (m) { return m.n === kind; })[0];
@@ -382,7 +383,11 @@ function readSpeed(path, nowWall, nowMono) {
     } catch (e) { return null; }
 }
 
+/* BCS NAV 1.8.15: hud_bmw in the shipped bcs-nav-map.conf beside this file */
+function bmwOn(dir) { return confValue(dir + '/bcs-nav-map.conf', 'hud_bmw') === '1'; }
+
 function main(dry) {
+    if (!dry && !bmwOn(__dirname)) { log('hud_bmw 0: nothing is passed to BMW\'s navigation'); process.exit(0); }
     var all = JSON.parse(fs.readFileSync(IFACES, 'utf8'));
     var schema = pmgSchema(all, PMG);
     var unionSchema = schema.methods.updateEventsOnRoute.schema.e[0].e;
@@ -531,7 +536,7 @@ function main(dry) {
     });
 }
 
-module.exports = { zero: zero, parseDistance: parseDistance, eventFor: eventFor, step: step, readHud: readHud,
+module.exports = { bmwOn: bmwOn, zero: zero, parseDistance: parseDistance, eventFor: eventFor, step: step, readHud: readHud,
     reckon: reckon, speedSample: speedSample, readSpeed: readSpeed, formatMetres: formatMetres, bgHoldS: bgHoldS,
     geoNextOn: geoNextOn, pairsLine: pairsLine, appendPairs: appendPairs };
 

@@ -194,6 +194,8 @@ static std::string json_str(const std::string &s)
 void NativeGuidanceHud::write(int64_t now_ms)
 {
     written_ms_ = now_ms;
+    if (path_.empty())   /* 1.8.15: hud_bmw 0 */
+        return;
     const std::string tmp = path_ + ".tmp";
     const std::string line = "{\"maneuver\":" + json_str(want_.maneuver) + ",\"distance\":" + json_str(want_.distance) +
                              (want_.street.empty() ? "" : ",\"street\":" + json_str(want_.street)) +
@@ -215,6 +217,8 @@ void NativeGuidanceHud::write(int64_t now_ms)
 
 std::string NativeGuidanceHud::state() const
 {
+    if (path_.empty())
+        return "native: " + reading_text(want_) + ", not passed to BMW's navigation (hud_bmw 0)";
     char buf[256];
     std::snprintf(buf, sizeof buf, "native: %s to %s, %u writes%s", reading_text(want_).c_str(), path_.c_str(), writes_,
                   failed_ ? ", the last failed" : "");
@@ -373,6 +377,8 @@ void HudArrows::sample(const uint8_t *y, unsigned w, unsigned h, int64_t now_ms)
             }
             if (now_ms - eta_seen_ms_ > 10000)
                 eta_ = EtaReading();
+            if (from_card_ && is_destination(last_read_, eta_.dist_left))   /* 1.8.12 */
+                last_read_.maneuver = "arrive", last_read_.roundabout = false, last_read_.exit_no = last_read_.exit_deg = 0;
         }
     }
     /* fresh card reads only: the hold's replay would count as a second read */
@@ -406,8 +412,13 @@ void HudArrows::sample(const uint8_t *y, unsigned w, unsigned h, int64_t now_ms)
     if (!active_)
         return;
     Reading out;
-    if (debounce_.push(last_read_, &out))
+    if (debounce_.push(last_read_, &out)) {
         log_info("hud: %s", reading_text(out).c_str());
+        if (from_card_ && card_ && (out.roundabout || out.maneuver == "arrive") && out.maneuver + std::to_string(out.exit_no) != icon_logged_) {
+            icon_logged_ = out.maneuver + std::to_string(out.exit_no);   /* 1.8.12: what it was read from, once a kind */
+            log_info("hud: its icon %s", card_->icon_text().c_str());
+        }
+    }
     Reading shown = debounce_.current();
     shown.street = shown.maneuver.empty() ? "" : street_.street();
     /* the map and banner readers (not the default) name themselves */

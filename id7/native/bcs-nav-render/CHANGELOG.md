@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1 (BCS NAV 1.8.16)
+
+- mask_mode 4: the left dial alone (mode 1's contour, faded out from panel x 656 to 744), for BCS NAV's ACC size.
+
 ## 0.10.0 (BCS NAV 1.3.0)
 
 - From Cockpit+ (Hyperionism/idrive7-cockpit-plus, native/fullview-patch.js): map textures up to 1632x720; a host's

@@ -294,6 +294,8 @@ static Maneuver maneuver_from_card(const Reading &r, const std::string &arrival,
     }
     m.distance = r.distance;
     m.road = r.street;
+    if (m.kind == Maneuver::Arrive)   /* 1.8.6: in words too */
+        m.road = r.street.empty() ? "Destination" : "Destination: " + r.street;
     m.arrival = arrival;
     m.remaining = arrival.empty() ? "" : remaining;
     m.dist_left = arrival.empty() ? "" : dist_left;
@@ -521,7 +523,10 @@ int serve(Config cfg)
     feed.set_turn_card(card.mode() != TurnCardSetting::Off, card.mode() == TurnCardSetting::Top);
     feed.set_draw_card(cfg.num("turn_card_draw") != 0);   /* BCS NAV 1.3.2 */
     Server server(&feed, &guide, &card);
-    HudArrows waze(hc, std::unique_ptr<HudBackend>(new NativeGuidanceHud("/run/bcs-nav-map/hud.json")));
+    const bool to_bmw = cfg.num("hud_bmw") == 1;
+    if (!to_bmw)
+        unlink("/run/bcs-nav-map/hud.json");   /* 1.8.15: a running hudguide takes back what it sent (stale after 3 s) */
+    HudArrows waze(hc, std::unique_ptr<HudBackend>(new NativeGuidanceHud(to_bmw ? "/run/bcs-nav-map/hud.json" : "")));
     Control control(&server);
     server.set_control(&control);
     if (!control.listen(cfg.str("socket_path"), (unsigned)std::strtoul(cfg.str("socket_mode").c_str(), nullptr, 8),

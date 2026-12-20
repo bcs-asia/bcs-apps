@@ -47,15 +47,15 @@ function fake(sock, hello) {
         const get = (o) => (k) => o[k];
         assert.deepStrictEqual(M.clean(get({})), M.DEFAULTS, 'nothing saved: the defaults');
         assert.deepStrictEqual(M.clean(get({ cluster: 'video', hud: 'x', size: 'full', card: 'off', hud_card: false })),
-            { cluster: 'video', hud: 'off', size: 'full', card: 'off', hud_card: false, ring_inset: 0, sides: false, edge: 'wide', torque: 'lbft', vitals: true, hud_pct: 0, hud_x: 0, hud_y: 0 }, 'an unknown value: its default');
+            { cluster: 'video', hud: 'off', size: 'full', card: 'off', hud_card: false, ring_inset: 0, sides: false, edge: 'wide', hp_max: 0, vitals: true, hud_pct: 85, hud_x: 0, hud_y: 0 }, 'an unknown value: its default');
         // 1.0.x settings: one source, where it showed
         const old = M.clean(get({ source: 'video', show: 'both' }));
         assert.ok(old.cluster === 'video' && old.hud === 'video', '1.0.x both: each display');
         assert.strictEqual(M.clean(get({ source: 'map', show: 'hud' })).cluster, 'off', '1.0.x HUD only');
-        assert.strictEqual(M.clean(get({ hud_pct: 12, hud_x: 999 })).hud_pct, 0, 'a size out of range: Standard');
-        assert.strictEqual(M.hudPctStep(0, 1), 60, 'Standard and bigger: 60 %');
-        assert.strictEqual(M.hudPctStep(0, -1), 55, 'smaller: 55 %');
-        assert.deepStrictEqual([0, 0.5, 50, 100, null].map(M.dashSpeed), [0, 0, 53, 104, null], 'the speed as BMW shows it');
+        assert.strictEqual(M.clean(get({ hud_pct: 12, hud_x: 999 })).hud_pct, 85, 'a size out of range: full');
+        assert.strictEqual(M.hudPctStep(0, 1), 85, 'full: no bigger');
+        assert.strictEqual(M.hudPctStep(85, -1), 80, 'smaller: 80 %');
+        assert.deepStrictEqual([0, 0.5, 50, 100, null].map(M.dashSpeed), [0, 0, 51, 102, null], 'the speed as BMW shows it');
         assert.deepStrictEqual(M.hudMove(395, 0, 'right'), [400, 0], 'kept within 400 px');
         assert.strictEqual(M.next('cluster', 'map'), 'video');
         assert.strictEqual(M.next('cluster', 'off'), 'map', 'round again');
@@ -213,15 +213,15 @@ function fake(sock, hello) {
     assert.ok(!JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'apps', 'bcs_nav', 'app.json'), 'utf8')).screens.some((x) => x.buttons), 'no bar buttons');
     // the HUD page: size and place, to BCS NAV Map (its HUD map) and bcs-nav-d (BCS TUBE, the HUD card)
     f = await tap('go:hud');
-    assert.ok(/Size on the HUD/.test(f) && /Standard/.test(f) && /Centre/.test(f), 'the HUD page: ' + f.slice(0, 300));
-    await tap('hud:bigger');
-    await until(() => svcState.settings.hud_pct === 60, 2000, 'bcs-nav-d told: 60 %');
-    await until(() => rs.hud_width_pct === 60, 3000, 'BCS NAV Map: its HUD map at 60 %');
+    assert.ok(/Size on the HUD/.test(f) && /Full/.test(f) && /Centre/.test(f), 'the HUD page: ' + f.slice(0, 300));
+    await tap('hud:smaller');
+    await until(() => svcState.settings.hud_pct === 80, 2000, 'bcs-nav-d told: 80 %');
+    await until(() => rs.hud_width_pct === 80, 3000, 'BCS NAV Map: its HUD map at 80 %');
     await tap('hud:right'); await tap('hud:up');
     await until(() => svcState.settings.hud_x === 10 && svcState.settings.hud_y === -10, 2000, 'bcs-nav-d told the place');
     await until(() => rs.hud_x === 10 && rs.hud_y === -10, 3000, 'BCS NAV Map: its HUD map moved');
     f = await frame();
-    assert.ok(/60 %/.test(f) && /10 px right, 10 px up/.test(f), 'the page says so: ' + f.slice(0, 400));
+    assert.ok(/80 %/.test(f) && /10 px right, 10 px up/.test(f), 'the page says so: ' + f.slice(0, 400));
     shot('6-hud');
     await tap('hud:centre');
     await until(() => rs.hud_x === 0 && rs.hud_y === 0, 3000, 'centred');
