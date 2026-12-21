@@ -71,7 +71,7 @@ SRC     = $(WOC_SRC) $(CR_SRC) $(CR)/src/config.cpp $(CR)/src/log.cpp $(CR)/src/
 
 .PHONY: all test test-bin test-cpp test-node test-x86 test-x86-in-docker test-firmware target target-in-docker daemons-target test-daemon test-preload test-preload-in-docker clean
 
-CPP_TESTS = $(BUILD)/host/waze_hold_test $(BUILD)/host/hud_banner_test $(BUILD)/host/hud_maparrow_test $(BUILD)/host/hud_route_test $(BUILD)/host/nal_reader_test $(BUILD)/host/rtp_h264_test $(BUILD)/host/udp_probe_test \
+CPP_TESTS = $(BUILD)/host/waze_hold_test $(BUILD)/host/waze_trip_test $(BUILD)/host/hud_banner_test $(BUILD)/host/hud_maparrow_test $(BUILD)/host/hud_route_test $(BUILD)/host/nal_reader_test $(BUILD)/host/rtp_h264_test $(BUILD)/host/udp_probe_test \
 		$(BUILD)/host/map_feed_test $(BUILD)/host/keyframe_wait_test $(BUILD)/host/freeze_watch_test \
 		$(BUILD)/host/alt_screen_test $(BUILD)/host/packet_queue_test \
 		$(BUILD)/host/stream_health_test $(BUILD)/host/source_crop_test \
@@ -289,6 +289,10 @@ $(BUILD)/host/hud_maparrow_test: test/hud_maparrow_test.cpp src/hud_maparrow.cpp
 $(BUILD)/host/waze_hold_test: test/waze_hold_test.cpp src/waze_hold.h src/carplay_streams.h src/carplay_streams.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -Isrc -o $@ test/waze_hold_test.cpp src/carplay_streams.cpp
+
+$(BUILD)/host/waze_trip_test: test/waze_trip_test.cpp src/waze_trip.h src/waze_hold.h
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -Isrc -o $@ test/waze_trip_test.cpp
 
 $(BUILD)/host/hud_route_test: test/hud_route_test.cpp src/hud_route.cpp src/hud_route.h src/hud_maparrow.h src/hud_banner.h
 	@mkdir -p $(dir $@)

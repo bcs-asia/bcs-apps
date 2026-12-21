@@ -368,6 +368,7 @@ class Right {
         this.tubeOn = !!tube;
         // (the car's cover is decoded only where it shows)
         if ((want && !tube) !== this.wantCar) { this.wantCar = want && !tube; this.media.setWantCover(this.wantCar); }
+        if (this.wantCar) this.media.tick(t);   // 1.8.27: a song change or picture the car's messages missed
         const w = this.power(t), part = (f) => Math.round(Math.min(1, f) * 4000) / 4000;   // (the readouts are counted from these: 2 rpm)
         if (this.page === 'power') return { page: 'power', hp: w.hp === null ? null : Math.round(w.hp), pf: part(w.hf), ph: part(w.hh), pm: w.max,
             rpm: w.rpm === null ? null : Math.round(w.rpm / 20) * 20, rf: part(w.rf), rh: part(w.rh), oil: this.oil, water: this.coolant };

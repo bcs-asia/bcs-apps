@@ -110,6 +110,56 @@ function png(n, c) {
     await new Promise((f) => setTimeout(f, 60));
     assert.ok(/cover\.jpg: ENOENT$/.test(t.coverWhy), 'a file that cannot be read: why');
 
+    // 1.8.27: CarPlay's Spotify: the player's lines are ALBUM then ARTIST, the song only in the main menu
+    {
+        const lines = (a, b) => ({ firstLineText: a[1], firstLineType: a[0], secondLineText: b[1], secondLineType: b[0], uiType: 1 });
+        const ALB = [2, 'Ruby'], ART = [1, 'JENNIE'];
+        for (const order of [[ALB, ART], [ART, ALB]]) {
+            const s = new M();
+            s.feedHmiMetadata(lines(order[0], order[1]));
+            let n = s.snapshot(Date.now());
+            assert.deepStrictEqual([n.title, n.artist], ['JENNIE', 'Ruby'], 'no song named yet: the artist, never the album as the song');
+            s.feedHmiMainMenuMetadata({ firstLineText: 'JENNIE', secondLineText: 'Ruby', thirdLineText: 'ZEN' });
+            n = s.snapshot(Date.now());
+            assert.deepStrictEqual([n.title, n.artist, n.album], ['ZEN', 'JENNIE', 'Ruby'], 'the song, the artist, the album (' + order[0][1] + ' first)');
+        }
+        // the next song of the album: seen, asked for its picture; the picture kept through the car's "none"
+        const s = new M(); s.wantCover = true;
+        let asked = 0; s._hmiSub = { proxy: { getValue: (f) => { if (f === 'coverArt') asked++; return Promise.resolve(null); } } };
+        s.feedHmiMetadata(lines(ALB, ART));
+        s.feedHmiMainMenuMetadata({ firstLineText: 'JENNIE', secondLineText: 'Ruby', thirdLineText: 'ZEN' });
+        const pic = png(64, [200, 40, 30, 255]);
+        s.feedHmiCoverArt({ coverArtId: 1, totalSize: pic.length, offset: 0, coverArt: pic }, true);
+        assert.ok(s.cover, 'the album picture');
+        await new Promise((f) => setTimeout(f, 1300));   // (not the same moment as the picture)
+        s.feedHmiMainMenuMetadata({ firstLineText: 'JENNIE', secondLineText: 'Ruby', thirdLineText: 'like JENNIE' });
+        s.feedHmiCoverArt({ coverArtId: 0, totalSize: 0 });
+        assert.strictEqual(s.snapshot(Date.now()).title, 'like JENNIE', 'the next song');
+        assert.strictEqual(s.trackSinceMs, s._hmiMainAt, 'seen as a new song');
+        assert.ok(s.cover && s.snapshot(Date.now() + 6000).cover, 'same album: its picture stays after the car\'s "none"');
+        s.feedHmiMetadata(lines([2, 'SOLO'], ART));
+        s.feedHmiMainMenuMetadata({ firstLineText: 'JENNIE', secondLineText: 'SOLO', thirdLineText: 'SOLO (Remix)' });
+        s.feedHmiCoverArt({ coverArtId: 0, totalSize: 0 });
+        assert.ok(!s.snapshot(Date.now() + 6000).cover, 'another album: the old picture goes');
+        // tick(): no picture yet: asked again, a few times a song at most, the texts re-read
+        const before = asked;
+        for (let i = 0; i < 20; i++) s.tick(Date.now() + 10000 + i * 5000);
+        assert.strictEqual(asked - before, 6, 'six times a song');
+        s.cover = { id: 'x' }; const k = asked; s._coverAsks = 0; s.tick(Date.now() + 999999);
+        assert.strictEqual(asked, k, 'a picture: not asked');
+        s.stop();
+        // a picture in pieces whose transfer stopped: a later re-read may start it again
+        const u = new M(); u.wantCover = true; u.hmiMeta = { title: 'a', artist: 'b' };
+        const big2 = png(300, [10, 200, 10, 255]), half = Math.ceil(big2.length / 2);
+        u.feedHmiCoverArt({ coverArtId: 9, totalSize: big2.length, offset: 0, coverArt: big2.slice(0, half) }, true);
+        u._chunkState.at -= 4000;
+        u.feedHmiCoverArt({ coverArtId: 10, totalSize: big2.length, offset: 0, coverArt: big2.slice(0, half) }, true, true);
+        assert.strictEqual(u._chunkState.id, '10:', 'stopped for 3 s: the re-read starts it again');
+        u.feedHmiCoverArt({ coverArtId: 10, totalSize: big2.length, offset: half, coverArt: big2.slice(half) }, true, true);
+        assert.ok(u.cover, 'and it comes whole');
+        u.stop();
+    }
+
     sel(8);
     assert.strictEqual(r.page, 'media', '1.8.16: the cluster\'s own change as our map comes up: not a press');
     r.liveSince -= R.SETTLE_MS + 100;

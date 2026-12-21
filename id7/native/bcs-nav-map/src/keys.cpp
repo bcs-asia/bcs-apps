@@ -80,6 +80,7 @@ void define_keys(cld::Config *cfg)
     cfg->define("hud_dump_max", "200");
     cfg->define("hud_bmw", "0");   /* 1.8.15 */
     cfg->define("hud_bg_hold_s", "600");  /* hudguide's: the reckoned turn's safety cap */
+    cfg->define("hud_trip_max_min", "240");   /* 1.8.24: waze_trip.h */
     cfg->define("hud_route_uv", "");      /* unset: route -1, hudguide never reckons */
     cfg->define("hud_route_ymin", "0");
     cfg->define("hud_route_min_px", "40");

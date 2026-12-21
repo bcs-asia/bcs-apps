@@ -179,6 +179,15 @@ public:
     unsigned lanes_w() const { return lanes_w_; }
     /* BCS NAV 1.2.2: the white arrow Waze draws on the cluster map, read once a second while no card shows ("" none) */
     const std::string &map_hint() const { return map_hint_; }
+    /* BCS NAV 1.8.24: whether Waze's route shows on the cluster map: its line's colour (hud_route_uv) when calibrated,
+     * else the route ahead traced (hud_geo_uv) in the last 3 s; 1 yes, 0 no, -1 not known (neither set, or no
+     * trace lately: the map not sampled) */
+    int route(int64_t now_ms) const
+    {
+        if (route_ >= 0) return route_;
+        if (!cfg_.geo.ahead.set() || now_ms - geo_at_ms_ > 3000) return -1;
+        return now_ms - geo_found_ms_ <= 3000 ? 1 : 0;
+    }
     /* BCS NAV: the card was last found in the screen's right half: a right-hand-drive car, so traffic keeps left
      * (Malaysia, Singapore, the UK): Waze's roundabouts go clockwise */
     bool card_on_right() const { return place_.found() && place_.left + place_.width / 2 > (int)cfg_.grab.w / 2; }
@@ -194,7 +203,7 @@ private:
     MapArrowReader map_;
     RouteTrace geo_;
     GeoReading geo_last_;
-    int64_t geo_found_ms_ = -1000000, near_ms_ = -1000000;
+    int64_t geo_found_ms_ = -1000000, near_ms_ = -1000000, geo_at_ms_ = -1000000;
     int near_arc_ = 0;
     Templates card_tpl_, street_tpl_;
     std::unique_ptr<CardReader> card_;

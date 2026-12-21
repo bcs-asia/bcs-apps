@@ -46,10 +46,10 @@ struct Dgram {
 /* RouteGuidanceUpdate: state, distance to the next manoeuvre as shown and
  * its units, the current list */
 Dgram update(uint8_t state, const std::string &dist, uint8_t units, const std::vector<uint16_t> &list,
-             uint16_t fields = 1 | 4 | 8 | 16 | 32 | 64 | 128)
+             uint16_t fields = 1 | 4 | 8 | 16 | 32 | 64 | 128, uint32_t metres = 0)
 {
     Dgram d(kHookCarPlayUpdate);
-    d.u16(fields).u8(state).u8(0).u32(0).u8(units).u16((unsigned)list.size()).str(dist).str("Rua Atual");
+    d.u16(fields).u8(state).u8(0).u32(metres).u8(units).u16((unsigned)list.size()).str(dist).str("Rua Atual");
     d.u16((unsigned)list.size());
     for (uint16_t i : list)
         d.u16(i);
@@ -262,6 +262,21 @@ int main()
         ok("a list cut short: ignored", g.list(PhoneGuidance::AndroidAuto).empty() && !g.active(PhoneGuidance::AndroidAuto));
         ok("a payload of garbage: no fault", feed(&g, someip(13, std::vector<uint8_t>(64, 0xFF)), 200, 60));
         ok("another method: nothing changes", feed(&g, someip(12, {0, 0, 0, 1}), 200, 70) && !g.active(PhoneGuidance::AndroidAuto));
+    }
+
+    {   /* 1.8.25: Google Maps: the distance's text with the first update, then its metres alone */
+        PhoneGuidance g;
+        feed(&g, maneuver(1, 2, "Jalan Ipoh"));
+        feed(&g, update(1, "600", 2, {1}, 1 | 4 | 8 | 16 | 32 | 64 | 128, 600));
+        ok("the first update's text: 600 m", g.list(PhoneGuidance::CarPlay).size() == 1 && g.list(PhoneGuidance::CarPlay)[0].distance == "600 m");
+        feed(&g, update(1, "", 2, {1}, 1 | 4 | 16 | 128, 452));
+        ok("metres alone after it: 450 m", g.list(PhoneGuidance::CarPlay)[0].distance == "450 m");
+        feed(&g, update(1, "", 2, {1}, 1 | 4 | 128, 47));
+        ok("units kept from before: 50 m", g.list(PhoneGuidance::CarPlay)[0].distance == "50 m");
+        feed(&g, update(1, "1.2", 0, {1}, 1 | 4 | 8 | 16 | 128, 1200));
+        ok("the text again: 1.2 km", g.list(PhoneGuidance::CarPlay)[0].distance == "1.2 km");
+        ok("metres formatted: 1950 m 2.0 km, 14400 m 14 km, 800 m in miles 0.5 mi",
+           carplay_metres(1950, 0) == "2.0 km" && carplay_metres(14400, 0) == "14 km" && carplay_metres(800, 1) == "0.5 mi");
     }
 
     std::printf(failures ? "%d FAILED\n" : "all ok\n", failures);

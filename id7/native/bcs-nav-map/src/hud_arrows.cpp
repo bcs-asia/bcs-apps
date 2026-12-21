@@ -449,6 +449,7 @@ void HudArrows::trace(const uint8_t *atlas, unsigned w, unsigned h, int64_t now_
     if (!cfg_.geo.ahead.set())
         return;
     GeoReading g = geo_.read(atlas, w, h);
+    geo_at_ms_ = now_ms;
     if (!g.found)
         g.passed = !g.seed_covered && now_ms - geo_found_ms_ <= 5000;
     else
