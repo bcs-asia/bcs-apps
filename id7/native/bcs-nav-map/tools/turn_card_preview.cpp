@@ -31,6 +31,7 @@ int main(int argc, char **argv)
         Maneuver::Kind kind;
         int exit;
         const char *dist, *road;
+        int no = 0;   /* 1.8.24: a roundabout's exit number (exit 999: the ring with the number in it) */
     } cases[] = {
         {Maneuver::Straight, 0, "1,2 km", "Avenida Exemplo"},
         {Maneuver::SlightLeft, 0, "300 m", "Rua das Ac\xC3\xA1" "cias"},
@@ -50,6 +51,11 @@ int main(int argc, char **argv)
         {Maneuver::Roundabout, -90, "100 m", "3\xC2\xAA sa\xC3\xAD\x64\x61"},
         {Maneuver::Roundabout, 180, "100 m", "Retorno na rotat\xC3\xB3ria"},
         {Maneuver::Roundabout, 45, "100 m", "Rotat\xC3\xB3ria"},
+        {Maneuver::Roundabout, 999, "550 m", "", 1},
+        {Maneuver::Roundabout, 999, "300 m", "Jalan Mersing", 2},
+        {Maneuver::Roundabout, 999, "1.2 km", "", 3},
+        {Maneuver::Roundabout, 999, "80 m", "Jalan Ipoh", 4},
+        {Maneuver::Roundabout, 999, "200 m", "", 12},
         {Maneuver::Arrive, 0, "0 m", "Casa de Teste"},
         {Maneuver::ArriveLeft, 0, "50 m", "Destino \xC3\xA0 esquerda"},
         {Maneuver::ArriveRight, 0, "50 m", "Destino \xC3\xA0 direita"},
@@ -91,6 +97,8 @@ int main(int argc, char **argv)
         Maneuver m;
         m.kind = list[k].kind;
         m.exit_deg = list[k].exit;
+        m.exit_no = list[k].no;
+        m.clockwise = list[k].no == 2;   /* traffic on the left: the number not mirrored */
         m.distance = list[k].dist;
         m.road = list[k].road;
         if (eta) {

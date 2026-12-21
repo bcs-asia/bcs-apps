@@ -56,7 +56,7 @@ enum {
 
 const uint16_t kHasType = 1, kHasRoad = 2, kHasDescription = 4, kHasDistanceText = 16, kHasUnits = 32, kHasSide = 64,
                kHasExitAngle = 256;
-const uint16_t kUpdateState = 1, kUpdateDistanceText = 8, kUpdateUnits = 16, kUpdateList = 128;
+const uint16_t kUpdateState = 1, kUpdateDistance = 4, kUpdateDistanceText = 8, kUpdateUnits = 16, kUpdateList = 128;
 
 }  // namespace
 
@@ -121,6 +121,27 @@ bool decode_hook(const uint8_t *p, size_t n, int *kind, CarPlayUpdate *u, CarPla
     }
     *kind = k;
     return true;
+}
+
+/* BCS NAV 1.8.25: the distance to the next manoeuvre from its metres (distanceToNextManeuver), in the phone's display
+ * units (0 km, 1 mi, 2 m, 3 yd, 4 ft; anything else metric): "40 m", "550 m", "1.2 km", "14 km"; "500 ft", "0.8 mi" */
+std::string carplay_metres(uint32_t m, uint8_t units)
+{
+    char b[32];
+    if (units == 1 || units == 3 || units == 4) {
+        const double mi = m / 1609.344;
+        if (mi < 0.1) std::snprintf(b, sizeof b, "%u ft", (unsigned)((m / 0.3048 + 25) / 50) * 50);
+        else if (mi < 10) std::snprintf(b, sizeof b, "%.1f mi", mi);
+        else std::snprintf(b, sizeof b, "%u mi", (unsigned)(mi + 0.5));
+        return b;
+    }
+    if (m < 100) std::snprintf(b, sizeof b, "%u m", (m + 5) / 10 * 10);
+    else if (m < 1000) std::snprintf(b, sizeof b, "%u m", (m + 25) / 50 * 50);
+    else if (m < 9950) {
+        const unsigned t = (m + 50) / 100;   /* tenths of a km, rounded: 1950 m is "2.0 km" */
+        std::snprintf(b, sizeof b, "%u.%u km", t / 10, t % 10);
+    } else std::snprintf(b, sizeof b, "%u km", (m + 500) / 1000);
+    return b;
 }
 
 std::string carplay_distance(const std::string &text, uint8_t units)
@@ -209,6 +230,7 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
         if (s.pid != pid) {   /* another carplay: nothing of the last one's */
             maneuvers_.clear();
             update_ = CarPlayUpdate();
+            metres_newer_ = false;
         }
         s.pid = pid;
         s.at = now;
@@ -218,6 +240,14 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
                 update_.state = u.state;
             if (u.fields & kUpdateDistanceText)
                 update_.distance_text = u.distance_text;
+            /* 1.8.25: Google Maps sends the distance's display text with a manoeuvre's first update and then only its
+             * metres: the card follows whichever came last (it stayed at the first text: "never updates") */
+            if (u.fields & kUpdateDistance) {
+                update_.distance = u.distance;
+                metres_newer_ = !(u.fields & kUpdateDistanceText);
+            } else if (u.fields & kUpdateDistanceText) {
+                metres_newer_ = false;
+            }
             if (u.fields & kUpdateUnits)
                 update_.units = u.units;
             if (u.fields & kUpdateList)
@@ -266,10 +296,13 @@ void PhoneGuidance::rebuild_carplay()
         if (it == maneuvers_.end())
             break;   /* not described yet: the list ends before it */
         Maneuver m = carplay_maneuver(it->second);
-        if (i == 0)
-            m.distance = (update_.fields & kUpdateDistanceText)
-                             ? carplay_distance(update_.distance_text, (update_.fields & kUpdateUnits) ? update_.units : 0xFF)
-                             : std::string();
+        if (i == 0) {
+            const uint8_t units = (update_.fields & kUpdateUnits) ? update_.units : 0xFF;
+            if (metres_newer_ || (!(update_.fields & kUpdateDistanceText) && (update_.fields & kUpdateDistance)))
+                m.distance = carplay_metres(update_.distance, units);
+            else
+                m.distance = (update_.fields & kUpdateDistanceText) ? carplay_distance(update_.distance_text, units) : std::string();
+        }
         s.list.push_back(m);
     }
 }

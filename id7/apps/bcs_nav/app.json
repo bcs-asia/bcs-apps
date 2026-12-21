@@ -2,7 +2,7 @@
   "id": "bcs_nav",
   "title": "BCS NAV",
   "description": "BCS NAV by BCS Automotive Solutions: your phone's navigation map (CarPlay: Waze, Google Maps, Apple Maps; Android Auto: Google Maps) on the instrument cluster and the head-up display, normal or full size between the dials, with the next turn and the arrival time; or BCS TUBE's picture there while parked. Needs the bcs-nav-d tool and Maps on cluster (waze-on-cluster, cluster-render).",
-  "version": "1.8.23",
+  "version": "1.8.27",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "BCSN",

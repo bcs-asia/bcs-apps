@@ -63,6 +63,9 @@ struct Reading {
      * + right) and the number in the ring (0: none read); maneuver stays the exit's turn (BMW's guidance box) */
     bool roundabout = false;
     int exit_deg = 0, exit_no = 0;
+    /* BCS NAV 1.8.24: Waze's roundabout: our card shows the ring with exit_no in it (none when not read), never
+     * exit_deg's arm (read from the ink round the ring, it pointed the wrong way on the car, 2026-12-21) */
+    bool exit_by_number = false;
     bool operator==(const Reading &o) const
     {
         return maneuver == o.maneuver && distance == o.distance && roundabout == o.roundabout && exit_no == o.exit_no;

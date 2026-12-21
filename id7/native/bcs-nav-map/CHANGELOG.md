@@ -1,5 +1,67 @@
 # Changelog
 
+## BCS NAV 1.8.27 (bcs-nav-map 0.21.17, bcs-nav-d 0.11.25, bcs-nav-render 0.10.1)
+
+- The Media page (Full size, right side): the song, not its album. CarPlay's Spotify gives the car's media lines as
+  album and artist only, the song's title elsewhere (the media main menu). BCS NAV showed the album as the song
+  ("Ruby / JENNIE" while "ZEN" played), and as the album stays the same for all its songs it never saw the next song,
+  so it never asked for its picture either. It now shows the song and the artist, and sees each new song by its title
+  or the car's track number. With no song named anywhere it shows the artist, never the album as a song.
+- The album picture: kept when the car sends "no picture" between two songs of the same album and then does not send
+  the same picture again (it went after 5 s). Another album's song still loses the old picture.
+- The album picture: one that came in pieces and stopped halfway is given up after 3 s, so asking again can bring it;
+  until now it blocked every later try and the page stayed without a picture.
+- While the Media page is up and has no picture, it asks the car again every 4 s, 6 times a song at most; the media
+  text is read again every 8 s, in case the car's own messages were missed. Small reads, nothing sent to the car.
+- 1.8.24 to 1.8.26 (Waze's arrival line, Waze's roundabouts, Google Maps' turn distance and ETA) are in this build too.
+- Not tested on a car. Reproduced and tested with the car's message shapes in kit/tools/test_nav_right.js. Why some
+  cars had no picture at all is not certain from the photo: if it is still missing, the app's status page line
+  "album picture:" says why.
+
+## BCS NAV 1.8.26 (bcs-nav-map 0.21.17, bcs-nav-d 0.11.25, bcs-nav-render 0.10.1)
+
+- Google Maps (CarPlay): the distance to the turn follows the phone. Google Maps sends the distance as text with a
+  turn's first update and then only in metres; the card kept the first text, so it never counted down. It now follows
+  whichever came last ("600 m", "450 m", "50 m"; "1.2 km"; ft and mi where the phone uses them).
+- The arrival line of Google Maps, Apple Maps and BMW's own route: the navigation sends it only when it changes (none
+  while the car stands, sometimes none for minutes), so the time left and the distance left stood still. Between its
+  updates the time left now counts down by the clock and the distance left by the car's speed; each new value from
+  the navigation is shown as it comes. The arrival time is the navigation's.
+- 1.8.24 (Waze's arrival line kept with CarPlay hidden) and 1.8.25 (Waze's roundabouts by their exit number) are in
+  this build too.
+- Not tested on a car. That Google Maps sends the metres alone is read from the symptom ("shows, but never updates"):
+  the hook's decoding of both was tested with made-up datagrams only.
+
+## BCS NAV 1.8.25 (bcs-nav-map 0.21.16, bcs-nav-d 0.11.24, bcs-nav-render 0.10.1)
+
+- Waze's roundabouts: our card shows the ring with the exit's number in it, as Waze writes it (1, 2, 3, 4 ...), and
+  "1st exit", "2nd exit" ... on the road line, on the cluster and the HUD. Up to 1.8.24 the card drew an exit arm whose
+  direction was guessed from the ink round Waze's ring, and on the car it pointed the wrong way (2026-12-21). That arm
+  is never drawn for Waze now; a ring whose number is not read shows the plain ring.
+- BMW's own guidance (hud_bmw = 1) gets the roundabout by its exit's number too.
+- 1.8.24's arrival line kept while CarPlay is hidden is in this build as well.
+- Not tested on a car. The number inside our ring was checked on the card preview only; how often Waze's number is read
+  off the centre screen is as before (its digits are read with the car's templates; a test with other digits reads none).
+
+## BCS NAV 1.8.24 (bcs-nav-map 0.21.15, bcs-nav-d 0.11.23, bcs-nav-render 0.10.1)
+
+- Waze's arrival time on the cluster and the HUD for the whole route, also while CarPlay is off the centre screen
+  (BMW's menus open). Up to 1.8.23 it went with the held turn: 10 s after Waze's card left at the latest, or as soon as
+  the held turn was passed. Now the arrival time stays as Waze last showed it, the time left counts down by the clock
+  and the distance left by the car's speed (src/waze_trip.h). Each time CarPlay is in front again, Waze's own numbers
+  take over.
+- While CarPlay is hidden and no turn is known (the held turn passed, the map's arrow gives none), the card shows
+  "Follow the route", straight on, with the arrival line, instead of nothing.
+- It ends on arrival (Waze's destination card goes), when the time left is 2 min past zero, when the distance left is
+  used up, when CarPlay disconnects, when Waze's route is gone from the cluster map for 20 s, or 4 h after Waze's card
+  was last seen (hud_trip_max_min; 0 turns it off: as 1.8.23).
+- Not tested on a car. The route-gone check uses the route traced on the cluster map, measured on night frames only:
+  in daylight it may not see the route, and the arrival line then ends 20 s after CarPlay is hidden, as before. A route
+  cancelled while CarPlay is hidden, where the route is not seen, keeps "Follow the route" until the time left runs out.
+- The next turn's distance while CarPlay is hidden is still the held turn's countdown; turns after it are not known
+  (Waze sends CarPlay no guidance). The log line "carplay streams" (every 10 s) tells whether the phone keeps sending
+  the centre screen while CarPlay is hidden: if it does, a later build can read Waze's card from it.
+
 ## BCS NAV 1.8.23 (bcs-nav-map 0.21.14, bcs-nav-d 0.11.22, bcs-nav-render 0.10.1)
 
 - The Gear page: the gear and the line alone; the word under it (DRIVE, PARK ...) is gone.

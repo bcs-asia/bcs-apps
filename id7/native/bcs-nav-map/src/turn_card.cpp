@@ -147,8 +147,10 @@ void roundabout(Icon *ic, int exit_deg)
     const Pt c = {24, 25};
     const float r = 10, ring = 2.6f;
     if (exit_deg == 999 || exit_deg == -999) {   /* 1.8.7: the exit's number alone is known (the road line has it): the ring and the way in */
-        ic->arcs.push_back({c, r, ring, 0, 360, false});
-        ic->strokes.push_back({{{24, 47}, {24, c.y + r}}, kHalf, false});
+        /* 1.8.24: a ring wide enough for the exit's number inside it (draw_icon writes it: kExitRing) */
+        const Pt cb = {24, 21};
+        ic->arcs.push_back({cb, 15, ring + 0.4f, 0, 360, false});
+        ic->strokes.push_back({{{24, 47}, {24, cb.y + 15}}, kHalf, false});
         return;
     }
     float e = (float)exit_deg;
@@ -293,6 +295,44 @@ float arc_in(float fx, float fy, const Icon::Arc &a)
     return a.half - (d0 < d1 ? d0 : d1);
 }
 
+/* BCS NAV 1.8.24: a roundabout's exit number in its ring, as Waze writes it: the distance font's bold digits scaled to
+ * digit_h pixels, centred on (cx, cy), white. */
+void draw_exit_number(Canvas *c, int n, float cx, float cy, float digit_h)
+{
+    const CardFont &f = card_font_distance();
+    const std::string t = std::to_string(n);
+    const CardGlyph *zero = card_glyph(f, '0');
+    if (!zero || zero->h == 0 || digit_h < 4)
+        return;
+    const float k = digit_h / zero->h;   /* target pixels per glyph pixel */
+    float total = 0;
+    for (char ch : t) {
+        const CardGlyph *g = card_glyph(f, (uint32_t)ch);
+        if (!g) return;
+        total += g->adv16 / 16.0f;
+    }
+    float pen = cx - total * k / 2;
+    const float top = cy - digit_h / 2;
+    for (char ch : t) {
+        const CardGlyph &g = *card_glyph(f, (uint32_t)ch);
+        /* the glyph's picture, its top at the digit's top (digits stand on the baseline, as tall as '0') */
+        const float gx0 = pen + g.x * k, gy0 = top + (g.y - zero->y) * k;
+        const int x0 = (int)std::floor(gx0), y0 = (int)std::floor(gy0);
+        const int x1 = (int)std::ceil(gx0 + g.w * k), y1 = (int)std::ceil(gy0 + g.h * k);
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++) {
+                /* the pixel's centre in the glyph, bilinear */
+                const float sx = (x + 0.5f - gx0) / k - 0.5f, sy = (y + 0.5f - gy0) / k - 0.5f;
+                const int ix = (int)std::floor(sx), iy = (int)std::floor(sy);
+                const float fx = sx - ix, fy = sy - iy;
+                const float v = (card_glyph_px(f, g, ix, iy) * (1 - fx) + card_glyph_px(f, g, ix + 1, iy) * fx) * (1 - fy) +
+                                (card_glyph_px(f, g, ix, iy + 1) * (1 - fx) + card_glyph_px(f, g, ix + 1, iy + 1) * fx) * fy;
+                c->blend(x, y, 255, 255, 255, v / 255.0f);
+            }
+        pen += g.adv16 / 16.0f * k;
+    }
+}
+
 /* m's icon, drawn size x size pixels (48: the icon's own units) at ox, oy:
  * each pixel's centre taken back to the 48x48 drawing, and each edge's
  * distance to pixels again, so a smaller icon stays as smooth. */
@@ -347,6 +387,11 @@ void draw_icon(Canvas *c, const Maneuver &m, int ox, int oy, int size)
             if (white > 0)
                 c->blend(ox + x, oy + y, 255, 255, 255, white);
         }
+    }
+    /* 1.8.24: the roundabout's exit number in its ring (roundabout(): the ring at (24, 21), 15 across its middle) */
+    if (m.kind == Maneuver::Roundabout && m.exit_no > 0 && (m.exit_deg == 999 || m.exit_deg == -999)) {
+        const float k = size / 48.0f;
+        draw_exit_number(c, m.exit_no, ox + 24 * k, oy + 21 * k, (m.exit_no > 9 ? 13.0f : 15.0f) * k);
     }
 }
 

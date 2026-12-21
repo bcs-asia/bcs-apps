@@ -53,6 +53,7 @@
 #include "bcs_card_file.h"
 #include "hud_arrows.h"
 #include "waze_hold.h"
+#include "waze_trip.h"
 #include "carplay_streams.h"
 #include "map_geometry.h"
 #include "map_state.h"
@@ -288,7 +289,7 @@ static Maneuver maneuver_from_card(const Reading &r, const std::string &arrival,
         if (r.maneuver == k.label) m.kind = k.kind;
     if (r.roundabout) {   /* 1.2.1: Waze's roundabout: its exit and number, clockwise where traffic keeps left */
         m.kind = Maneuver::Roundabout;
-        m.exit_deg = r.exit_deg;
+        m.exit_deg = r.exit_by_number ? 999 : r.exit_deg;   /* 1.8.24: the ring with Waze's number, no arm */
         m.exit_no = r.exit_no;
         m.clockwise = keep_left;
     }
@@ -576,6 +577,13 @@ int serve(Config cfg)
     double car_kmh = -1;
     int64_t speed_read_ms = -1000000;
     const int hud_hold_s = (int)cfg.num("hud_bg_hold_s");
+    bcs::EtaCountdown<Maneuver> eta_count;   /* 1.8.25 */
+    Maneuver guided_shown;
+    int64_t eta_count_ms = 0;
+    bcs::WazeTrip<EtaReading> waze_trip;   /* 1.8.24: the arrival line kept while CarPlay is hidden */
+    const int trip_max_min = (int)cfg.num("hud_trip_max_min");
+    bool waze_stream_ok = false;
+    bool trip_logged = false;
     bool waze_owns = false;   /* BCS NAV: the last whole frame the Waze reader had */
     std::string guidance_err = cfg.num("guidance") != 1 ? "guidance = 0 in the conf" : "";
     int64_t card_file_ms = -1000000;
@@ -627,8 +635,18 @@ int serve(Config cfg)
         Maneuver next;
         if (guided && guidance.take(&next)) {   /* each pass: it also subscribes once due */
             guided_m = next;
+            guided_shown = eta_count.out(guided_m, now_ms(), car_kmh);
             if (!waze_owns)
-                server.set_guided(next);
+                server.set_guided(guided_shown);
+        } else if (guided_m.kind != Maneuver::None && !guided_m.arrival.empty() && now_ms() - eta_count_ms >= 1000) {
+            /* 1.8.25: the navigation's arrival line counted between its updates (waze_trip.h EtaCountdown) */
+            eta_count_ms = now_ms();
+            const Maneuver c = eta_count.out(guided_m, eta_count_ms, car_kmh);
+            if (c != guided_shown) {
+                guided_shown = c;
+                if (!waze_owns)
+                    server.set_guided(guided_shown);
+            }
         }
         /* BCS NAV: Waze sends CarPlay no guidance; its card read off the centre screen (hud_arrows.h) is our
          * card's manoeuvre while it shows, unless the phone's own guidance (Apple Maps, Google Maps) is on.
@@ -642,7 +660,7 @@ int serve(Config cfg)
                 car_kmh = read_speed_json("/run/bcs-nav-map/speed.json");
             }
             const Reading live = hud_mode == "arrows" ? waze.shown() : Reading();
-            const Reading wr = waze_hold.out(live, hold_now, car_kmh, hud_hold_s, hud_mode == "arrows" ? waze.map_hint() : std::string());
+            const Reading wr_held = waze_hold.out(live, hold_now, car_kmh, hud_hold_s, hud_mode == "arrows" ? waze.map_hint() : std::string());
             /* 1.2.2: does the phone keep sending the centre screen's picture with CarPlay hidden? (carplay_streams.h) */
             if (stream_log && hold_now - streams_ms >= 10000) {
                 const std::map<uint16_t, uint64_t> c = bcs::carplay_streams((uint32_t)cfg.num("alt_screen_uid"));
@@ -651,10 +669,23 @@ int serve(Config cfg)
                              !live.maneuver.empty() ? "on the screen" : waze_hold.held() ? "gone (held)" : waze_hold.from_map() ? "gone (the map's arrow)" : "none");
                 streams = c, streams_ms = hold_now;
             }
-            if (!live.maneuver.empty() && !waze.eta().arrival.empty())
+            /* 1.8.24: the arrival line for the whole route, counted down while CarPlay is hidden (waze_trip.h);
+             * with no turn known meanwhile, "Follow the route" carries it */
+            waze_trip.update(!live.maneuver.empty() ? waze.eta() : EtaReading(), !live.maneuver.empty(), waze_stream_ok,
+                             hold_now, car_kmh, waze.route(hold_now), live.maneuver == "arrive", hud_mode == "arrows" ? trip_max_min : 0);
+            if (trip_max_min > 0)
+                waze_eta = waze_trip.eta(hold_now);
+            else if (!live.maneuver.empty() && !waze.eta().arrival.empty())   /* hud_trip_max_min = 0: as up to 1.8.23 */
                 waze_eta = waze.eta();
-            else if (wr.maneuver.empty())
+            else if (wr_held.maneuver.empty())
                 waze_eta = EtaReading();
+            Reading wr = wr_held;
+            if (wr.maneuver.empty() && live.maneuver.empty() && waze_trip.on())
+                wr = waze_trip.follow<Reading>();
+            if (waze_trip.on() != trip_logged) {
+                trip_logged = waze_trip.on();
+                log_info("hud: Waze's arrival line %s", trip_logged ? "kept (CarPlay may be hidden)" : "ended");
+            }
             if (!wr.maneuver.empty() && !(guided && guidance.on_hook())) {
                 Maneuver m = maneuver_from_card(wr, waze_eta.arrival, waze_eta.remaining, waze_eta.dist_left, waze.card_on_right());
                 if (!live.maneuver.empty() && waze.lanes_w() && waze.lanes().size() == (size_t)waze.lanes_w() * kLaneRows)
@@ -667,7 +698,7 @@ int serve(Config cfg)
             } else if (waze_owns) {
                 waze_owns = false;
                 waze_m = Maneuver();
-                server.set_guided(guided_m);   /* back to the route box's (none when it has none) */
+                server.set_guided(guided_shown);   /* back to the route box's (none when it has none) */
             }
         }
         const int64_t now = now_ms();
@@ -744,6 +775,7 @@ int serve(Config cfg)
         /* BCS NAV: Waze's card while CarPlay's cluster stream is live (its card is read off the centre screen,
          * hud_arrows.h); with no whole frame lately, the card alone, every hud_sample_ms */
         waze.set_stream(live && !st.frozen, now);
+        waze_stream_ok = live;   /* 1.8.24: a frozen picture still has its route; a lost stream ends the trip */
         waze.set_active(hud_mode == "arrows" && live && !st.frozen, now);
         if (now - waze_sampled_ms >= (int64_t)hc.sample_ms)
             waze.sample(nullptr, 0, 0, now);

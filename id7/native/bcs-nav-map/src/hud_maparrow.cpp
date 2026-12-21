@@ -712,6 +712,7 @@ Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
         }
         /* BMW's guidance by the exit's number; _left: traffic on the left (the card is at the driver's side) */
         r.maneuver = r.exit_no > 0 ? (c_.icon.x > w / 2 ? "roundabout_left_" : "roundabout_") + std::to_string(r.exit_no) : "straight";
+        r.exit_by_number = r.exit_no > 0;
     } else if (shape == IconShape::Pin || shape == IconShape::Flag) {
         r.maneuver = "arrive";   /* 1.8.5: Waze's destination (its pin was read as a ring: a roundabout) */
     } else {   /* BCS NAV: a roundabout: its exit's turn for the label, the exit's number read in its ring */
@@ -726,6 +727,12 @@ Reading CardReader::read(const uint8_t *y, unsigned w, unsigned h)
                 const std::string t = rec_.read_text(hg);
                 if (!t.empty() && t.size() <= 2 && t.find_first_not_of("0123456789") == std::string::npos) r.exit_no = std::atoi(t.c_str());
             }
+            /* 1.8.24: Waze writes the exit's number in the ring: that is what our card shows (BMW's guidance by it too).
+             * The arm read round the ring pointed the wrong way on the car (2026-12-21), so our card never draws it: the
+             * ring with the number, or the plain ring when no number is read. */
+            r.exit_by_number = true;
+            if (r.exit_no > 0)
+                r.maneuver = (c_.icon.x > w / 2 ? "roundabout_left_" : "roundabout_") + std::to_string(r.exit_no);
         }
     }
     if (crop(y, w, h, c_.dist, &g)) {

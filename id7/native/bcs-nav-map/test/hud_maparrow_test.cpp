@@ -490,6 +490,40 @@ int main()
                     const Reading r = rd.read(c.px.data(), c.w, c.h);
                     ok("the card with a pin " + std::to_string(in) + ": " + r.maneuver + ", " + r.distance, r.maneuver == "arrive" && !r.roundabout && r.distance == "450 m");
                 }
+                /* 1.8.24: Waze's roundabout with its exit's number in the ring (the car, 2026-12-21: "1" in 550 m): the number,
+                 * not the arm, is what our card shows */
+                int rb_bad = 0, rb_n = 0, rb_num = 0;
+                for (int deg : {-90, 0, 90})
+                    for (int no : {1, 2, 3, 4}) {
+                        Gray c = g;
+                        Gray v(iw, ih);
+                        const double cx = 42, cy = 42, rin = 16, ro = rin + 6, ang = deg * M_PI / 180;
+                        for (unsigned y = 0; y < ih; y++)
+                            for (unsigned x = 0; x < iw; x++) {
+                                const double dx = x - cx, dy = cy - y, dd = std::hypot(dx, dy);
+                                const double al = dx * std::sin(ang) + dy * std::cos(ang), ac = std::fabs(-dx * std::cos(ang) + dy * std::sin(ang));
+                                if ((dd >= rin && dd <= ro) || (std::fabs(dx) <= 3 && y > cy + ro - 2 && y < cy + ro + 18) || (al > ro - 2 && al < ro + 12 && ac <= 4)) v.px[(size_t)y * iw + x] = 255;
+                            }
+                        const std::string t = std::to_string(no);
+                        const int px = 20;
+                        draw_text(&v, t, (int)(cx - text_width(t, px) / 2.0), (int)(cy - px / 2.0), px);
+                        for (unsigned y = 0; y < cc.icon.h; y++)
+                            for (unsigned x = 0; x < cc.icon.w; x++)
+                                c.px[(size_t)(cc.icon.y + y) * c.w + cc.icon.x + x] =
+                                    x < iw && y < ih && v.px[(size_t)y * iw + x] > 100 ? 235 : g.px[(size_t)cc.icon.y * g.w + cc.icon.x];
+                        Templates t2;
+                        std::string lg2;
+                        t2.load_dir("hud-templates", &lg2);
+                        CardReader rd(cc, &t2);
+                        const Reading r = rd.read(c.px.data(), c.w, c.h);
+                        if (!r.roundabout) continue;   /* a ring the reader does not take: not this test's */
+                        rb_n++;
+                        if (r.exit_no == no) rb_num++;
+                        if (!r.exit_by_number || (r.exit_no > 0 && r.maneuver.compare(0, 11, "roundabout_") != 0))
+                            rb_bad++, std::printf("  exit %d no %d: %s, by number %d\n", deg, no, r.maneuver.c_str(), (int)r.exit_by_number);
+                    }
+                ok("roundabouts whose number is read: shown by the number (" + std::to_string(rb_n) + " rings, " + std::to_string(rb_num) + " numbers read)", !rb_bad && rb_n > 0);
+                /* (this test's digits are not Waze's font: the hud-templates read the car's; rb_num shows how many) */
             } else ok("the photographed card: read", false);
         }
         std::vector<uint8_t> map((size_t)W * H, 228);

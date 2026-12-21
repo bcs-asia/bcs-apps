@@ -87,6 +87,7 @@ bool decode_hook(const uint8_t *p, size_t n, int *kind, CarPlayUpdate *u, CarPla
  * BMW's navigation; Maneuver::Other where the card has no arrow for it. */
 Maneuver carplay_maneuver(const CarPlayManeuver &m);
 /* A distance as the card shows it: "300 m", "1.5 km"; "" for a blank one. */
+std::string carplay_metres(uint32_t m, uint8_t units);
 std::string carplay_distance(const std::string &text, uint8_t units);
 
 /* What the hooks said, each phone's on its own. */
@@ -104,6 +105,7 @@ public:
         if (s == CarPlay) {
             update_ = CarPlayUpdate();
             maneuvers_.clear();
+            metres_newer_ = false;
         }
     }
 
@@ -132,6 +134,7 @@ private:
 
     State src_[2];
     CarPlayUpdate update_;
+    bool metres_newer_ = false;   /* 1.8.25: the last update's distance was in metres alone */
     std::map<uint16_t, CarPlayManeuver> maneuvers_;
 };
 

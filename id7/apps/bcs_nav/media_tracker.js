@@ -3,6 +3,8 @@
  * BCS NAV 1.8.0: Cockpit+'s (Hyperionism/idrive7-cockpit-plus, GPL-3.0), changed: a cover is decoded only while it is
  * wanted (setWantCover: the media page is up), thumbnails are 372 px, 2 are kept. 1.8.1: a cover's pieces count in any
  * order and a re-read never throws away those that came; coverWhy says why there is no picture.
+ * 1.8.27: a song named only in the main menu (the player's lines artist and album: CarPlay's Spotify) is shown, not its
+ * album; the album's picture is kept between its songs; tick() asks again for what the car's messages missed.
  *
  * media_tracker.js - Live head-unit media metadata, playback position, full-color album art
  * (`HmiMediaState` + `MediaPlayer`), and left-stalk BC button page cycling (`KombiIF` + `Light`).
@@ -307,6 +309,16 @@ function parseHmiPlayerMetadata(v) {
                 break;
             }
         }
+    }
+    // BCS NAV 1.8.27: only the artist and the album, in either order (CarPlay's Spotify sends ALBUM/ARTIST): the song's
+    // title is not in these lines. Until 1.8.26 the album came out as the title ("Ruby / JENNIE" while ZEN played), and
+    // as the album stays the same for its songs, a new song was never seen. The title is the main menu's (snapshot()).
+    const metaOnly = l1l2AreMetaOnly && l3Unique.length === 0;
+    if (metaOnly) {
+        const ar = cleanMediaText(t1 === 'ARTIST' ? l1 : (t2 === 'ARTIST' ? l2 : ''), 80);
+        const al = cleanMediaText(t1 === 'ALBUM' ? l1 : (t2 === 'ALBUM' ? l2 : ''), 80);
+        if (!ar && !al) return { empty: true, trackId, shape };
+        return { empty: false, title: ar || al, artist: ar, album: al, explicitTitle: false, metaOnly: true, firstType: t1, secondType: t2, trackId, shape };
     }
     const title = cleanMediaText(rawTitle, 160);
     const artist = cleanMediaText(rawArtist, 80);
@@ -634,6 +646,43 @@ class MediaTracker {
         }
     }
 
+    /* 1.8.27: the song's title from the main menu's lines, when the player's lines hold only the artist and the album */
+    _mainMenuTitle(h) {
+        const mm = this.hmiMain;
+        const c = [this.hmiMainThird, mm && mm.l3, mm && mm.l1, mm && mm.l2];
+        for (let i = 0; i < c.length; i++) {
+            const s = c[i];
+            if (s && s !== h.artist && s !== h.album && !isNoSourcePlaceholder(s)) return s;
+        }
+        return '';
+    }
+
+    /* 1.8.27: artist and album now ('' unknown): one album's songs share its picture */
+    _albumKey() {
+        const h = this.hmiMeta, m = this.mpMeta;
+        const album = (h && h.album) || (m && m.album) || '';
+        const artist = (h && h.artist) || (m && m.artist) || '';
+        return album ? artist + '|' + album : '';
+    }
+
+    /* 1.8.27: a re-read while the media page is up, for a song change or a picture the car's messages missed. Light:
+     * the HMI's two text fields every 8 s; the picture only while there is none, every 4 s, 6 times a song at most. */
+    tick(now) {
+        const px = this._hmiSub && this._hmiSub.proxy;
+        if (this._stopped || !px || typeof px.getValue !== 'function') return;
+        if (now - (this._tickMetaAt || 0) >= 8000) {
+            this._tickMetaAt = now;
+            px.getValue('playerMetadata', 2500).then((v) => { if (!this._stopped && v) this.feedHmiMetadata(v, Date.now()); }).catch(() => {});
+            px.getValue('mainMenuMetadata', 2500).then((v) => { if (!this._stopped && v) this.feedHmiMainMenuMetadata(v); }).catch(() => {});
+        }
+        if (!this.cover && !this._lateCover && this.wantCover && (this.hmiMeta || this.mpMeta) &&
+            (this._coverAsks || 0) < 6 && now - (this._coverAskAt || 0) >= 4000) {
+            this._coverAskAt = now;
+            this._coverAsks = (this._coverAsks || 0) + 1;
+            this._queryCoverArtNow();
+        }
+    }
+
     _cacheGet(key) {
         for (let i = 0; i < this.coverCache.length; i++) {
             if (this.coverCache[i].key === key) return this.coverCache[i].cover;
@@ -731,6 +780,7 @@ class MediaTracker {
             this._coverUpdatedAt >= this._lastTrackChangeAt
         );
         this._lastTrackChangeAt = wallNow;
+        this._coverAsks = 0;   // 1.8.27: tick() may ask for this song's picture again
         this._coverPending = !coverJustArrived;
         if (this._coverPending && this.cover && this._lastEmptyCoverAt > 0 &&
             (wallNow - this._lastEmptyCoverAt) <= 1500 &&
@@ -745,6 +795,7 @@ class MediaTracker {
         if (!hasImageMagic(buf)) { this.coverWhy = 'not a JPEG or PNG: ' + buf.slice(0, 8).toString('hex'); return false; }
         // Key by FNV-1a byte hash + length so Int64 coverArtId objects or reused IDs NEVER collide!
         const key = fnv1aHex(buf);
+        this._coverAlbum = this._albumKey();   // 1.8.27
         this._coverClearAt = 0;
         this._coverPending = false;
         this._lateCover = null;
@@ -995,6 +1046,8 @@ class MediaTracker {
         const l2 = typeof v.secondLineText === 'string' ? v.secondLineText.replace(/\0/g, '').trim() : '';
         const l3 = typeof v.thirdLineText === 'string' ? v.thirdLineText.replace(/\0/g, '').trim() : '';
         const prevThird = this.hmiMainThird;
+        const h0 = this.hmiMeta && this.hmiMeta.metaOnly ? this.hmiMeta : null;
+        const prevSong = h0 ? this._mainMenuTitle(h0) : '';
         const prevMainSig = this.hmiMain ? (this.hmiMain.l1 + '|' + this.hmiMain.l2 + '|' + this.hmiMain.l3) : '';
         this.hmiMain = (l1 || l2 || l3) ? {
             l1: cleanMediaText(l1, 160),
@@ -1010,6 +1063,13 @@ class MediaTracker {
         const nextMainSig = this.hmiMain ? (this.hmiMain.l1 + '|' + this.hmiMain.l2 + '|' + this.hmiMain.l3) : '';
         if (this.hmiMainThird !== prevThird || nextMainSig !== prevMainSig) {
             this._hmiMainAt = Date.now();
+            // 1.8.27: the song's title is only here (artist and album lines): its change is a new song
+            const song = h0 && this.hmiMeta === h0 ? this._mainMenuTitle(h0) : '';
+            if (h0 && song && prevSong && song !== prevSong) {   // (the time: trackProgress's own, which sees the new song)
+                this.trackSinceMs = this._hmiMainAt;
+                this._markTrackChanged();
+                this._scheduleCoverRefetch();
+            }
             this._notifyMediaChange('hmi_main');
         }
     }
@@ -1059,8 +1119,9 @@ class MediaTracker {
         const trackIdChanged = parsed.trackId !== null && prevTrackId !== null && parsed.trackId !== prevTrackId;
         const albumChanged = Boolean(prevAlbum && parsed.album && parsed.album !== prevAlbum);
         const isLyricOnlyUpdate = !trackIdChanged && !albumChanged && Boolean(prevArtist && parsed.artist === prevArtist);
-        if (!prevKey || (prevKey !== nextKey && !isLyricOnlyUpdate)) {
-            if (prevKey) this.time = null;
+        // 1.8.27: the car's own track number changed: a new song, also when the lines stay the same (one album's songs)
+        if (!prevKey || (prevKey !== nextKey && !isLyricOnlyUpdate) || trackIdChanged) {
+            if (prevKey && prevKey !== nextKey) this.time = null;
             this._lastHmiProg = null;
             this._hmiProgAdvCount = 0;
             this._hmiProgStallSince = 0;
@@ -1195,10 +1256,14 @@ class MediaTracker {
         // A cover in pieces (BCS NAV 1.8.1): they count in any order, each once. A re-read (getValue) brings back one
         // piece, often the last, and must not start the picture over; the first piece with other bytes is a new picture.
         let st = this._chunkState;
+        const wall = Date.now();
         if (!st || st.id !== cid || st.totalSize !== totalSize) {
-            if (fromPoll && st) return false;   // a transfer is running: the car's own pieces go on
-            st = this._chunkState = { id: cid, totalSize, buf: Buffer.alloc(totalSize), got: [] };
+            // a transfer is running: the car's own pieces go on. 1.8.27: one that stopped (3 s without a piece) is
+            // given up, or a picture missing one piece blocked every later re-read and the page stayed without one
+            if (fromPoll && st && wall - st.at < 3000) return false;
+            st = this._chunkState = { id: cid, totalSize, buf: Buffer.alloc(totalSize), got: [], at: wall };
         }
+        st.at = wall;
         const end = Math.min(totalSize, offset + chunk.length);
         if (end <= offset) return false;
         if (st.got.some((g) => g[0] <= offset && g[1] >= end) && st.buf.compare(chunk, 0, end - offset, offset, end) !== 0) {
@@ -1568,9 +1633,17 @@ class MediaTracker {
         }
         if (this._coverClearAt && now >= this._coverClearAt) {
             this._coverClearAt = 0;
-            this.cover = null;
-            this.coverRev++;
-            this._coverUpdatedAt = 0;
+            // 1.8.27: the next song of the same album keeps its picture (the car may send "none" between songs and
+            // not send the same picture again); another album's song loses the old one
+            const album = this._albumKey();
+            if (!(album && album === this._coverAlbum)) {
+                this._lateCover = null;
+                if (this.cover) {
+                    this.cover = null;
+                    this.coverRev++;
+                }
+                this._coverUpdatedAt = 0;
+            }
         }
 
         let title = '';
@@ -1585,7 +1658,10 @@ class MediaTracker {
             m.title === h.title || m.artist === h.title || m.artist === h.artist || m.album === h.artist ||
             mPlaying
         ));
-        const mpFresherThanHmi = Boolean(m && m.title && (
+        // 1.8.27: the main menu named a newer song than the media player's: the main menu's
+        const hmSong = h && h.metaOnly ? this._mainMenuTitle(h) : '';
+        const mainNewer = Boolean(hmSong && m && m.title !== hmSong && (this._hmiMainAt || 0) > mAt);
+        const mpFresherThanHmi = !mainNewer && Boolean(m && m.title && (
             !h ||
             (mPlaying && (!h.explicitTitle || mAt >= hAt)) ||
             (mAt > hAt && (mpMatchesHmi || !h.explicitTitle))
@@ -1597,9 +1673,13 @@ class MediaTracker {
         } else if (h && h.explicitTitle) {
             title = h.title;
             artist = h.artist || (mpMatchesHmi ? m.artist : '');
-        } else if (m && m.title && (!h || mpMatchesHmi)) {
+        } else if (!mainNewer && m && m.title && (!h || mpMatchesHmi)) {
             title = m.title;
             artist = m.artist || (h ? h.title : '') || '';
+        } else if (h && h.metaOnly) {   // 1.8.27: artist and album only: the main menu's title, else the artist alone
+            const song = this._mainMenuTitle(h);
+            title = song || h.artist || h.title;
+            artist = song ? (h.artist || '') : (h.artist ? h.album : '');
         } else if (h && this.hmiMainThird && h.firstType === 'ARTIST') {
             title = this.hmiMainThird;
             artist = h.title || h.artist || '';
