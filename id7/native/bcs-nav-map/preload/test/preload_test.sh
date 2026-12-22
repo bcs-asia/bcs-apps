@@ -156,6 +156,7 @@ session hooked guidance hooked" ] && ok "CarPlay: Open and every callback still 
 [ "$(echo "$out" | grep -c '^maneuver ')" -eq 6 ] && echo "$out" | grep -q '^maneuver 7 type 30 road Rotunda dist 800 exit 90$' \
     && echo "$out" | grep -q '^maneuver 8 type 12 road  dist 50 exit -$' && ok "CarPlay: six manoeuvres sent, each as the SDK passed it" || bad "manoeuvres: '$out'"
 echo "$out" | grep -q '^update state 1 dist 300 units 2 road Rua Atual list 3,4,5,6,7,8$' && ok "CarPlay: the update with the current list" || bad "update: '$out'"
+echo "$out" | grep -q '^trip 1860 s 24300 m 24 units 0$' && ok "CarPlay: the time and the distance left" || bad "trip: '$out'"
 grep -q 'guidance hook cinemo to' "$W/err" && ok "CarPlay: stderr names the hook" || bad "stderr: $(cat "$W/err")"
 out=$(grun "$W/pg" cinemo "$GUIDE" twice)
 [ "$(echo "$out" | grep '^open' | sed -n 2p)" = "open 59 update 2 maneuver 12 lane 2" ] && [ "$(echo "$out" | grep -c '^update ')" -eq 2 ] \

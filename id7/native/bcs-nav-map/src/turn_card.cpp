@@ -504,6 +504,17 @@ static std::vector<std::string> wrap(const CardFont &f, const std::string &text,
     return out;
 }
 
+static bool lanes_ok(const Maneuver &m) { return m.lanes_w > 0 && m.lanes_w <= kHudW && m.lanes.size() == (size_t)m.lanes_w * kLaneRows; }
+/* the lanes' mask in white, its top left at x, y */
+static void draw_lanes(Canvas *c, const Maneuver &m, int x, int y)
+{
+    for (unsigned yy = 0; yy < kLaneRows; yy++)
+        for (unsigned xx = 0; xx < m.lanes_w; xx++) {
+            const uint8_t a = m.lanes[(size_t)yy * m.lanes_w + xx];
+            if (a) c->blend(x + (int)xx, y + (int)yy, 255, 255, 255, a / 255.0f);
+        }
+}
+
 void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compact, unsigned *tall)
 {
     if (tall) *tall = compact ? kTurnCardCompactH : kTurnCardH;
@@ -620,13 +631,16 @@ void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compac
      * The arrival time is not on it: the ETA strip at the bottom has it (render_eta_strip). The glass and tile
      * drawn above for the old card are cleared first. */
     const int tx = 66, end_x = (int)kTurnCardW - 14, pitch = 21;
-    const std::vector<std::string> roads = wrap(rf, road_of(m), end_x - tx, tall ? 4 : 1);
-    const unsigned th = kTurnCardH + (roads.size() > 1 ? (unsigned)(roads.size() - 1) * pitch : 0);
+    /* 1.8.28: the lanes and the exit's sign under the road, as on the HUD; the road then in two lines at most */
+    const bool has_lanes = tall && lanes_ok(m), has_to = tall && !m.toward.empty();
+    const std::vector<std::string> roads = wrap(rf, road_of(m), end_x - tx, !tall ? 1 : has_lanes || has_to ? 2 : 4);
+    const unsigned head = kTurnCardH + (roads.size() > 1 ? (unsigned)(roads.size() - 1) * pitch : 0);
+    const unsigned to_top = head + (has_lanes ? kLaneRows + 6 : 0), th = to_top + (has_to ? pitch + 4 : 0);
     if (tall) *tall = th;
     rgba->assign((size_t)kTurnCardW * th * 4, 0);
     c = Canvas{rgba, th};
     glass(&c, (int)kTurnCardW, (int)th, 14, ac, 0.68f);   /* 1.8.8: darker, the map's own names showed through the text */
-    draw_icon(&c, m, 8, ((int)th - 48) / 2, 48);
+    draw_icon(&c, m, 8, ((int)head - 48) / 2, 48);
     const std::vector<CardRun> road = card_line(rf, roads.empty() ? "" : roads[0], end_x - tx, nullptr);
     const int base = road.empty() ? 37 : 27;
     const std::vector<CardRun> dist = card_line(df, m.distance, end_x - tx, nullptr);
@@ -635,6 +649,12 @@ void render_turn_card(const Maneuver &m, std::vector<uint8_t> *rgba, bool compac
         shadowed(&c, road, tx, 46, 214, 222, 234);
     for (size_t i = 1; i < roads.size(); i++)
         shadowed(&c, card_line(rf, roads[i], end_x - tx, nullptr), tx, 46 + (int)i * pitch, 214, 222, 234);
+    if (has_lanes) draw_lanes(&c, m, ((int)kTurnCardW - (int)m.lanes_w) / 2, (int)head - 4);
+    if (has_to) {
+        int w = 0;
+        const std::vector<CardRun> to = card_line(rf, m.toward, (int)kTurnCardW - 28, &w);
+        shadowed(&c, to, ((int)kTurnCardW - w) / 2, (int)to_top + 11, 255, 255, 255);
+    }
     progress(tx, end_x, (int)th - 6);
 }
 
@@ -705,11 +725,12 @@ void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *ta
 {
     const int pitch = 23, tx = 48, end_x = (int)kHudW, room = end_x - tx;
     const CardFont &df = card_font_distance(), &rf = card_font_road();
-    const std::vector<std::string> roads = wrap(rf, road_of(m), room, 4);
+    const bool has_lanes = lanes_ok(m), has_to = !m.toward.empty();
+    const std::vector<std::string> roads = wrap(rf, road_of(m), room, has_lanes || has_to ? 2 : 4);
     const bool eta = !(m.arrival.empty() && m.remaining.empty() && m.dist_left.empty());
-    const bool has_lanes = m.lanes_w > 0 && m.lanes_w <= kHudW && m.lanes.size() == (size_t)m.lanes_w * kLaneRows;
     const unsigned lanes_top = kTurnCardH + (roads.size() > 1 ? (unsigned)(roads.size() - 1) * pitch : 0);
-    const unsigned turn = lanes_top + (has_lanes ? kLaneRows + 4 : 0);   /* 1.8.19: the lanes under the road */
+    const unsigned to_top = lanes_top + (has_lanes ? kLaneRows + 4 : 0);   /* 1.8.19: the lanes under the road */
+    const unsigned turn = to_top + (has_to ? pitch : 0);   /* 1.8.28: the exit's sign under them */
     const unsigned foot = eta ? kHudEtaH : 0, th = turn + foot;
     if (tall) *tall = th;
     if (eta_h) *eta_h = foot;
@@ -743,12 +764,12 @@ void render_hud_card(const Maneuver &m, std::vector<uint8_t> *rgba, unsigned *ta
     for (size_t i = 0; i < lines.size(); i++)
         draw_line(&c, lines[i], x0, 48 + (int)i * pitch, 255, 255, 255);
     /* 1.8.19: Waze's lanes (or "and then") as they show, white, against the right end */
-    if (has_lanes)
-        for (unsigned yy = 0; yy < kLaneRows; yy++)
-            for (unsigned xx = 0; xx < m.lanes_w; xx++) {
-                const uint8_t a = m.lanes[(size_t)yy * m.lanes_w + xx];
-                if (a) c.blend(end_x - (int)m.lanes_w + (int)xx, (int)(lanes_top + 2 + yy), 255, 255, 255, a / 255.0f);
-            }
+    if (has_lanes) draw_lanes(&c, m, end_x - (int)m.lanes_w, (int)lanes_top + 2);
+    if (has_to) {
+        int w = 0;
+        const std::vector<CardRun> to = card_line(rf, m.toward, end_x, &w);
+        draw_line(&c, to, end_x - w, (int)to_top + 15, 255, 255, 255);
+    }
     /* the arrival time, the time left and the distance left, as many as fit, at the foot */
     struct Part { std::vector<CardRun> runs; int w; bool first; };
     std::vector<Part> parts;

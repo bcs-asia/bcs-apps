@@ -531,8 +531,10 @@ void GuidanceLink::on_destination(const std::shared_ptr<vsomeip::message> &msg)
                  arrival.empty() ? "none" : arrival.c_str());
         /* BCS NAV: the distance guessed at (arrival.h distance_left), as a number only */
         const uint32_t raw = distance_raw(d, n);
-        log_info("guidance: BCS distance left: raw %u at byte %zu, %s", (unsigned)raw, kDistanceAt,
-                 dist.empty() ? "not shown" : dist.c_str());
+        double metres;
+        const std::string text = distance_shown(d, n, &metres);
+        log_info("guidance: BCS distance left: text %s, raw %u at byte %zu, %s", text.empty() ? "none" : text.c_str(), (unsigned)raw,
+                 kDistanceAt, dist.empty() ? "not shown" : dist.c_str());
     }
     if (changed)
         wake();
@@ -620,6 +622,25 @@ bool GuidanceLink::take(Maneuver *m)
             shown.arrival = arrival_.time();
             shown.remaining = arrival_.left();
             shown.dist_left = arrival_.dist();
+            /* 1.8.28: CarPlay's own distance left (Google Maps, Apple Maps): where the navigation's payload has it was
+             * only guessed at (arrival.h distance_left), and with Google Maps it showed none */
+            if (source == PhoneGuidance::CarPlay && !phone_.distance_left().empty())
+                shown.dist_left = phone_.distance_left();
+            /* 1.8.30: no arrival line from the navigation (none sent, or its time does not fit the car's clock): the
+             * phone's own time left, and the car's clock plus it */
+            if (source == PhoneGuidance::CarPlay && shown.arrival.empty() && phone_.seconds_left()) {
+                const int sod = clock_.now(phone_.seconds_at());
+                shown.remaining = seconds_text(phone_.seconds_left());
+                if (sod >= 0 && !shown.remaining.empty()) {
+                    const unsigned minute = (unsigned)((sod + phone_.seconds_left() + 30) / 60 % 1440);
+                    char at[8];
+                    std::snprintf(at, sizeof at, "%02u:%02u", minute / 60, minute % 60);
+                    shown.arrival = at;
+                }
+            }
+            /* 1.8.30: the destination is the next event: its distance is the distance left */
+            if (shown.dist_left.empty() && (shown.kind == Maneuver::Arrive || shown.kind == Maneuver::ArriveLeft || shown.kind == Maneuver::ArriveRight))
+                shown.dist_left = shown.distance;
         }
         if (shown != published_) {
             published_ = shown;

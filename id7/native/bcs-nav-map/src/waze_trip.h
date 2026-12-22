@@ -149,7 +149,10 @@ public:
     {
         const int64_t dt = t_ < 0 ? 0 : now_ms - t_;
         t_ = now_ms;
-        if (src.arrival.empty()) { base_arrival_.clear(); return src; }
+        if (src.arrival.empty() && src.remaining.empty() && src.dist_left.empty()) {   /* 1.8.30: the distance alone counts too */
+            base_arrival_.clear(), base_rem_.clear(), base_dist_.clear();
+            return src;
+        }
         if (src.arrival != base_arrival_ || src.remaining != base_rem_ || src.dist_left != base_dist_) {
             base_arrival_ = src.arrival, base_rem_ = src.remaining, base_dist_ = src.dist_left;
             base_ms_ = now_ms, driven_ = 0;

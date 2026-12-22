@@ -279,6 +279,32 @@ int main()
            carplay_metres(1950, 0) == "2.0 km" && carplay_metres(14400, 0) == "14 km" && carplay_metres(800, 1) == "0.5 mi");
     }
 
+    {   /* 1.8.28: the distance left to the destination, from CarPlay's own message (Google Maps) */
+        auto trip = [](uint16_t fields, uint32_t metres, uint8_t units, const std::string &text) {
+            Dgram d(kHookCarPlayTrip);
+            d.u16(fields).u32(1860).u32(metres).u8(units).str(text);
+            return d;
+        };
+        PhoneGuidance g;
+        ok("trip: before its process said anything: nothing", feed(&g, trip(15, 24300, 0, "24")) && g.distance_left().empty());
+        feed(&g, maneuver(1, 2, "Jalan Ipoh"));
+        feed(&g, update(1, "600", 2, {1}));
+        feed(&g, trip(15, 24300, 0, "24"));
+        ok("trip: as the phone shows it: 24 km, its 31 min", g.distance_left() == "24 km" && g.seconds_left() == 1860);
+        feed(&g, trip(3, 9400, 0, ""));
+        ok("trip: metres alone after it: 9.4 km", g.distance_left() == "9.4 km");
+        feed(&g, update(1, "500", 2, {1}));
+        ok("trip: kept over an update without it", g.distance_left() == "9.4 km" && g.list(PhoneGuidance::CarPlay).size() == 1);
+        Dgram cut = trip(15, 5000, 0, "5");
+        cut.b.pop_back();
+        ok("trip: cut short: refused", !feed(&g, cut) && g.distance_left() == "9.4 km");
+        feed(&g, update(0, "", 2, {}));
+        ok("trip: no route: none", g.distance_left().empty() && g.seconds_left() == 0);
+        feed(&g, trip(15, 5000, 1, "3.1"));
+        g.gone(PhoneGuidance::CarPlay);
+        ok("trip: its process gone: none", g.distance_left().empty());
+    }
+
     std::printf(failures ? "%d FAILED\n" : "all ok\n", failures);
     return failures ? 1 : 0;
 }

@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "arrival.h"
+#include "event_payload.h"
 
 using namespace woc;
 
@@ -267,6 +268,35 @@ int main()
         ok("distance left: a figure that does not fit the time left: none", distance_left(q.data(), q.size()).empty());
         std::vector<uint8_t> fixed = payload(14, 5);
         ok("distance left: none past the fixed part", distance_left(fixed.data(), fixed.size()).empty());
+    }
+
+    {   /* 1.8.30: the distance as the navigation sends its others: the text shown, then its unit */
+        auto with = [](uint32_t secs, const std::string &t, uint32_t unit, size_t gap) {
+            woc_test::Payload d;
+            d.b = payload(14, 5);
+            d.b[8] = secs >> 24; d.b[9] = secs >> 16; d.b[10] = secs >> 8; d.b[11] = secs;
+            d.zeros(gap).str(t).u32(unit).f64(1.0).str("12").str("Jalan Ampang");
+            return d.b;
+        };
+        auto left = [&](const std::vector<uint8_t> &q) { return distance_left(q.data(), q.size()); };
+        ok("distance text: 18 km in 27 min", left(with(1620, "18", 1, 0)) == "18 km");
+        ok("distance text: 9,5 is 9.5 km", left(with(600, "9,5", 1, 0)) == "9.5 km");
+        ok("distance text: 850 m", left(with(90, "850", 4, 0)) == "850 m");
+        ok("distance text: some bytes on", left(with(1620, "18", 1, 8)) == "18 km");
+        ok("distance text: blank: none", left(with(1620, " ", 0, 0)).empty());
+        ok("distance text: a unit not known: none", left(with(1620, "18", 9, 0)).empty());
+        ok("distance text: 900 km in 27 min: none", left(with(1620, "900", 1, 0)).empty());
+        std::vector<uint8_t> q = with(1620, "18", 1, 0);
+        bool cut_ok = true;
+        for (size_t n = 0; n < 26 + 14; n++) cut_ok = cut_ok && distance_left(q.data(), n).empty();
+        ok("distance text: cut short anywhere: none", cut_ok);
+        ArrivalShown a;
+        q = with(21 * 60, "18", 1, 0);
+        ok("distance text: shown while the car's clock is not known, without an arrival time",
+           a.set(q.data(), q.size(), -1) && a.dist() == "18 km" && a.time().empty());
+        a.guiding(1, 0);
+        ok("distance text: gone when the guiding stops", a.dist().empty());
+        ok("seconds: 27 min, 1 h 05, none", seconds_text(1620) == "27 min" && seconds_text(3900) == "1 h 05" && seconds_text(0).empty());
     }
 
     std::printf("%s\n", failures ? "FAILED" : "all ok");

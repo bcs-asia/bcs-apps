@@ -25,6 +25,10 @@
  *      (9 setGuidanceState, 11 addEventsOnRoute, 13 updateEventsOnRoute), u8
  *      the interface's major version, u8 0, u32 the payload's length and
  *      the payload as vsomeip sends it.
+ *   4  1.8.28: the rest of CarPlay's route, from RouteGuidanceUpdate: u16
+ *      which fields came (bit 0 timeRemainingToDestination, 1
+ *      distanceRemaining, 2 its display string, 3 its units), u32 the seconds
+ *      left, u32 the metres left, u8 the units, string the distance as shown.
  *
  * CarPlay's manoeuvres are the current list's, in order, each from its
  * RouteGuidanceManeuverInformation; the first one's distance is the
@@ -46,7 +50,7 @@
 
 namespace woc {
 
-const int kHookCarPlayUpdate = 1, kHookCarPlayManeuver = 2, kHookSomeip = 3;
+const int kHookCarPlayUpdate = 1, kHookCarPlayManeuver = 2, kHookSomeip = 3, kHookCarPlayTrip = 4;
 
 struct CarPlayUpdate {
     uint16_t fields = 0;
@@ -72,6 +76,15 @@ struct CarPlayManeuver {
     std::string distance_text, road, description;
     std::vector<int16_t> angles;
 };
+
+struct CarPlayTrip {
+    uint16_t fields = 0;
+    uint32_t seconds = 0, metres = 0;
+    uint8_t units = 0;
+    std::string text;
+};
+/* A datagram of kind 4 (decode_hook knows the others); false for anything else. */
+bool decode_trip(const uint8_t *p, size_t n, CarPlayTrip *t);
 
 struct SomeipCall {
     uint16_t method = 0;
@@ -106,8 +119,14 @@ public:
             update_ = CarPlayUpdate();
             maneuvers_.clear();
             metres_newer_ = false;
+            clear_trip();
         }
     }
+    /* 1.8.28: the distance left to CarPlay's destination as the phone says it ("18 km"), "" when it has not */
+    const std::string &distance_left() const { return trip_; }
+    /* 1.8.30: its seconds left, 0 when it has not said, and when it said so (on_datagram's now) */
+    uint32_t seconds_left() const { return trip_s_; }
+    int64_t seconds_at() const { return trip_s_at_; }
 
     /* Whether a source speaks for the card: its process sent a datagram
      * and said a route is set (CarPlay's routeGuidanceState neither no
@@ -134,6 +153,11 @@ private:
 
     State src_[2];
     CarPlayUpdate update_;
+    std::string trip_;
+    uint32_t trip_s_ = 0;
+    int64_t trip_s_at_ = 0;
+    void clear_trip() { trip_.clear(), trip_s_ = 0, trip_s_at_ = 0; }
+    uint8_t trip_units_ = 0xFF;
     bool metres_newer_ = false;   /* 1.8.25: the last update's distance was in metres alone */
     std::map<uint16_t, CarPlayManeuver> maneuvers_;
 };

@@ -732,7 +732,7 @@ static void resolve_all(void) { INTERPOSERS(RESOLVE) next(&real_setsockopt, "set
 #define PAGE 4096   /* x86-64's */
 
 enum { GUIDE_OFF = 0, GUIDE_CINEMO = 1, GUIDE_SOMEIP = 2 };
-enum { GK_CP_UPDATE = 1, GK_CP_MANEUVER = 2, GK_SOMEIP = 3 };
+enum { GK_CP_UPDATE = 1, GK_CP_MANEUVER = 2, GK_SOMEIP = 3, GK_CP_TRIP = 4 };
 
 static int guide_mode;   /* set once by the constructor, after the socket */
 static int guide_fd = -1;
@@ -1037,6 +1037,30 @@ static int flags_ok(const unsigned char *s, const unsigned short *at, int n) {
 /* The enum at o, sent when the byte at f says so, at most max then. */
 static int in_range(const unsigned char *s, unsigned f, unsigned o, unsigned max) { return !s[f] || s[o] <= max; }
 
+/* BCS NAV 1.8.28: the rest of the route, from the update's copy s: iAP2 sends timeRemainingToDestination,
+ * distanceRemaining, its display string and units between destinationName and distanceToNextManeuver, and the SDK's struct
+ * keeps iAP2's order, each a "sent" byte and its value as the fields round them: 0x48/0x50 (u64), 0x58/0x5c, 0x60/0x68,
+ * 0x70/0x71. A datagram of its own, only with a distance, and only when every value is one the phone can send. */
+static void send_trip(const unsigned char *s) {
+    static const unsigned short sent[] = { 0x48, 0x58, 0x60, 0x70 };
+    if (!flags_ok(s, sent, 4) || !(s[0x58] || s[0x60]) || !in_range(s, 0x70, 0x71, 4)) return;
+    uint64_t left = s[0x48] ? AT(s, 0x50, uint64_t) : 0;
+    uint32_t metres = s[0x58] ? AT(s, 0x5c, uint32_t) : 0;
+    if (left > 4 * 24 * 3600 || metres > 20000000u) return;
+    char dist[GUIDE_STR_MAX + 1];
+    long nd = take_str(dist, s[0x60] ? AT(s, 0x68, const char *) : NULL);
+    if (nd < 0) return;
+    unsigned char b[GUIDE_BUF];
+    struct wbuf w = { b, 0, sizeof b, 0 };
+    head(&w, GK_CP_TRIP);
+    put16(&w, (s[0x48] ? 1u : 0) | (s[0x58] ? 2u : 0) | (s[0x60] ? 4u : 0) | (s[0x70] ? 8u : 0));
+    put32(&w, (uint32_t)left);
+    put32(&w, metres);
+    put8(&w, s[0x70] ? s[0x71] : 0);
+    putstr(&w, dist, nd);
+    send_buf(&w);
+}
+
 static void send_update(const void *at) {
     static const unsigned short sent[] = { 0x10, 0x12, 0x18, 0x74, 0x80, 0x90, 0xa8 };
     unsigned char s[UPDATE_SIZE] __attribute__((aligned(8)));
@@ -1068,6 +1092,7 @@ static void send_update(const void *at) {
     put16(&w, n);
     for (unsigned i = 0; i < n; i++) put16(&w, list[i]);
     send_buf(&w);
+    send_trip(s);
 }
 
 static void send_maneuver(const void *at) {

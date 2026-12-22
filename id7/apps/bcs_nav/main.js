@@ -90,7 +90,7 @@ mgu.run({
         function sendLogs() {
             if (logsState && logsState.sending) return;
             const extra = ['BCS NAV ' + APP_VERSION, 'settings ' + JSON.stringify(s), woc.statusText(), woc.aaStatusText ? woc.aaStatusText() : '',
-                woc.mapText(), 'bcs-nav-d ' + JSON.stringify(svc.status || null), 'locked ' + lock.locked(), 'album picture: ' + right.media.coverWhy + ' / ' + (right.artWhy() || 'shown or not wanted')].join('\n');
+                woc.mapText(), 'bcs-nav-d ' + JSON.stringify(svc.status || null), 'locked ' + lock.locked(), 'album picture: ' + right.media.coverWhy + ' / ' + (right.artWhy() || 'shown or not wanted'), right.media.coverTrace()].join('\n');
             if (logs) logs.close();
             logsState = { sending: true };
             logs = new LineSocket({ path: LOGS_SOCK, log: log, onMessage: (m) => {

@@ -110,6 +110,29 @@ function png(n, c) {
     await new Promise((f) => setTimeout(f, 60));
     assert.ok(/cover\.jpg: ENOENT$/.test(t.coverWhy), 'a file that cannot be read: why');
 
+    // 1.8.29: the media menu says "none", the player names its picture later: read again from the player, and shown
+    {
+        const f = path.join(require('os').tmpdir(), 'bcs-aa-' + process.pid + '.png');
+        require('fs').writeFileSync(f, png(64, [200, 40, 40, 255]));
+        const w = new M(), meta = (c) => ({ metadata: [{ key: 3, value: { stringValue: 'Song X' } }, { key: 5, value: { stringValue: 'Artist' } }].concat(c ? [{ key: 16, value: { stringValue: c } }] : []) });
+        let reads = 0, now = meta('');
+        w.wantCover = true;
+        w._mpSubs = [{ inst: 'AndroidAutoMedia', sub: { proxy: { getValue: (k) => { if (k === 'currentItemMetadata') reads++; return Promise.resolve(k === 'currentItemMetadata' ? now : null); } } } }];
+        w._hmiSub = { proxy: { getValue: () => Promise.resolve(null) } };
+        w.feedMediaPlayerMetadata(now, Date.now(), 'AndroidAutoMedia');
+        w.feedHmiCoverArt({ coverArtId: 0, totalSize: 0 });
+        assert.strictEqual(w.coverWhy, 'the car says this track has none');
+        now = meta(f);
+        w.tick(Date.now());
+        await new Promise((d) => setTimeout(d, 200));
+        assert.ok(reads === 1 && w.cover && w.coverWhy === 'ok', 'the player\'s picture, after the media menu\'s "none"');
+        w.tick(Date.now() + 9e6);
+        assert.strictEqual(reads, 1, 'a picture is there: not asked again');
+        const tr = w.coverTrace();
+        assert.ok(/AndroidAutoMedia \[3, 5, 16 path\]/.test(tr) && !/Song X|Artist\b|bcs-aa/.test(tr), 'the trace: keys, no titles or names: ' + tr);
+        w._cancelCoverTimers(); w._stopped = true;
+        require('fs').unlinkSync(f);
+    }
     // 1.8.27: CarPlay's Spotify: the player's lines are ALBUM then ARTIST, the song only in the main menu
     {
         const lines = (a, b) => ({ firstLineText: a[1], firstLineType: a[0], secondLineText: b[1], secondLineType: b[0], uiType: 1 });

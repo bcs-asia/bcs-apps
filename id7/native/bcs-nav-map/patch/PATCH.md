@@ -1031,6 +1031,8 @@ hook that finds anything it does not expect sends nothing
   whose `RouteGuidanceUpdate` (slot 0) and `RouteGuidanceManeuverInformation`
   (slot 1) are its own, then calls the SDK's `Open`.
   `LaneGuidanceInformation` (slot 2) and the destructors stay carplay's.
+  From the update, its time and distance left to the destination go out as
+  a datagram of their own (kind 4, BCS NAV 1.8.28), only when each is in range.
   Both objects' vtables are copied whole (every entry from slot 0 that
   points into a loaded program's code, the session's at most 256, the route
   guidance's exactly 5) and only the objects' own vtable pointers are
