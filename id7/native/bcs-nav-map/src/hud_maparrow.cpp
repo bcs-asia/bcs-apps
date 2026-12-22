@@ -559,6 +559,41 @@ static void keep_line(Gray *g, int bg, unsigned a, unsigned b)
     }
 }
 
+/* BCS NAV 1.8.28: whether rows y0 to y1 of y (columns x0 to x1) are a row of lane arrows: two or more tall shapes, wide
+ * apart, with nothing or a small mark between them. Letters stand far closer. s: the card's scale. */
+struct LaneShape { unsigned l, r; bool tall; int peak; };   /* r: past its last column */
+static bool lane_row(const uint8_t *y, unsigned w, unsigned y0, unsigned y1, unsigned x0, unsigned x1, int bg, float s, std::vector<LaneShape> *out)
+{
+    out->clear();
+    if (y1 <= y0 || (y1 - y0) < 28 * s || (y1 - y0) > 70 * s) return false;
+    for (unsigned x = x0; x < x1; x++) {
+        int peak = 0;
+        for (unsigned row = y0; row < y1; row++) peak = std::max(peak, (int)y[(size_t)row * w + x] - bg);
+        if (peak <= 50) continue;
+        if (!out->empty() && x == out->back().r) out->back().r = x + 1, out->back().peak = std::max(out->back().peak, peak);
+        else out->push_back(LaneShape{x, x + 1, false, peak});
+    }
+    if (out->size() < 2 || out->size() > 32) return false;
+    unsigned tall = 0, last = 0;
+    for (size_t i = 0; i < out->size(); i++) {
+        LaneShape &a = (*out)[i];
+        if (a.r - a.l > 64 * s || (i && a.l - (*out)[i - 1].r < 6 * s)) return false;
+        unsigned top = y1, foot = y0;
+        for (unsigned row = y0; row < y1; row++)
+            for (unsigned x = a.l; x < a.r; x++)
+                if ((int)y[(size_t)row * w + x] - bg > 50) { top = std::min(top, row), foot = row; break; }
+        a.tall = foot + 1 - top >= (y1 - y0) * 0.6f;
+        if (!a.tall) {
+            if (a.r - a.l > 10 * s) return false;   /* a mark between two lanes is a thin one */
+            continue;
+        }
+        const unsigned mid = (a.l + a.r) / 2;
+        if (tall && mid - last < 30 * s) return false;
+        last = mid, tall++;
+    }
+    return tall >= 2;
+}
+
 /* BCS NAV 1.8.2: the street's lines, all of them (1.2.0 read one strip 60 rows high: of a name in two to four lines
  * one, or none). From under the distance to the card's end (its left margin no longer plain: the edge, or the line
  * before the next panel), the rows with ink are the lines; each is read on its own, joined by spaces. */
@@ -642,6 +677,9 @@ std::string CardReader::read_street(const uint8_t *y, unsigned w, unsigned h, in
     for (size_t i = 0; i < bands.size() && lines_ < 4; i++) {
         if (bands[i].b - bands[i].a < px(12))
             continue;
+        std::vector<LaneShape> lanes;   /* 1.8.28: the lanes are not a line of the road's name */
+        if (bg < 128 && lane_row(g.px.data(), g.w, bands[i].a, bands[i].b, 0, g.w, bg, s, &lanes))
+            break;
         lines_++;
         Rect lr;
         lr.x = 0, lr.w = g.w, lr.y = bands[i].a - std::min(bands[i].a, px(9)), lr.h = std::min(g.h, bands[i].b + px(9)) - lr.y;
@@ -1012,6 +1050,126 @@ bool read_card_band(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p
         }
     *mw = ow;
     return true;
+}
+
+bool read_card_lanes(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p, const Templates *street, std::vector<uint8_t> *mask,
+                     unsigned *mw, std::string *toward)
+{
+    mask->clear(), toward->clear();
+    *mw = 0;
+    if (!y || !p.found() || p.width < 100 || p.left < 0 || p.left + p.width > (int)w)
+        return false;
+    const float s = p.width / 522.0f;
+    auto px = [&](float v) { return (int)std::lround(v * s); };
+    const int xl = p.left + px(12), xr = p.left + p.width - 1 - px(12);   /* left of the text, which starts 24 px in or more */
+    auto dark = [&](int row) {   /* the card's black at both its sides */
+        int a = 0, b = 0;
+        for (int k = 0; k < 5; k++) a += y[(size_t)row * w + xl + k], b += y[(size_t)row * w + xr - k];
+        return a <= 5 * 34 && b <= 5 * 34;
+    };
+    /* down the card: its panels, a thin line across it between them */
+    struct Panel { int a, b; };
+    std::vector<Panel> panels;
+    const int last = std::min((int)h, p.top + px(480));
+    for (int row = std::max(0, p.top + px(30)); row < last;) {
+        int e = row;
+        while (e < last && dark(e)) e++;
+        if (e > row) panels.push_back(Panel{row, e});
+        int k = e;
+        while (k < last && k - e <= std::max(4, px(5)) && !dark(k)) k++;
+        if (k >= last || k - e > std::max(4, px(5)) || panels.size() >= 3) break;
+        /* a line: lit from side to side */
+        int lit = 0;
+        const int x0 = p.left + px(20), x1 = p.left + p.width - px(20);
+        for (int x = x0; x < x1; x++) {
+            int v = 0;
+            for (int j = e; j < k; j++) v = std::max(v, (int)y[(size_t)j * w + x]);
+            lit += v > 34;
+        }
+        if (lit * 10 < (x1 - x0) * 8) break;
+        row = k;
+    }
+    const unsigned x0 = (unsigned)(p.left + px(8)), x1 = (unsigned)(p.left + p.width - px(8));
+    std::vector<LaneShape> lanes;
+    unsigned la = 0, lb = 0;
+    int lbg = 0;
+    size_t lane_panel = panels.size();
+    for (size_t i = 0; i < panels.size() && !lb; i++) {
+        /* past the arrow and the distance */
+        const int from = std::max(panels[i].a, i ? 0 : p.top + px(92));
+        if (from >= panels[i].b) continue;
+        const int bg = y[(size_t)from * w + xl];
+        auto lit = [&](int row) {
+            for (unsigned x = x0; x < x1; x++)
+                if ((int)y[(size_t)row * w + x] - bg > 50) return true;
+            return false;
+        };
+        for (int row = from; row < panels[i].b && !lb;) {
+            if (!lit(row)) { row++; continue; }
+            int e = row;
+            while (e < panels[i].b && lit(e)) e++;
+            if (lane_row(y, w, (unsigned)row, (unsigned)e, x0, x1, bg, s, &lanes)) la = (unsigned)row, lb = (unsigned)e, lbg = bg, lane_panel = i;
+            row = e;
+        }
+    }
+    if (lb) {
+        int top = 0;
+        for (const LaneShape &a : lanes) top = std::max(top, a.peak);
+        const unsigned l = lanes.front().l, r = lanes.back().r, bh = lb - la;
+        std::vector<float> gain(r - l, 0);
+        for (const LaneShape &a : lanes) {
+            const float to = a.tall && a.peak * 100 >= top * 95 ? 255.0f : 105.0f;   /* a lane to take, or not (and the marks) */
+            for (unsigned x = a.l; x < a.r; x++) gain[x - l] = to / a.peak;
+        }
+        const float k = (float)kLaneH / bh;
+        unsigned ow = std::max(1u, (unsigned)std::lround((r - l) * k));
+        float kx = k;
+        if (ow > kLaneMaxW) ow = kLaneMaxW, kx = (float)ow / (r - l);
+        mask->assign((size_t)ow * kLaneH, 0);
+        for (unsigned oy = 0; oy < kLaneH; oy++)
+            for (unsigned ox = 0; ox < ow; ox++) {
+                const unsigned sy0 = (unsigned)(oy / k), sy1 = std::min(bh, std::max(sy0 + 1, (unsigned)((oy + 1) / k)));
+                const unsigned sx0 = (unsigned)(ox / kx), sx1 = std::min(r - l, std::max(sx0 + 1, (unsigned)((ox + 1) / kx)));
+                float sum = 0;
+                unsigned n = 0;
+                for (unsigned j = sy0; j < sy1; j++)
+                    for (unsigned x = sx0; x < sx1; x++, n++)
+                        sum += std::min(255.0f, std::max(0, (int)y[(size_t)(la + j) * w + l + x] - lbg - 12) * gain[x]);
+                (*mask)[(size_t)oy * ow + ox] = n ? (uint8_t)(sum / n) : 0;
+            }
+        *mw = ow;
+    } else {
+        read_card_band(y, w, h, p, mask, mw);
+    }
+    /* the last panel's words, right of its icon */
+    const size_t t = panels.size() - 1;
+    if (street && street->ref_h() && panels.size() >= 2 && t != lane_panel) {
+        const int bg = y[(size_t)(panels[t].a + 2) * w + xl];
+        const unsigned tx = (unsigned)(p.left + px(70)), te = (unsigned)(p.left + p.width - px(10));
+        int a = -1, b = -1;
+        for (int row = panels[t].a; row < panels[t].b; row++) {
+            bool any = false;
+            for (unsigned x = tx; x < te && !any; x++) any = (int)y[(size_t)row * w + x] - bg > 90;
+            if (any) { if (a < 0) a = row; b = row + 1; }
+        }
+        if (a >= 0 && b - a >= px(12) && b - a <= px(50)) {
+            Rect r;
+            r.x = tx, r.w = te - tx, r.y = (unsigned)std::max(panels[t].a, a - px(9)), r.h = (unsigned)std::min(panels[t].b, b + px(9)) - r.y;
+            Gray g;
+            if (crop(y, w, h, r, &g)) *toward = Recogniser(street, Rect(), Rect()).read_words(g, kStreetMin);
+        }
+        /* Waze cuts it at its own width ("Jaya /..."): ours ends in the ellipsis alone */
+        const std::string dots = "\u2026";
+        bool cut = false;
+        for (bool more = true; more && !toward->empty();) {
+            more = false;
+            if (toward->size() >= dots.size() && toward->compare(toward->size() - dots.size(), dots.size(), dots) == 0)
+                toward->resize(toward->size() - dots.size()), cut = more = true;
+            else if (std::strchr(" ./", toward->back())) cut = cut || toward->back() == '/', toward->pop_back(), more = true;
+        }
+        if (cut && !toward->empty()) *toward += " " + dots;
+    }
+    return *mw > 0 || !toward->empty();
 }
 
 }  // namespace woc

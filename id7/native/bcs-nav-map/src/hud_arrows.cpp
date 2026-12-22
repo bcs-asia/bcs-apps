@@ -378,13 +378,16 @@ void HudArrows::sample(const uint8_t *y, unsigned w, unsigned h, int64_t now_ms)
             if (now_ms - eta_seen_ms_ > 10000)
                 eta_ = EtaReading();
             /* 1.8.19: the row under the card: its lanes, as they show */
-            if (!from_card_) lanes_.clear(), lanes_w_ = 0;
+            if (!from_card_) lanes_.clear(), lanes_w_ = 0, toward_.clear();
             else if (now_ms - lanes_ms_ >= 500) {
                 lanes_ms_ = now_ms;
                 std::vector<uint8_t> m;
                 unsigned mw = 0;
-                if (!read_card_band(scr_.data(), cfg_.grab.w, cfg_.grab.h, p, &m, &mw)) m.clear(), mw = 0;
-                if (mw != lanes_w_ || (m.empty() != lanes_.empty())) log_info("hud: the row under the card %s", mw ? ("read, " + std::to_string(mw) + " px wide").c_str() : "none");
+                std::string to;
+                read_card_lanes(scr_.data(), cfg_.grab.w, cfg_.grab.h, p, &street_tpl_, &m, &mw, &to);   /* 1.8.28 */
+                if (to != toward_) log_info("hud: the card's last row: %s", to.empty() ? "none" : to.c_str());
+                toward_ = to;
+                if (mw != lanes_w_ || (m.empty() != lanes_.empty())) log_info("hud: the card's lanes %s", mw ? ("read, " + std::to_string(mw) + " px wide").c_str() : "none");
                 lanes_.swap(m), lanes_w_ = mw;
             }
             if (from_card_ && is_destination(last_read_, eta_.dist_left))   /* 1.8.12 */

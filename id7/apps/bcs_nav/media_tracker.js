@@ -6,6 +6,8 @@
  * 1.8.27: a song named only in the main menu (the player's lines artist and album: CarPlay's Spotify) is shown, not its
  * album; the album's picture is kept between its songs; tick() asks again for what the car's messages missed.
  *
+ * 1.8.29: the picture is asked again of the playing player too (Android Auto); coverTrace() for the logs.
+ *
  * media_tracker.js - Live head-unit media metadata, playback position, full-color album art
  * (`HmiMediaState` + `MediaPlayer`), and left-stalk BC button page cycling (`KombiIF` + `Light`).
  *
@@ -680,7 +682,29 @@ class MediaTracker {
             this._coverAskAt = now;
             this._coverAsks = (this._coverAsks || 0) + 1;
             this._queryCoverArtNow();
+            this._queryPlayerCover();
         }
+    }
+
+    /* 1.8.29: the player's own metadata read again (Android Auto may name or bring its picture there, later than the
+     * song): only the player that plays, with tick()'s limits. HmiMediaState's "none" does not speak for it. */
+    _queryPlayerCover() {
+        const inst = this._activeMpInst;
+        for (let i = 0; i < this._mpSubs.length; i++) {
+            const e = this._mpSubs[i], mpx = e.sub && e.sub.proxy;
+            if (e.inst !== inst || !mpx || typeof mpx.getValue !== 'function') continue;
+            mpx.getValue('currentItemMetadata', 2500).then((v) => {
+                if (!this._stopped && v && !this.cover && !this._lateCover) this.feedMediaPlayerMetadata(v, Date.now(), inst);
+            }).catch(() => {});
+        }
+    }
+
+    /* 1.8.29: for "Send logs": what each player sends (keys and sizes, never a title or a file's name) */
+    coverTrace() {
+        const seen = this._mpKeys || {}, names = Object.keys(seen);
+        return 'players watched: ' + (this._mpSubs.map((e) => e.inst).join(', ') || 'none') + '; playing: ' + (this._activeMpInst || 'none') +
+            '; ' + (names.map((n) => n + ' [' + seen[n] + ']').join('; ') || 'no player metadata') +
+            '; media menu: ' + (this._hmiCoverSeen || 'nothing') + '; picture file: ' + (this._fileWhy || 'none named');
     }
 
     _cacheGet(key) {
@@ -974,17 +998,20 @@ class MediaTracker {
                             return;
                         }
                     }
+                    if (fseq === this._coverFileSeq) this._fileWhy = err ? err.code : st.size + ' bytes';
                     if (fseq === this._coverFileSeq && !this.cover) this.coverWhy = 'file ' + candidate.slice(-60) + ': ' + (err ? err.code : st.size + ' bytes');
                     onFail();
                     return;
                 }
                 fs.readFile(candidate, (err2, buf) => {
                     if (err2 || !buf || fseq !== this._coverFileSeq || this._stopped) {
+                        if (err2 && fseq === this._coverFileSeq) this._fileWhy = err2.code;
                         if (err2 && fseq === this._coverFileSeq && !this.cover) this.coverWhy = 'file ' + candidate.slice(-60) + ': ' + err2.code;
                         onFail();
                         return;
                     }
                     const ok = this._applyCoverBytes('file:' + candidate, buf, true);
+                    this._fileWhy = (ok ? 'read, ' : 'refused, ') + buf.length + ' bytes';
                     if (!ok) onFail();
                 });
             });
@@ -1212,13 +1239,15 @@ class MediaTracker {
         const cid = (cidRaw ? cidRaw : 'noid') + ':' + trkRaw;
         const rawTotal = typeof v.totalSize === 'number' && isFinite(v.totalSize) ? v.totalSize : -1;
         const totalSize = rawTotal > 0 ? rawTotal : (chunk && chunk.length > 0 ? chunk.length : 0);
+        if (!fromPoll || totalSize > 0) this._hmiCoverSeen = totalSize > 0 ? totalSize + ' bytes' : '"none"';
         const offset = typeof v.offset === 'number' && isFinite(v.offset) && v.offset >= 0 ? v.offset : 0;
 
         if (!chunk || chunk.length === 0 || totalSize <= 0) {
             if (fromPoll) return false;
             if (totalSize === 0) {
                 this._chunkState = null;
-                if (!this.cover) this.coverWhy = 'the car says this track has none';
+                // 1.8.29: the player's file that could not be read is the reason then, not hidden by this
+                if (!this.cover) this.coverWhy = 'the car says this track has none' + (this.mpMeta && this.mpMeta.coverFile && this._fileWhy ? '; the player\'s file: ' + this._fileWhy : '');
                 const wallNow = Date.now();
                 this._lastEmptyCoverAt = wallNow;
                 if (this._coverPending || !this.cover) {
@@ -1367,7 +1396,24 @@ class MediaTracker {
         }
     }
 
+    _noteKeys(inst, v) {
+        const list = Array.isArray(v) ? v : (isObj(v) && Array.isArray(v.metadata) ? v.metadata : null);
+        const size = (x) => {
+            const b = toBytesBuffer(x) || (isObj(x) ? toBytesBuffer(x.byteBufferValue || x.binaryValue || x.bytes || x.data) : null);
+            if (b) return b.length + ' bytes';
+            const t = extractMetaValue(x, 0);
+            return t ? (/^(?:file:\/\/|\/)/i.test(t) ? 'path' : /^[a-z][a-z0-9+.-]*:/i.test(t) ? t.split(':')[0].slice(0, 12) + ': address' : 'text') : 'empty';
+        };
+        const keys = (list || []).slice(0, 30).filter(isObj).map((e) => {
+            const k = isObj(e.key) ? (e.key.name !== undefined ? e.key.name : e.key.value) : e.key, n = META_KEYS[k] || String(k);
+            return String(k).slice(0, 24) + (/COVER|ART(?:WORK)?$|THUMB|IMAGE/i.test(n) || !META_KEYS[k] ? ' ' + size(e.value) : '');
+        });
+        this._mpKeys = this._mpKeys || Object.create(null);
+        this._mpKeys[inst] = list ? keys.join(', ') || 'empty' : isObj(v) ? 'fields ' + Object.keys(v).slice(0, 20).join(' ') : typeof v;
+    }
+
     feedMediaPlayerMetadata(v, nowMs, instName) {
+        this._noteKeys(instName || 'CarPlayMedia', v);
         const now = typeof nowMs === 'number' ? nowMs : Date.now();
         const parsed = parseMediaPlayerMetadata(v);
         const slot = this._getMpSlot(instName);

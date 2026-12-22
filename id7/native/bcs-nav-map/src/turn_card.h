@@ -79,11 +79,12 @@ struct Maneuver {
      * lanes_w x kLaneRows (hud_maparrow.h read_card_band); empty: none. On the HUD's card under the road. */
     std::vector<uint8_t> lanes;
     unsigned lanes_w = 0;
+    std::string toward;   /* 1.8.28: where the road leads, as on the exit's sign: "to Seremban / Petaling Jaya"; "" none */
 
     bool operator==(const Maneuver &o) const
     {
         return kind == o.kind && exit_deg == o.exit_deg && clockwise == o.clockwise && exit_no == o.exit_no && distance == o.distance && road == o.road &&
-               arrival == o.arrival && remaining == o.remaining && dist_left == o.dist_left && lanes_w == o.lanes_w && lanes == o.lanes;
+               arrival == o.arrival && remaining == o.remaining && dist_left == o.dist_left && lanes_w == o.lanes_w && lanes == o.lanes && toward == o.toward;
     }
     bool operator!=(const Maneuver &o) const { return !(*this == o); }
 };

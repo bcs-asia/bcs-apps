@@ -177,6 +177,7 @@ public:
      * wide; empty: none), read every half second while a card shows */
     const std::vector<uint8_t> &lanes() const { return lanes_; }
     unsigned lanes_w() const { return lanes_w_; }
+    const std::string &toward() const { return toward_; }   /* 1.8.28: the card's last row, "to Seremban / Petaling Jaya" */
     /* BCS NAV 1.2.2: the white arrow Waze draws on the cluster map, read once a second while no card shows ("" none) */
     const std::string &map_hint() const { return map_hint_; }
     /* BCS NAV 1.8.24: whether Waze's route shows on the cluster map: its line's colour (hud_route_uv) when calibrated,
@@ -211,6 +212,7 @@ private:
     EtaReading eta_;
     std::vector<uint8_t> lanes_;
     unsigned lanes_w_ = 0;
+    std::string toward_;
     int64_t lanes_ms_ = -1000000;
     std::string icon_logged_;
     int64_t eta_read_ms_ = -1000000, eta_seen_ms_ = -1000000;             /* where card_ reads (BCS NAV: either side) */

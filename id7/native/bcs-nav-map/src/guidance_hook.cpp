@@ -123,6 +123,23 @@ bool decode_hook(const uint8_t *p, size_t n, int *kind, CarPlayUpdate *u, CarPla
     return true;
 }
 
+bool decode_trip(const uint8_t *p, size_t n, CarPlayTrip *t)
+{
+    if (!p || n < 8 || std::memcmp(p, "WOCG", 4) != 0 || p[4] != 1 || p[5] != kHookCarPlayTrip || p[6] || p[7])
+        return false;
+    Reader r{p, n, 8, false};
+    CarPlayTrip v;
+    v.fields = r.u16();
+    v.seconds = r.u32();
+    v.metres = r.u32();
+    v.units = r.u8();
+    v.text = r.str();
+    if (r.bad || r.at != n)
+        return false;
+    *t = v;
+    return true;
+}
+
 /* BCS NAV 1.8.25: the distance to the next manoeuvre from its metres (distanceToNextManeuver), in the phone's display
  * units (0 km, 1 mi, 2 m, 3 yd, 4 ft; anything else metric): "40 m", "550 m", "1.2 km", "14 km"; "500 ft", "0.8 mi" */
 std::string carplay_metres(uint32_t m, uint8_t units)
@@ -223,6 +240,21 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
     CarPlayUpdate u;
     CarPlayManeuver m;
     SomeipCall c;
+    CarPlayTrip t;
+    if (decode_trip(p, n, &t)) {
+        if (src_[CarPlay].pid != pid)   /* it comes after its process's update */
+            return true;
+        if (t.fields & 8)
+            trip_units_ = t.units;
+        if (t.fields & 1)
+            trip_s_ = t.seconds, trip_s_at_ = now;
+        /* the text the phone shows where it comes, its metres else, as the turn's distance */
+        if ((t.fields & 4) && !blank(t.text) && trip_units_ < 5)
+            trip_ = carplay_distance(t.text, trip_units_);
+        else if (t.fields & 2)
+            trip_ = t.metres ? carplay_metres(t.metres, trip_units_) : std::string();
+        return true;
+    }
     if (!decode_hook(p, n, &kind, &u, &m, &c))
         return false;
     if (kind == kHookCarPlayUpdate || kind == kHookCarPlayManeuver) {
@@ -231,6 +263,7 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
             maneuvers_.clear();
             update_ = CarPlayUpdate();
             metres_newer_ = false;
+            clear_trip(), trip_units_ = 0xFF;
         }
         s.pid = pid;
         s.at = now;
@@ -254,7 +287,7 @@ bool PhoneGuidance::on_datagram(const uint8_t *p, size_t n, int pid, int64_t now
                 update_.list = u.list;
             update_.fields |= u.fields;
             if (update_.state == 0 || update_.state == 2)   /* no route, or arrived */
-                maneuvers_.clear();
+                maneuvers_.clear(), clear_trip();
         } else if (maneuvers_.size() < kMaxManeuvers || maneuvers_.count(m.index)) {
             maneuvers_[m.index] = m;
         }

@@ -18,7 +18,11 @@ struct update {   /* RouteGuidanceUpdate as the SDK passes it */
     unsigned char has_state, state, has_mstate, mstate;
     unsigned char pad1[4];
     unsigned char has_road; unsigned char pad2[7]; const char *road;            /* 0x18, 0x20 */
-    unsigned char pad3[0x74 - 0x28];
+    unsigned char pad3[0x48 - 0x28];
+    unsigned char has_left; unsigned char pad3a[7]; uint64_t left;              /* 0x48, 0x50 */
+    unsigned char has_trip; unsigned char pad3b[3]; uint32_t trip;              /* 0x58, 0x5c */
+    unsigned char has_trip_str; unsigned char pad3c[7]; const char *trip_str;   /* 0x60, 0x68 */
+    unsigned char has_trip_units, trip_units; unsigned char pad3d[2];           /* 0x70, 0x71 */
     unsigned char has_dist; unsigned char pad4[3]; uint32_t dist;               /* 0x74, 0x78 */
     unsigned char pad5[4];
     unsigned char has_dist_str; unsigned char pad6[7]; const char *dist_str;    /* 0x80, 0x88 */
@@ -43,7 +47,8 @@ struct maneuver {   /* RouteGuidanceManeuverInformation */
     unsigned char pad9[0x80 - 0x74];
 };
 
-_Static_assert(offsetof(struct update, list) == 0xa0 && offsetof(struct update, mcount) == 0xaa, "update layout");
+_Static_assert(offsetof(struct update, list) == 0xa0 && offsetof(struct update, mcount) == 0xaa && offsetof(struct update, has_dist) == 0x74 &&
+               offsetof(struct update, trip) == 0x5c && offsetof(struct update, trip_str) == 0x68, "update layout");
 _Static_assert(offsetof(struct maneuver, angles) == 0x68 && offsetof(struct maneuver, exit) == 0x72, "maneuver layout");
 
 /* Calls rg's RouteGuidanceManeuverInformation for six manoeuvres (indices
@@ -78,6 +83,10 @@ static inline long drive_route(void *rg) {
     u.has_dist = 1; u.dist = 300;
     u.has_dist_str = 1; u.dist_str = "300";
     u.has_units = 1; u.units = 2;
+    u.has_left = 1; u.left = 1860;
+    u.has_trip = 1; u.trip = 24300;
+    u.has_trip_str = 1; u.trip_str = "24";
+    u.has_trip_units = 1; u.trip_units = 0;
     u.count = 6; u.list = list;
     u.has_mcount = 1; u.mcount = 9;
     r += ((cb)vt[0])(rg, &u);

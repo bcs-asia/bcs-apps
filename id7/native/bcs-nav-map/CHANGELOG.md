@@ -1,5 +1,45 @@
 # Changelog
 
+## BCS NAV 1.8.30 (bcs-nav-map 0.21.19, bcs-nav-d 0.11.27, bcs-nav-render 0.10.1)
+
+- Google Maps' distance left, CarPlay and Android Auto: the navigation's arrival message is now searched for the distance
+  as text with its unit ("18", kilometres), the way the navigation sends every other distance. It was read as a plain
+  number of metres, which never fits such a text, so it was always dropped.
+- The distance left no longer needs the arrival time: it shows also while that is missing or does not fit the car's clock.
+- CarPlay: with no arrival line from the navigation, the time left and the arrival time are the iPhone's own.
+- When the destination is the next event, its distance is the distance left.
+- The log says what was found ("BCS distance left: text ...").
+- 1.8.28 and 1.8.29 are in this build too.
+- Not tested on a car. That the arrival message has the distance as text is concluded from the navigation's other
+  messages, not seen in a log from a car: if it is still missing, "Send logs to BCS" while a route runs shows it.
+
+## BCS NAV 1.8.29 (bcs-nav-map 0.21.18, bcs-nav-d 0.11.26, bcs-nav-render 0.10.1)
+
+- The album picture with Android Auto: while the Media page has no picture, the playing player's own metadata is read
+  again too, not only BMW's media menu, which can say "none" while the player names a picture later. When the player's
+  picture file cannot be read, the status page says so instead of only "the car says this track has none".
+- "Send logs to BCS" now lists what each media player sends (which fields and sizes; no titles, no file names).
+- 1.8.28 (Waze's lanes and exit sign, Google Maps' distance left) is in this build too.
+- Not tested on a car. Whether Android Auto's Spotify gives the car any picture is not known yet: the log will tell.
+
+## BCS NAV 1.8.28 (bcs-nav-map 0.21.18, bcs-nav-d 0.11.26, bcs-nav-render 0.10.1)
+
+- Waze's lane arrows, on the cluster's card and the HUD: which lanes to take bright, the others dim. Up to 1.8.27 they
+  were looked for in a grey row under Waze's black card; a photo of the car (2026-12-22) shows Waze draws them inside
+  the card, under the road's name, so they were never found (src/hud_maparrow.h read_card_lanes). They are no longer
+  taken for a line of the road's name either.
+- The exit's sign: the card's last row, under its thin line ("to Seremban / Petaling Jaya ..."), under the lanes.
+- Google Maps (and Apple Maps) with CarPlay: the distance left on the arrival line. It was only guessed at in the
+  navigation's own message, where Google Maps' showed none; it is now the phone's (iAP2 distanceRemaining, a datagram of
+  its own from the hook in carplay). When the phone gives none, the arrival box on the centre screen is read instead and
+  counted down by the car's speed.
+- Google Maps' lanes and sign: read off the centre screen the same way, while its card is on it.
+- With lanes or a sign on the card the road's name takes two lines at most.
+- Not tested on a car. The lanes were tested on that photo, straightened; the sign's words on a drawn row (the photo is
+  too soft to read); the distance left with made-up messages in the SDK's layout. No picture of Google Maps' card with
+  lanes was at hand: whether it is laid out like Waze's is not known. Lanes and sign show only while the phone's map is
+  on the centre screen: the phone is not known to keep sending that picture when CarPlay is hidden.
+
 ## BCS NAV 1.8.27 (bcs-nav-map 0.21.17, bcs-nav-d 0.11.25, bcs-nav-render 0.10.1)
 
 - The Media page (Full size, right side): the song, not its album. CarPlay's Spotify gives the car's media lines as

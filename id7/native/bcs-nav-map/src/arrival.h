@@ -69,17 +69,9 @@ inline std::string arrival_time(const uint8_t *p, size_t n)
 /* At most this much time left reads as sane: a few days. */
 const uint32_t kMaxTravelSeconds = 4 * 24 * 3600;
 
-/* The time left to the destination (travelTime, the u32 at 8) as the card
- * shows it, in whole minutes rounded: "12 min" under an hour, "1 h 05" from
- * one; "" without an arrival time to show (arrival_time) or with a travel
- * time of 0 or more than kMaxTravelSeconds. "min" and "h" stay as they are
- * in every language: the card's font covers Latin, Greek and Cyrillic
- * only. */
-inline std::string time_left(const uint8_t *p, size_t n)
+/* Seconds left as the card shows them (time_left): "12 min", "1 h 05"; "" for 0 or more than kMaxTravelSeconds. */
+inline std::string seconds_text(uint32_t s)
 {
-    if (arrival_time(p, n).empty())
-        return "";
-    const uint32_t s = (uint32_t)p[8] << 24 | (uint32_t)p[9] << 16 | (uint32_t)p[10] << 8 | (uint32_t)p[11];
     if (s == 0 || s > kMaxTravelSeconds)
         return "";
     const unsigned minutes = (s + 30) / 60 > 0 ? (s + 30) / 60 : 1;
@@ -91,11 +83,26 @@ inline std::string time_left(const uint8_t *p, size_t n)
     return out;
 }
 
-/* BCS NAV: the distance left to the destination, best effort. The interface definition puts "the distance and
- * more" after the fixed part, its layout not known here; this reads a big-endian u32 of metres at kDistanceAt and
- * keeps it only where it agrees with the time left (an average between 2 and 200 km/h, or under 2 km with under
- * 10 minutes left), so a wrong guess shows nothing rather than a wrong figure. "18 km", "9.5 km", "850 m"; "" none.
- * Untested on a car: the log has each new value and whether it was kept (guidance_link.cpp). */
+/* The time left to the destination (travelTime, the u32 at 8) as the card
+ * shows it, in whole minutes rounded: "12 min" under an hour, "1 h 05" from
+ * one; "" without an arrival time to show (arrival_time) or with a travel
+ * time of 0 or more than kMaxTravelSeconds. "min" and "h" stay as they are
+ * in every language: the card's font covers Latin, Greek and Cyrillic
+ * only. */
+inline std::string time_left(const uint8_t *p, size_t n)
+{
+    if (arrival_time(p, n).empty())
+        return "";
+    const uint32_t s = (uint32_t)p[8] << 24 | (uint32_t)p[9] << 16 | (uint32_t)p[10] << 8 | (uint32_t)p[11];
+    return seconds_text(s);
+}
+
+/* BCS NAV: the distance left to the destination. The interface definition puts "the distance and more" after the
+ * fixed part. 1.8.30: everywhere else the navigation sends a distance (route_box.h) it is a string as shown and its
+ * unit's u32 (4 metres, 1 kilometres), so that is looked for first (distance_shown); the u32 of metres at kDistanceAt
+ * that 1.0 guessed at is kept as the second try. Either is kept only where it agrees with the time left (an average
+ * between 2 and 200 km/h, or under 2 km with under 10 minutes left), so a wrong guess shows nothing rather than a
+ * wrong figure. "18 km", "9.5 km", "850 m"; "" none. The log says which was found (guidance_link.cpp). */
 const size_t kDistanceAt = 26;
 inline uint32_t distance_raw(const uint8_t *p, size_t n)
 {
@@ -115,19 +122,65 @@ inline std::string distance_text(uint32_t m)
         std::snprintf(out, sizeof out, "%u km", (unsigned)((m + 500) / 1000));
     return out;
 }
+/* Whether m metres fit s seconds left. */
+inline bool distance_fits(double m, uint32_t s)
+{
+    if (!(m > 0) || m > 20000000.0 || s == 0 || s > kMaxTravelSeconds)
+        return false;
+    const double kmh = m / s * 3.6;
+    return (m < 2000 && s < 600) || (kmh >= 2 && kmh <= 200);
+}
+
+/* 1.8.30: the first string of digits ("18", "9,5") past the fixed part with a unit known right after it, as the card
+ * shows it, and its metres; "" none. Looked for in the first kDistanceSpan bytes only: the destination's names and
+ * address come later, and a house number has no unit after it. */
+const size_t kDistanceSpan = 96;
+inline std::string distance_shown(const uint8_t *p, size_t n, double *metres)
+{
+    *metres = 0;
+    if (!p)
+        return "";
+    const size_t end = n < kArrivalFixedBytes + kDistanceSpan ? n : kArrivalFixedBytes + kDistanceSpan;
+    auto u32 = [&](size_t i) { return (uint32_t)p[i] << 24 | (uint32_t)p[i + 1] << 16 | (uint32_t)p[i + 2] << 8 | (uint32_t)p[i + 3]; };
+    for (size_t i = kArrivalFixedBytes; i + 13 <= end; i++) {
+        const uint32_t len = u32(i);   /* the BOM, the text, a NUL */
+        if (len < 5 || len > 12 || i + 4 + len + 4 > end || p[i + 4] != 0xEF || p[i + 5] != 0xBB || p[i + 6] != 0xBF || p[i + 3 + len] != 0)
+            continue;
+        std::string t;
+        bool digits = true, dot = false;
+        for (size_t k = i + 7; k < i + 3 + len; k++) {
+            const char c = (char)p[k];
+            if (c >= '0' && c <= '9') t += c;
+            else if ((c == '.' || c == ',') && !dot && !t.empty()) t += '.', dot = true;
+            else if (c != ' ') digits = false;
+        }
+        const uint32_t unit = u32(i + 4 + len);
+        if (!digits || t.empty() || t[t.size() - 1] == '.' || (unit != 1 && unit != 4))
+            continue;
+        double v = 0, scale = 1;   /* not strtod: the locale's point */
+        bool frac = false;
+        for (char c : t) {
+            if (c == '.') { frac = true; continue; }
+            v = v * 10 + (c - '0');
+            if (frac) scale *= 10;
+        }
+        *metres = v / scale * (unit == 1 ? 1000 : 1);
+        return t + (unit == 1 ? " km" : " m");
+    }
+    return "";
+}
+
 inline std::string distance_left(const uint8_t *p, size_t n)
 {
     if (arrival_time(p, n).empty())
         return "";
     const uint32_t s = (uint32_t)p[8] << 24 | (uint32_t)p[9] << 16 | (uint32_t)p[10] << 8 | (uint32_t)p[11];
+    double shown_m;
+    const std::string shown = distance_shown(p, n, &shown_m);
+    if (!shown.empty())
+        return distance_fits(shown_m, s) ? shown : "";
     const uint32_t m = distance_raw(p, n);
-    if (m == 0xffffffffu || m == 0 || m > 20000000u || s == 0 || s > kMaxTravelSeconds)
-        return "";
-    const double kmh = m / (double)s * 3.6;
-    const bool near = m < 2000 && s < 600;
-    if (!near && (kmh < 2 || kmh > 200))
-        return "";
-    return distance_text(m);
+    return distance_fits(m, s) ? distance_text(m) : "";
 }
 
 /* The car's local time of day, as the cluster shows it: KombiIF (SOME/IP
@@ -250,7 +303,8 @@ public:
      * changed. */
     bool set(const uint8_t *p, size_t n, int local_now)
     {
-        payload_.assign(p, p + (n < kDistanceAt + 4 ? n : kDistanceAt + 4));   /* BCS NAV: and the distance */
+        const size_t keep = kArrivalFixedBytes + kDistanceSpan;
+        payload_.assign(p, p + (n < keep ? n : keep));   /* BCS NAV: and the distance */
         return check(local_now);
     }
     /* A sample of the car's clock: the last payload checked if it came
@@ -296,7 +350,8 @@ private:
         std::string time;
         check_ = check_arrival(payload_.data(), payload_.size(), local_now, &time, &diff_s_);
         const std::string left = time.empty() ? std::string() : time_left(payload_.data(), payload_.size());
-        const std::string dist = time.empty() ? std::string() : distance_left(payload_.data(), payload_.size());
+        /* 1.8.30: the distance does not need the clock: shown with an arrival time that is not */
+        const std::string dist = distance_left(payload_.data(), payload_.size());
         const bool changed = time != time_ || left != left_ || dist != dist_;
         time_ = time;
         left_ = left;
@@ -304,7 +359,7 @@ private:
         return changed;
     }
 
-    std::vector<uint8_t> payload_;   /* the last payload's fixed part */
+    std::vector<uint8_t> payload_;   /* the last payload's fixed part and the distance's bytes */
     std::string time_, left_, dist_;
     ArrivalCheck check_ = ArrivalCheck::None;
     int diff_s_ = 0;

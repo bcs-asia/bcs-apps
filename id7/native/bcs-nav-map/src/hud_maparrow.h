@@ -149,6 +149,14 @@ EtaReading read_eta(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p
  * kLaneMaxW wide; false (and *mask empty) when the card has no such row. */
 const unsigned kLaneH = 30, kLaneMaxW = 300;
 bool read_card_band(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p, std::vector<uint8_t> *mask, unsigned *mw);
+/* BCS NAV 1.8.28: the lanes as Waze really draws them (photo of the car, 2026-12-22): a row of arrows inside the black
+ * card, under the road's name, small marks between them; then a thin line across the card and under it, still black, a
+ * last row: an icon and where the road leads ("to Seremban / Petaling Jaya /..."). read_card_band looked for a grey row
+ * under the black only, so it never found them. *mask, *mw: the lanes as read_card_band gives them (the arrows not to take
+ * dimmed, so that the ones to take stand out on the HUD), its grey row still read when the card has no such lanes.
+ * *toward: the last row's words ("" none, or not read). True with either. */
+bool read_card_lanes(const uint8_t *y, unsigned w, unsigned h, const CardPlace &p, const Templates *street, std::vector<uint8_t> *mask,
+                     unsigned *mw, std::string *toward);
 /* "11?25 arrival" (the colon reads as a mark) into "11:25"; "" when not a time */
 std::string parse_arrival(const std::string &text);
 /* "31 min . 24 km", "1 h 5 min" into "31 min", "1 h 05"; "" when no time */

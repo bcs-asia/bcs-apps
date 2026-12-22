@@ -84,6 +84,7 @@ inline std::string bcs_card_json(const Maneuver &m, unsigned long long seq, int 
     j += ",\"distance\":" + bcs_json_str(m.distance) + ",\"road\":" + bcs_json_str(m.road);
     j += ",\"arrival\":" + bcs_json_str(m.arrival) + ",\"remaining\":" + bcs_json_str(m.remaining);
     j += ",\"dist_left\":" + bcs_json_str(m.dist_left);
+    j += ",\"toward\":" + bcs_json_str(m.toward);
     j += ",\"guiding\":" + std::to_string(guiding) + ",\"provider\":" + std::to_string(provider);
     if (m.kind != Maneuver::None) {
         std::vector<uint8_t> full, compact, eta, hud;

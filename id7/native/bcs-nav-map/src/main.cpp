@@ -579,6 +579,17 @@ int serve(Config cfg)
     const int hud_hold_s = (int)cfg.num("hud_bg_hold_s");
     bcs::EtaCountdown<Maneuver> eta_count;   /* 1.8.25 */
     Maneuver guided_shown;
+    Maneuver guided_raw;       /* as the guidance gave it */
+    std::string screen_left;   /* 1.8.28: the distance left read off the arrival box, when the phone's guidance gives none */
+    /* the phone's guidance with what only the centre screen has while its card shows there: the lanes, the exit's sign */
+    auto dressed = [&]() {
+        Maneuver d = guided_shown;
+        if (d.kind == Maneuver::None || !guidance.on_hook() || waze.shown().maneuver.empty()) return d;
+        if (waze.lanes_w() && waze.lanes().size() == (size_t)waze.lanes_w() * kLaneRows) d.lanes = waze.lanes(), d.lanes_w = waze.lanes_w();
+        d.toward = waze.toward();
+        return d;
+    };
+    Maneuver dressed_shown;
     int64_t eta_count_ms = 0;
     bcs::WazeTrip<EtaReading> waze_trip;   /* 1.8.24: the arrival line kept while CarPlay is hidden */
     const int trip_max_min = (int)cfg.num("hud_trip_max_min");
@@ -633,19 +644,26 @@ int serve(Config cfg)
             control_ev = true;
         }
         Maneuver next;
-        if (guided && guidance.take(&next)) {   /* each pass: it also subscribes once due */
+        /* 1.8.28: Google Maps without a distance left: the arrival box's, counted down like the navigation's own */
+        if (hud_mode == "arrows" && !waze.shown().maneuver.empty() && !waze.eta().dist_left.empty()) screen_left = waze.eta().dist_left;
+        const bool took = guided && guidance.take(&next);   /* each pass: it also subscribes once due */
+        if (took) guided_raw = next;
+        if (guided_raw.kind == Maneuver::None || !guidance.on_hook()) screen_left.clear();
+        next = guided_raw;
+        if (next.kind != Maneuver::None && next.dist_left.empty()) next.dist_left = screen_left;
+        if (took || next.dist_left != guided_m.dist_left) {
             guided_m = next;
             guided_shown = eta_count.out(guided_m, now_ms(), car_kmh);
             if (!waze_owns)
-                server.set_guided(guided_shown);
-        } else if (guided_m.kind != Maneuver::None && !guided_m.arrival.empty() && now_ms() - eta_count_ms >= 1000) {
+                server.set_guided(dressed_shown = dressed());
+        } else if (guided_m.kind != Maneuver::None && !(guided_m.arrival.empty() && guided_m.remaining.empty() && guided_m.dist_left.empty()) && now_ms() - eta_count_ms >= 1000) {
             /* 1.8.25: the navigation's arrival line counted between its updates (waze_trip.h EtaCountdown) */
             eta_count_ms = now_ms();
             const Maneuver c = eta_count.out(guided_m, eta_count_ms, car_kmh);
             if (c != guided_shown) {
                 guided_shown = c;
                 if (!waze_owns)
-                    server.set_guided(guided_shown);
+                    server.set_guided(dressed_shown = dressed());
             }
         }
         /* BCS NAV: Waze sends CarPlay no guidance; its card read off the centre screen (hud_arrows.h) is our
@@ -690,6 +708,7 @@ int serve(Config cfg)
                 Maneuver m = maneuver_from_card(wr, waze_eta.arrival, waze_eta.remaining, waze_eta.dist_left, waze.card_on_right());
                 if (!live.maneuver.empty() && waze.lanes_w() && waze.lanes().size() == (size_t)waze.lanes_w() * kLaneRows)
                     m.lanes = waze.lanes(), m.lanes_w = waze.lanes_w();   /* 1.8.19: only while the card shows (not held) */
+                if (!live.maneuver.empty()) m.toward = waze.toward();   /* 1.8.28 */
                 if (!waze_owns || m != waze_m) {
                     waze_m = m;
                     server.set_guided(m);
@@ -698,7 +717,10 @@ int serve(Config cfg)
             } else if (waze_owns) {
                 waze_owns = false;
                 waze_m = Maneuver();
-                server.set_guided(guided_shown);   /* back to the route box's (none when it has none) */
+                server.set_guided(dressed_shown = dressed());   /* back to the route box's (none when it has none) */
+            } else {   /* 1.8.28: the lanes came or went */
+                const Maneuver d = dressed();
+                if (d != dressed_shown) server.set_guided(dressed_shown = d);
             }
         }
         const int64_t now = now_ms();

@@ -113,6 +113,11 @@ static void print_dgram(const unsigned char *b, size_t n) {
         if (flags & 256) printf("%d", exit); else printf("-");
         if (end - p >= 1 && p[0]) printf(" angles %u", p[0]);
         printf("\n");
+    } else if (b[5] == 4 && end - p >= 13) {
+        unsigned left = u16(p + 2) | u16(p + 4) << 16, metres = u16(p + 6) | u16(p + 8) << 16, units = p[10];
+        p += 11;
+        if (!str(p, end, a, sizeof a)) { printf("bad trip\n"); return; }
+        printf("trip %u s %u m %s units %u\n", left, metres, a, units);
     } else {
         printf("kind %u\n", b[5]);
     }

@@ -270,6 +270,95 @@ int main()
                 ok("lanes: none on the photo's card", !dp.found() || !read_card_band(dg.px.data(), dg.w, dg.h, dp, &m, &mw));
             }
         }
+        /* 1.8.28: Waze's lanes and its last row, as photographed on the car (2026-12-22, straightened and scaled to the
+         * screen's pixels: "Continue straight", five lanes, the line, "to Seremban / Petaling Jaya /..."), under the top of
+         * a card as the screen sends it */
+        {
+            const unsigned W = 1920, H = 720;
+            Gray ph;
+            ok("lanes: the car's photo", read_pgm("test/data/waze-lanes-photo.pgm", &ph));
+            for (int down : {0, 64}) {
+                std::vector<uint8_t> scr((size_t)W * H, 90);
+                for (unsigned yy = 13; yy < 120; yy++)
+                    for (unsigned x = 0; x < 540; x++) scr[(size_t)(yy + down) * W + 1190 + x] = card.px[(size_t)yy * card.w + 12 + x];
+                for (unsigned yy = 0; yy < ph.h; yy++)
+                    for (unsigned x = 0; x < ph.w; x++) scr[(size_t)(120 + yy + down) * W + 1190 + x] = x >= 5 && x < 16 ? 12 : ph.px[(size_t)yy * ph.w + x];   /* (the photo's edge is 4 px off the card's) */
+                CardPlace cp = locate_card(scr.data(), W, H);
+                if (!cp.found()) for (const CardPlace &q : locate_cards(scr.data(), W, H)) { cp = q; break; }
+                std::vector<uint8_t> m;
+                unsigned mw = 0;
+                std::string to;
+                const bool got = read_card_lanes(scr.data(), W, H, cp, &st, &m, &mw, &to);
+                ok("lanes: read off the photo, " + std::to_string(mw) + " wide; last row: " + to, got && mw > 150 && mw < 260 && m.size() == (size_t)mw * kLaneH);
+                /* its shapes: five arrows and four marks, the three in the middle bright, the outer two dim */
+                std::vector<int> tall;
+                for (unsigned x = 0, on = 0, peak = 0, rows = 0; x <= mw; x++) {
+                    unsigned p = 0, n = 0;
+                    if (x < mw) for (unsigned yy = 0; yy < kLaneH; yy++) { const unsigned v = m[(size_t)yy * mw + x]; p = std::max(p, v), n += v > 30; }
+                    if (p > 30) on = 1, peak = std::max(peak, p), rows = std::max(rows, n);
+                    else if (on) { if (rows > 14) tall.push_back((int)peak); on = peak = rows = 0; }
+                }
+                std::string seen;
+                for (int v : tall) seen += " " + std::to_string(v);
+                ok("lanes: five, the middle three to take:" + seen, tall.size() == 5 && tall[0] < 140 && tall[1] > 200 && tall[2] > 200 && tall[3] > 200 && tall[4] < 140);
+                CardReader rr(place_card(CardConfig(), cp), &tpl, &st);   /* (its name itself is cut off at the photo's top) */
+                const Reading r = rr.read(scr.data(), W, H);
+                ok("lanes: not taken for a line of the road's name: " + std::to_string(rr.lines()) + ", " + r.street, rr.lines() == 1 && r.street.find("\u2026") == std::string::npos);
+                if (const char *d = std::getenv("LANES_OUT")) { FILE *f = std::fopen(d, "wb"); if (f) { std::fprintf(f, "P5\n%u %u\n255\n", mw, kLaneH); std::fwrite(m.data(), 1, m.size(), f); std::fclose(f); } }
+            }
+            /* the last row's words (the photo is too soft for the reader): written with the reader's own letters */
+            {
+                std::vector<uint8_t> scr((size_t)W * H, 90);
+                for (unsigned yy = 13; yy < 300; yy++)
+                    for (unsigned x = 0; x < 540; x++)
+                        scr[(size_t)yy * W + 1190 + x] = yy < 120 ? card.px[(size_t)yy * card.w + 12 + x] : yy < 236 ? ph.px[(size_t)(yy - 120) * ph.w + x] : x < 9 || x > 530 ? 90 : yy == 236 ? 150 : 0;
+                unsigned at = 1190 + 9 + 80;
+                const std::string text = "to Seremban / Ipoh /...";
+                for (char ch : text) {
+                    if (ch == ' ') { at += 9; continue; }
+                    char fn[64];
+                    std::snprintf(fn, sizeof fn, "hud-templates/str-u%04x-1.pgm", (unsigned)ch);
+                    Gray l;
+                    if (!read_pgm(fn, &l)) return 1;
+                    /* the template: an H, a gap, the letter */
+                    std::vector<bool> on(l.w, false);
+                    for (unsigned x = 0; x < l.w; x++) for (unsigned yy = 0; yy < l.h; yy++) if (l.px[(size_t)yy * l.w + x] > 40) on[x] = true;
+                    unsigned x = 0, htop = l.h;
+                    while (x < l.w && !on[x]) x++;
+                    for (unsigned k = x; k < l.w && on[k]; k++) for (unsigned yy = 0; yy < l.h; yy++) if (l.px[(size_t)yy * l.w + k] > 128) htop = std::min(htop, yy);
+                    while (x < l.w && on[x]) x++;
+                    while (x < l.w && !on[x]) x++;
+                    unsigned e = l.w;
+                    while (e > x && !on[e - 1]) e--;
+                    for (unsigned k = x; k < e; k++, at++)
+                        for (unsigned yy = 0; yy < l.h; yy++) {
+                            const int row = 255 + (int)yy - (int)htop;
+                            if (row > 236 && row < 299) scr[(size_t)row * W + at] = std::max(scr[(size_t)row * W + at], l.px[(size_t)yy * l.w + k]);
+                        }
+                    at += 3;
+                }
+                std::vector<uint8_t> m;
+                unsigned mw = 0;
+                std::string to;
+                const bool got = read_card_lanes(scr.data(), W, H, locate_card(scr.data(), W, H), &st, &m, &mw, &to);
+                ok("lanes: and the exit's sign under the line: " + to, got && mw > 150 && to == "to Seremban / Ipoh \u2026");
+            }
+            /* the road's name in one to three lines is never lanes */
+            for (const char *n : {"jalan-industri", "kl-seremban", "lebuh-pantai"}) {
+                Gray rd;
+                if (!read_pgm(std::string("test/data/road-") + n + ".pgm", &rd)) return 1;
+                std::vector<uint8_t> scr((size_t)W * H, 90);
+                for (unsigned yy = 13; yy < 200; yy++)
+                    for (unsigned x = 0; x < 540; x++) scr[(size_t)yy * W + 1190 + x] = yy < 120 ? card.px[(size_t)yy * card.w + 12 + x] : 0;
+                for (unsigned yy = 14; yy < 55; yy++)
+                    for (unsigned x = 0; x < rd.w - 2; x++) scr[(size_t)(124 + yy - 14) * W + 1206 + x] = rd.px[(size_t)yy * rd.w + x];
+                const CardPlace cp = locate_card(scr.data(), W, H);
+                std::vector<uint8_t> m;
+                unsigned mw = 0;
+                std::string to;
+                ok(std::string("lanes: none in ") + n, cp.found() && !read_card_lanes(scr.data(), W, H, cp, &st, &m, &mw, &to) && !mw && to.empty());
+            }
+        }
         ok("arrival: 11?25 arrival", parse_arrival("11?25 arrival") == "11:25");
         ok("arrival: 9.05 pm", parse_arrival("9.05 pm") == "21:05");
         ok("arrival: no time in a street", parse_arrival("Jalan SBC 7").empty());
