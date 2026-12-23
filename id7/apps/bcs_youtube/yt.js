@@ -287,6 +287,9 @@ class Model {
                 this._prune();
             }
             if (f.again && !f.loading) { f.again = false; this.feed(m.which); }
+        } else if (m.ev === 'key') {   // BCS 0.5.22 (cap keys): the car's previous / next button pressed, or let go (null)
+            if (this.onKey) this.onKey(m.dir === 'next' || m.dir === 'prev' ? m.dir : null, String(m.src || 'service'));
+            return;
         } else if (m.ev === 'positions') {
             this.pos = {};
             valid(m.items, 300).forEach((r) => { if (r.total > 0) this.pos[r.id] = r; });

@@ -719,11 +719,23 @@ mgu.run({
             if (seg) { sbJump(seg)(); return; }
             if (!skipNext(stay, true)) sayNoNext();   // BCS: YouTube's up next, as the screen's Next
         }
+        // BCS 1.0.17: the service finds the skip buttons in the car's own catalog too (cap keys): the centre panel's, and the
+        // steering wheel's where the signal above says nothing. One press can come from both: the first to say it has it
+        // until it is let go, and KEY_ECHO_MS after
+        const KEY_ECHO_MS = 500;
+        let keyOwner = null, keyOwnerT = 0;
         function steer(v) {
             const raw = v && typeof v === 'object' ? v.operationPushButtonAudioAutomaticTuningSteeringWheel : v;
             if (raw === 3 || raw === 'SIGNAL_UNBEFUELLT') return;   // no signal: nothing changes (a hold goes on)
-            const dir = ROCKER[raw] || null;
+            pressed(ROCKER[raw] || null, 'wheel');
+        }
+        model.onKey = (dir, src) => pressed(dir, src);
+        function pressed(dir, src) {
+            const now = Date.now();
+            if (keyOwner && keyOwner !== src && (rocker || now - keyOwnerT < KEY_ECHO_MS)) return;
+            if (!dir && keyOwner !== src) return;                 // let go what was never pressed here
             if (dir === rocker) return;                           // the same again
+            keyOwner = src; keyOwnerT = now;
             rocker = dir;
             kick();
             const was = held;
@@ -731,7 +743,7 @@ mgu.run({
             if (was) {                                            // let go (or turned the other way)
                 clearTimeout(was.wait); clearInterval(was.rep);
                 if (!was.steps) {                                 // a tap: skip
-                    log.info('steering wheel: ' + was.dir);
+                    log.info('steering wheel: ' + was.dir + ' (' + src + ')');
                     const stay = mode !== 'player';
                     if (was.dir === 'next') wheelNext(stay); else skipPrev(stay);
                     changed();
@@ -1120,7 +1132,7 @@ mgu.run({
                 glyph(cv, cx, cy - 8, c, bg);
                 cv.text(fit(cv, translate(name === 'Subscriptions' ? 'Subs' : name === 'Watch later' && dict.Later ? 'Later' : name === 'Library' && dict.Lib ? 'Lib' : name), 18, 90, { literal: true, font: on ? 'bold' : 'label' }), cx, cy + 34, 18, c, { literal: true, align: 'center', font: on ? 'bold' : 'label' });
                 const th = Math.min(84, Math.floor(pitch));     // (more entries: the targets as tall as the pitch, never overlapping)
-                if (cv.own) cv.target(16 + RX, cy + 4 - th / 2, 92, th, () => m === 'more' ? show('settings') : m === 'home' ? homeTop() : show(m === 'search' ? 'results' : m), 'rail:' + m, 16);
+                if (cv.own) cv.target(16 + RX, cy + 4 - th / 2, 92, th, () => m === 'more' ? show('settings') : m === 'home' ? homeTop() : m === 'search' ? searchTop() : show(m), 'rail:' + m, 16);
             });
         }
 
@@ -1401,6 +1413,14 @@ mgu.run({
             const st = vs('home');
             st.sy = 0; st.off = {}; backKey.home = null;
             openFeed(); flash(translate('Refreshing...')); dirty = true;
+        }
+        // BCS: the rail's Search - always the top of the Search page (its bar), from another page or pressed again there far
+        // down the results; these stay, nothing is asked again. (Back from a video still lands where the list was left.)
+        function searchTop() {
+            const st = vs('results');
+            st.sy = 0; st.off = {}; backKey.results = null;
+            show('results');
+            dirty = true;
         }
         if (ctx.onScrollEnd) ctx.onScrollEnd(() => {
             if (!pull) return false;
