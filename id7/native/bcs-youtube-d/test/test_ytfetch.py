@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -496,9 +497,12 @@ class Ranged(unittest.TestCase, Pipeline):
             ytfetch._out, ytfetch.HEAD_MIN_MS, ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK = old
         evs = [json.loads(x) for x in buf.getvalue().splitlines()]
         heads = [e for e in evs if e['ev'] == 'audio_head']
-        self.assertEqual(len(heads), 1, evs)
+        # BCS 0.5.22: then longer ones, each a file of its own, HEAD_GROW times as much each time
         self.assertGreaterEqual(heads[0]['ms'], 10000)
-        self.assertEqual(sorted(os.listdir(out)), ['audio.head.m4a', 'audio.src.m4a'])
+        self.assertEqual([h['file'] for h in heads][:2], ['audio.head.m4a', 'audio.head2.m4a'])
+        for x, y in zip(heads, heads[1:]):
+            self.assertGreater(y['ms'], 2 * x['ms'])
+        self.assertEqual(sorted(os.listdir(out)), sorted([h['file'] for h in heads] + ['audio.src.m4a']))
         with open(src, 'rb') as f:
             self.assertEqual(f.read(), self.srv.data)
         flat = os.path.join(out, 'flat.m4a')
@@ -524,7 +528,7 @@ class Ranged(unittest.TestCase, Pipeline):
         class Ya:
             def process_ie_result(self, i, download):
                 return dict(i)
-        for start, want in ((30000, 40000), (55000, 10000)):
+        for start, want in ((30000, 40000), (55000, None)):   # (no index in this file: all from 0; near its end no head)
             out = tempfile.mkdtemp(dir=self.tmp)
             buf, old = io.StringIO(), (ytfetch._out, ytfetch.HEAD_MIN_MS, ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK)
             ytfetch._out, ytfetch.HEAD_MIN_MS = buf, 10000
@@ -535,8 +539,51 @@ class Ranged(unittest.TestCase, Pipeline):
             finally:
                 ytfetch._out, ytfetch.HEAD_MIN_MS, ytfetch.AUDIO_FIRST, ytfetch.AUDIO_CHUNK = old
             heads = [json.loads(x) for x in buf.getvalue().splitlines() if '"audio_head"' in x]
-            self.assertEqual(len(heads), 1, buf.getvalue())
-            self.assertGreaterEqual(heads[0]['ms'], want, (start, heads))
+            self.assertEqual(bool(heads), want is not None, buf.getvalue())
+            if want:
+                self.assertGreaterEqual(heads[0]['ms'], want, (start, heads))
+                self.assertEqual(heads[0]['from_ms'], 0)
+
+    def test_audio_ranged_resume_fetches_from_the_resume_point(self):
+        # BCS 0.5.22: a file with an index (as YouTube's): the head holds silence up to the resume point's fragment and
+        # the video's own sound at its own times after it, from a few requests - not everything before the point
+        tone = os.path.join(self.tmp, 'long.m4a')
+        ff('-f', 'lavfi', '-i', 'aevalsrc=0.4*sin(2*PI*(200+t*3)*t)|0.4*sin(2*PI*330*t):s=44100:d=600', '-c:a', 'aac',
+           '-b:a', '128k', '-movflags', '+dash+global_sidx', '-frag_duration', '10000000', tone)
+        with open(tone, 'rb') as f:
+            data = f.read()
+        data = data[:ytfetch.stream_layout(lambda s, e: data[s:e])['end']]   # (without ffmpeg's mfra: YouTube has none)
+        was, self.srv.data = self.srv.data, data
+        info = {'protocol': 'http', 'filesize': len(data), 'url': self.url, 'http_headers': {}, 'acodec': 'mp4a.40.2', 'audio_channels': 2}
+
+        class Ya:
+            def process_ie_result(self, i, download):
+                return dict(i)
+        out = tempfile.mkdtemp(dir=self.tmp)
+        buf, old = io.StringIO(), ytfetch._out
+        ytfetch._out = buf
+        try:
+            src = ytfetch.audio_ranged(type('A', (), {'dir': out, 'start_ms': 432100})(), Ya(), info, {'duration_s': 600})
+        finally:
+            ytfetch._out, self.srv.data = old, was
+        with open(src, 'rb') as f:
+            self.assertEqual(f.read(), data)
+        heads = [json.loads(x) for x in buf.getvalue().splitlines() if '"audio_head"' in x]
+        self.assertTrue(heads, buf.getvalue())
+        h = heads[0]
+        self.assertEqual(h['from_ms'], 432100)
+        self.assertTrue(452100 <= h['ms'] < 500000, h)
+        self.assertLess(h['bytes'], 1200000)
+
+        def pcm(p, at, n=3):
+            return subprocess.run([FF, '-v', 'error', '-xerror', '-i', p, '-ss', str(at), '-t', str(n), '-f', 's16le', '-'], check=True, capture_output=True).stdout
+        head, flat = os.path.join(out, 'audio.head.m4a'), os.path.join(out, 'flat.m4a')
+        ytfetch.flatten_m4a(src, flat)
+        x, y = (struct.unpack('<%dh' % (len(b) // 2), b) for b in (pcm(head, 432.1), pcm(flat, 432.1)))
+        self.assertEqual(len(x), len(y))
+        self.assertGreater(max(x), 3000)
+        self.assertLess(max(abs(i - j) for i, j in zip(x, y)), 40, 'the same sound at the same time (the decoder rounds)')
+        self.assertEqual(set(pcm(head, 200)), {0}, 'silent before')
 
 
 class Dns(unittest.TestCase):
@@ -1034,7 +1081,7 @@ class Online(unittest.TestCase, Pipeline):
             self.assertIn('audio_ready', kinds)
             # a head only when the prefix covered HEAD_MIN_MS before the whole 3.4 MB was in (chunk order, speed)
             hd = next((e for e in evs if e['ev'] == 'audio_head'), None)
-            self.assertEqual(sorted(os.listdir(out)), (['audio.head.m4a'] if hd else []) + ['audio.m4a', 'index.bin', 'meta.json', 'video.h264'])
+            self.assertEqual(sorted(os.listdir(out)), sorted([e['file'] for e in evs if e['ev'] == 'audio_head'] + ['audio.m4a', 'index.bin', 'meta.json', 'video.h264']))
             if hd:
                 self.assertLess(kinds.index('audio_head'), kinds.index('audio_ready'))
                 self.check_head(os.path.join(out, 'audio.head.m4a'), os.path.join(out, 'audio.m4a'), hd['ms'])
@@ -1055,6 +1102,53 @@ class Online(unittest.TestCase, Pipeline):
             remux = os.path.join(tmp, 'remux.m4a')  # what server.py produced
             ff('-i', src['a'], '-map', '0:a:0', '-c', 'copy', '-movflags', '+faststart', remux)
             self.assertEqual(packets(remux, 'a:0'), packets(os.path.join(out, 'audio.m4a'), 'a:0'))
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_stream_starts_and_resumes(self):
+        """BCS 0.5.22: as the service plays it (--stream), from 0 and from 2:00: the head's sound at the resume point is
+        the whole file's, and how long the start took is printed"""
+        tmp = tempfile.mkdtemp(dir=TMP)
+        try:
+            lease = os.path.join(tmp, 'lease.json')
+            with open(lease, 'w') as f:
+                json.dump({'dns': ['1.1.1.1']}, f)
+            for at in (0, 120000):
+                out = os.path.join(tmp, 'out%d' % at)
+                os.makedirs(out)
+                t0, marks = time.monotonic(), {}
+                p = subprocess.Popen([sys.executable, '-I', os.path.join(ROOT, 'ytfetch.py'), 'fetch', ytfetch.DEFAULT_CHECK_ID, out,
+                                      '--cache-dir', os.path.join(tmp, 'cache'), '--pyz', PYZ, '--node', NODE, '--lease', lease,
+                                      '--stream', '120000,45000', '--start-ms', str(at)],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env={}, cwd='/')
+                kill = threading.Timer(120, p.kill)
+                kill.start()
+                head = None
+                for line in p.stdout:
+                    e = json.loads(line)
+                    if e['ev'] == 'error':
+                        self.fail(e)
+                    k = 'picture' if e['ev'] == 'video' and e['ms'] >= at + 2500 else e['ev']
+                    marks.setdefault(k, round(time.monotonic() - t0, 2))
+                    if e['ev'] == 'audio_head' and not head:
+                        head = e
+                    if 'audio_ready' in marks and 'picture' in marks:
+                        break
+                kill.cancel()
+                p.kill()
+                p.wait()
+                print(f"\n  online start from {at}: {marks} head {head}", file=sys.stderr)
+                self.assertIsNotNone(head)
+                self.assertGreaterEqual(head['ms'], at + ytfetch.HEAD_MIN_MS)
+                self.assertEqual(head['from_ms'], at, 'fetched from the resume point')
+                # packet by packet: time, size and bytes (not the decoded sound: AAC's noise is random in every decoder)
+                a, b = ([x for x in subprocess.run([FFPROBE, '-v', 'error', '-select_streams', 'a:0', '-show_data_hash', 'md5',
+                                                    '-show_entries', 'packet=pts,size,data_hash', '-of', 'csv=p=0', os.path.join(out, n)],
+                                                   check=True, capture_output=True, text=True).stdout.split()
+                         if int(x.split(',')[0]) >= at * 44100 // 1000] for n in ('audio.head.m4a', 'audio.m4a'))
+                print(f"\n  online: {len(a)} packets of the head from {at} ms compared", file=sys.stderr)
+                self.assertGreater(len(a), 800)
+                self.assertEqual(a, b[:len(a)])
         finally:
             shutil.rmtree(tmp)
 

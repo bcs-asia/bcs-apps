@@ -26,13 +26,13 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.21';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.22';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-17';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
-const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore', 'bigthumb'];   // BCS: captions, searchmore, feedmore, bigthumb
+const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore', 'bigthumb', 'keys'];   // BCS: captions, searchmore, feedmore, bigthumb
 const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
 // the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go. MGU_YT_REPORT_URL or opts.reportUrl override it
 // BCS: BCS's own relay (worker/bcs-logs in bcs-asia/bcs-apps): it files each report in the private repo bcs-asia/bcs-logs.
@@ -52,6 +52,8 @@ function defaults() {
         appMgmt: '/usr/lib/oap-mainapp/src/AppManagement/AppManagement.js',
         oapgen: path.join(here, 'oapgen.js'),
         someipGenCmd: [process.execPath, __filename, '--someip-gen'],
+        keys: true,          // the car's previous / next buttons, found in its catalog (keysStart)
+        keysGenCmd: [process.execPath, __filename, '--keys-gen'],
         someipRetryMs: 5000, // the SOME/IP services not up yet (boot): tried again after this
         ytdec: env.MGU_YT_YTDEC || path.join(here, 'ytdec'),
         cacheDir: env.MGU_YT_CACHE || '/var/opt/bcs-youtube-d/cache',
@@ -74,7 +76,9 @@ function defaults() {
         fetchCmd: [process.execPath, '--max-http-header-size=65536', __filename, '--fetch'],
         fetcher: ['/var/opt/mgu-python/current/bin/python3', '-I', path.join(here, 'ytfetch.py')],
         thumbCmd: ['/var/opt/bcs-node22/current/bin/node', path.join(here, 'thumb.js')],
-        startVideoMs: 6000,  // video fetched ahead before playback starts (later the buffering pause covers a slow link)
+        thumbServe: true,    // BCS 0.5.22: one helper makes every picture (thumb.js --serve), not a new process for each
+        thumbIdleMs: 60000,  // ... and goes after this long with nothing to do
+        startVideoMs: 2500,  // video fetched ahead before playback starts (later the buffering pause covers a slow link)
         fetchRetryMs: [3000, 8000], // a fetch failing before playback (the network): tried again after these waits
         h264Only: env.MGU_YT_H264 === '1', // internal escape hatch: never VP9 (ytfetch.py --avc1)
         spare: true,         // keep a ytfetch.py serve (yt-dlp loaded) waiting while the app is in use
@@ -857,6 +861,7 @@ Account.prototype.signOut = function () {
 };
 Account.prototype.drop = function (why) {
     try { fs.unlinkSync(this.opts.accountFile); } catch (e) { /* none */ }
+    try { fs.unlinkSync(this.homeFile()); } catch (e) { /* none kept */ }
     this.log('account: signed out (' + why + ')');
     this.emit({ ev: 'auth', state: 'signed_out' });
 };
@@ -960,8 +965,23 @@ Account.prototype.resumeAt = async function (id) {
     const it = r.status === 200 && r.j ? feedItems(r.j).filter((x) => x.id === id)[0] : null;
     return it && it.start_s > 0 ? it.start_s * 1000 : 0;
 };
+// BCS 0.5.22: Home as it was last, shown at once at the first ask after a start (partial: true, the new one follows it);
+// beside the account's file, root only, gone with the account (drop) and after HOME_KEEP_MS
+const HOME_KEEP_MS = 3 * 86400000;
+Account.prototype.homeFile = function () { return path.join(path.dirname(this.opts.accountFile), 'home.json'); };
+Account.prototype.keepHome = function (ev) {
+    try { fs.writeFileSync(this.homeFile(), JSON.stringify({ t: Date.now(), lang: JSON.stringify(this.client()), items: ev.items, shelves: ev.shelves }), { mode: 0o600 }); } catch (e) { this.log('home kept: ' + e.message); }
+};
+Account.prototype.lastHome = function () {
+    if (this.homeSaid) return;
+    this.homeSaid = true;
+    const k = readJson(this.homeFile());
+    if (!k || !this.load() || k.lang !== JSON.stringify(this.client()) || !(Math.abs(Date.now() - k.t) < HOME_KEEP_MS) || !Array.isArray(k.items) || !k.items.length) return;
+    this.emit({ ev: 'feed', which: 'home', items: k.items, shelves: k.shelves || [], partial: true });
+};
 Account.prototype.loadFeed = async function (which) {
     const g = this.gen;
+    if (which === 'home') this.lastHome();
     try {
         let tok = await this.token(false), r = await this.browse(FEEDS[which], tok);
         if (r.status === 401) r = await this.browse(FEEDS[which], tok = await this.token(true)); // the token died early
@@ -971,7 +991,9 @@ Account.prototype.loadFeed = async function (which) {
         const pages = !pl ? [r.j] : await this.morePages(r.j, tok, max, (p) => this.emit({ ev: 'feed', which: which, items: feedItems(p).slice(0, max), shelves: [], partial: true }));
         if (g !== this.gen) throw Object.assign(new Error('signed out'), { signedOut: true });
         if (!pl) (this.feedNext || (this.feedNext = {}))[which] = { g: g, tok: sectionToken(r.j), shown: feedItems(r.j).map((x) => x.id) };   // BCS: for feedMore
-        this.emit({ ev: 'feed', which: which, items: feedItems(pages).slice(0, max), shelves: feedShelves(r.j) });
+        const ev = { ev: 'feed', which: which, items: feedItems(pages).slice(0, max), shelves: feedShelves(r.j) };
+        this.emit(ev);
+        if (which === 'home' && ev.items.length) this.keepHome(ev);
     } catch (e) {
         if (!e.signedOut) this.log('feed ' + which + ': ' + e.message);
         this.emit({ ev: 'feed', which: which, error: e.signedOut ? 'signed out' : e.noUid ? e.message : 'feed offline' });
@@ -1286,6 +1308,151 @@ Audio.prototype.init = async function () {
     this.cc = cc;
     this.mp = mp;
 };
+// ---------------------------------------------------------------- the car's previous / next buttons (BCS 0.5.22)
+// The steering wheel's and the centre panel's: the app reads one signal of the steering wheel by its name and number,
+// and cars differ. So the car's own catalog is asked which of its control elements carry a skip button: every member of
+// a control element interface whose description names one (KEY_WORDS). They are only listened to, nothing is ever
+// sent. What was found goes to the log and the log reports (`keys: ...`), so a car where it still fails says why.
+const KEY_IFACE = /controlelements|ControllerElements|PushButton|HardKey|KeyPanel|ControlPanel|OperatingUnit|OperatingFacility|OperatingPanel/i;
+const KEY_WORDS = /SUCHLAUF|SEARCH_?SWITCH|SKIP|AUTOMATIC_?TUNING|TITEL_?SPRUNG|TRACK_?(NEXT|PREV)|(NEXT|PREV(IOUS)?)_?TRACK/i;
+const KEY_NEXT = /AUFWAERTS|SKIP_?(RECHTS|RIGHT|FORWARD|FWD|NEXT|UP)|VORWAERTS|(^|_)NEXT(_|$)|SEARCH_?UP/i;
+const KEY_PREV = /ABWAERTS|SKIP_?(LINKS|LEFT|BACK|REVERSE|PREV|DOWN)|RUECKWAERTS|(^|_)PREV(IOUS)?(_|$)|SEARCH_?DOWN/i;
+const KEY_IFACE_MAX = 8;
+const keyDir = (name) => (KEY_NEXT.test(name) ? (KEY_PREV.test(name) ? null : 'next') : KEY_PREV.test(name) ? 'prev' : null);
+// the catalog -> {interface: [members]} that carry a skip button; `sees`: other interfaces that name one (log only)
+function keyMembers(db) {
+    const ifs = db.interfaces || {}, found = {}, sees = [];
+    Object.keys(ifs).forEach((n) => {
+        const it = ifs[n] || {}, hit = [];
+        ['fields', 'attributes', 'events', 'broadcasts'].forEach((kind) => {
+            const ms = it[kind];
+            if (!ms || typeof ms !== 'object') return;
+            Object.keys(ms).forEach((m) => { if (KEY_WORDS.test(m) || KEY_WORDS.test(JSON.stringify(ms[m]) || '')) hit.push([m, kind === 'fields' || kind === 'attributes']); });
+        });
+        if (!hit.length) return;
+        if (KEY_IFACE.test(n)) found[n] = hit; else sees.push(n.split('.').pop() + '.' + hit[0][0]);
+    });
+    return { found: found, sees: sees.slice(0, 30) };
+}
+// a member's schema -> its enums' leaves: [{path, names: {number: name}}] of those that say which way
+function keyEnums(schema) {
+    const out = [];
+    const walk = (x, p) => {
+        if (!x || typeof x !== 'object') return;
+        if (x.t === 'Enum' && x.e && typeof x.e === 'object') {
+            const names = {};
+            Object.keys(x.e).forEach((k) => { names[x.e[k]] = k; });
+            if (Object.keys(x.e).some((k) => keyDir(k))) out.push({ path: p, names: names });
+            return;
+        }
+        if (Array.isArray(x.e)) x.e.forEach((y) => walk(y, y && y.n ? p.concat(y.n) : p)); else walk(x.e, p);
+    };
+    walk(schema, []);
+    return out;
+}
+// a value -> 'next' | 'prev' | null (let go) | undefined (it says nothing: no signal, or not a button)
+function keyValue(v, enums) {
+    let said;
+    enums.forEach((en) => {
+        let x = v;
+        en.path.forEach((k) => { x = x && typeof x === 'object' ? x[k] : undefined; });
+        if (x === undefined || x === null || typeof x === 'object') return;
+        const name = typeof x === 'number' ? en.names[x] : String(x);
+        if (name === undefined || /UNBEFUELLT|UNGUELTIG|INVALID|NOT_?AVAILABLE|UNKNOWN/i.test(name)) return;
+        const d = keyDir(name);
+        if (d || said === undefined) said = d;
+    });
+    return said;
+}
+// ytd.js --keys-gen <catalog> <out.json> <oapgen.js>: found and their descriptions (as --someip-gen)
+function keysGen(catalog, out, oapgen) {
+    const r = { descs: {}, members: {}, sees: [] };
+    try {
+        const db = JSON.parse(fs.readFileSync(catalog, 'utf8')), k = keyMembers(db), names = Object.keys(k.found).slice(0, KEY_IFACE_MAX);
+        r.sees = k.sees;
+        names.forEach((n) => {
+            // each on its own: one the generator refuses does not take the others with it
+            try {
+                const at = {}, ev = [], p = { instances: '*' };
+                k.found[n].forEach((m) => { if (m[1]) at[m[0]] = 'rs'; else ev.push(m[0]); });
+                if (Object.keys(at).length) p.attributes = at;
+                if (ev.length) p.broadcasts = ev;
+                const gen = () => require(oapgen).load('IFConfigGenerator').generate(db, { proxies: { [n]: p } })[n];
+                let d;
+                try { d = gen(); } catch (e) {   // (a member that cannot be read, only subscribed to)
+                    if (!p.attributes) throw e;
+                    Object.keys(at).forEach((m) => { at[m] = 's'; });
+                    d = gen();
+                }
+                if (d) { r.descs[n] = d; r.members[n] = k.found[n].map((m) => m[0]); }
+            } catch (e) { r.error = n.split('.').pop() + ': ' + String(e && e.message || e).slice(0, 160); }
+        });
+    } catch (e) { r.error = String(e && e.message || e).slice(0, 200); }
+    fs.writeFileSync(out, JSON.stringify(r), { mode: 0o600 });
+}
+Daemon.prototype.keysSay = function (m) { this.keyDiag.push('keys: ' + m); this.log('keys: ' + m); };
+Daemon.prototype.keysStart = async function () {
+    const o = this.opts, f = path.join(o.stateDir, 'keys.json');
+    this.keyDiag = [];
+    if (!o.keys || !fs.existsSync(o.catalog)) return this.keysSay(o.keys ? 'no catalog in this car\'s software' : 'off');
+    // the catalog read once for each firmware (5 MB of JSON), kept with its size, time and this service's version
+    const st = fs.statSync(o.catalog), stamp = [KEYS_VER, st.size, Math.floor(st.mtime.getTime())].join('-');
+    let r = readJson(f);
+    if (!r || r.stamp !== stamp) {
+        if (!fs.existsSync(o.stateDir)) { mkdirp(path.dirname(o.stateDir)); fs.mkdirSync(o.stateDir, 0o700); }
+        try { fs.unlinkSync(f); } catch (e) { /* none yet */ }
+        const err = await new Promise((yes) => cp.execFile(o.keysGenCmd[0], o.keysGenCmd.slice(1).concat([o.catalog, f, o.oapgen]),
+            { timeout: 60000, cwd: '/', env: { OAP_APPMGMT: o.appMgmt }, maxBuffer: 64 << 10 }, (e) => yes(e)));
+        r = readJson(f);
+        if (!r) return this.keysSay('the catalog was not read' + (err ? ': ' + String(err.message).slice(0, 160) : ''));
+        if (!r.error) { r.stamp = stamp; try { fs.writeFileSync(f, JSON.stringify(r), { mode: 0o600 }); } catch (e) { /* read again next time */ } }
+    }
+    if (r.error) this.keysSay(r.error);
+    if (r.sees && r.sees.length) this.keysSay('also named in ' + r.sees.join(', '));
+    const names = Object.keys(r.descs || {});
+    if (!names.length) return this.keysSay('no skip button in the catalog');
+    const someip = typeof o.someip === 'string' ? require(o.someip) : o.someip;
+    this.keyProxies = [];
+    for (const n of names) {
+        const d = r.descs[n], short = n.split('.').pop();
+        for (const inst of Object.keys(d.instances || {}).slice(0, 4)) {
+            if (this.closed) return undefined;
+            try {
+                const p = await someip.buildProxy(d, inst);
+                await p.init();
+                this.keyProxies.push(p);
+                const on = [];
+                r.members[n].forEach((m) => {
+                    const def = (d.fields && d.fields[m]) || (d.events && d.events[m]), enums = def ? keyEnums(def.schema) : [];
+                    if (!enums.length) return;
+                    const src = short + '/' + inst + '.' + m;
+                    const sub = p.subscribe({ name: m, onReceive: (v) => { try { this.onKey(src, keyValue(v, enums)); } catch (e) { this.log('keys: ' + e.message); } } });
+                    if (sub && typeof sub.catch === 'function') sub.catch((e) => this.keysSay(src + ': ' + (e && e.message || e)));
+                    on.push(m);
+                });
+                this.keysSay('listening to ' + short + '/' + inst + ' ' + (on.join(' ') || 'nothing (no direction named in ' + r.members[n].join(' ') + ')'));
+            } catch (e) { this.keysSay(short + '/' + inst + ': ' + String(e && e.message || e).slice(0, 160)); }
+        }
+    }
+    return undefined;
+};
+const KEYS_VER = 1;
+// a button's change: to the app (`key` {dir: 'next' | 'prev' | null, src}). The first value of a member is where it is,
+// not a press
+Daemon.prototype.onKey = function (src, dir) {
+    const k = this.keyAt || (this.keyAt = {});
+    if (dir === undefined || k[src] === dir) return;
+    const first = !(src in k);
+    k[src] = dir;
+    if (first && !dir) return;
+    if (first && Date.now() - (this.keysAt || 0) < 3000) return;   // (the value read at the subscription)
+    this.log('key ' + src + ': ' + (dir || 'released'));
+    this.emit({ ev: 'key', dir: dir, src: src });
+};
+Daemon.prototype.keysClose = function () {
+    (this.keyProxies || []).forEach((p) => { try { const x = p.shutdown && p.shutdown(); if (x && x.catch) x.catch(() => {}); } catch (e) { /* gone */ } });
+    this.keyProxies = [];
+};
 Audio.prototype.waitAvailable = async function () {
     const end = Date.now() + this.opts.availWaitMs;
     while (!(await this.cc.isAvailable())) {
@@ -1450,6 +1617,7 @@ function tailLines(f, n) {
 // ---------------------------------------------------------------- daemon
 function Daemon(o) {
     this.opts = Object.assign(defaults(), o || {});
+    if (o && o.thumbCmd && o.thumbServe === undefined) this.opts.thumbServe = false;   // (a stand-in helper: one picture a process)
     // every log line (the daemon's, Account's, Audio's: they all log through opts.log) also goes to a ring for send_logs
     const out = this.opts.log;
     this.ring = [];
@@ -1497,7 +1665,8 @@ function Daemon(o) {
     this.replaying = null; // {gen} of the replayAt under way (onTime drops the restarting file's times)
     this.settle = null;    // {ms, until}: after the switch, ignore the player's stale times below ms
     this.lastTickAt = 0;
-    this.thumbQ = [Promise.resolve(), Promise.resolve(), Promise.resolve()];
+    this.thumbQ = [];
+    for (let i = 0; i < (this.opts.thumbServe ? 6 : 3); i++) this.thumbQ.push(Promise.resolve());
     this.thumbN = 0;
     this.timers = [];
     this.ready = new Promise((r) => { this.readyResolve = r; }); // leftover check done
@@ -1821,7 +1990,8 @@ Daemon.prototype.prefetch = function (id) {
     this.keepWarm(); // the play after this lookup finds a spare, not a cold start (the 5 s poll was too late)
     const x = this.extracting = { id: id, child: child, done: null };
     x.done = new Promise((r) => child.on('close', r)).then(() => {
-        if (this.extracting === x) this.extracting = null;
+        if (this.extracting !== x) return;   // (given up for a play's own: lookNow)
+        this.extracting = null;
         const n = this.nextPrefetch;
         this.nextPrefetch = null;
         if (n) this.prefetch(n);
@@ -1830,6 +2000,16 @@ Daemon.prototype.prefetch = function (id) {
     child.stdout.resume();
     readline.createInterface({ input: child.stderr }).on('line', (l) => this.log('ytfetch (prefetch): ' + l));
     return undefined;
+};
+Daemon.prototype.lookNow = function (id) {
+    const x = this.extracting;
+    if (x && x.id !== id) {
+        if (!this.opts.spare || isPlayable(path.join(this.opts.cacheDir, id)) || this.freshInfo(id)) return undefined;
+        this.extracting = null;
+        this.nextPrefetch = null;
+        try { x.child.kill('SIGKILL'); } catch (e) { /* gone */ }
+    }
+    return this.prefetch(id);
 };
 // hands a folder root just made to the fetch uid. chownSync follows symlinks, so only a direct child of root's
 // cache/ (nobody else can swap it); never a path below a fetch-owned folder (a symlink there: any file to the fetch uid)
@@ -1926,6 +2106,8 @@ Daemon.prototype.start = async function () {
             await this.audio.dropLeftovers();
             this.audio.unsupported = null;
             if (last) this.log('someip ready');
+            this.keysAt = Date.now();
+            if (!this.keyDiag) this.keysStart().then(() => { this.keysAt = Date.now(); }).catch((e) => this.keysSay(String(e && e.message || e)));
             this.readyResolve();
             break;
         } catch (e) {
@@ -3033,7 +3215,7 @@ Daemon.prototype.report = function (app, health) {
     const ytdec = tailLines(path.join(this.opts.logDir, 'ytdec.log'), 300);
     const hl = (health || []).map((h) => 'health ' + h.key + ' ' + (h.ok ? 'ok' : 'FAIL') + ' ' + h.text);
     const log = ['--- ytdec.log, last ' + ytdec.length + ' lines'].concat(ytdec, ['--- bcs-youtube-d ' + VERSION + ', last ' + this.ring.length + ' lines'], this.ring,
-        this.audio.diag.length ? ['--- someip'].concat(this.audio.diag) : [], hl.length ? ['--- health'].concat(hl) : []);
+        this.audio.diag.length ? ['--- someip'].concat(this.audio.diag, this.keyDiag || []) : [], hl.length ? ['--- health'].concat(hl) : []);
     return { app: /^[\d.]{1,12}$/.test(String(app)) ? String(app) : 'unknown', service: VERSION,
         os: lastBytes(red(lines(path.join(this.opts.etcDir, 'os-release')).slice(0, 5)), OS_MAX).join('\n'),
         log: lastBytes(red(log), REPORT_MAX).join('\n') };
@@ -3152,7 +3334,87 @@ Daemon.prototype.thumbData = async function (id) {
     return data;
 };
 // thumb.js <args> as the fetch uid: exactly bytes of RGBA on stdout (a thumb: 320x180), exit 0; killed after 10 s
+// (BCS 0.5.22: by the one helper that stays, thumbServe; that one failing to run: a process for this picture)
 Daemon.prototype.thumbFetch = function (args, bytes) {
+    if (!this.opts.thumbServe) return this.thumbOnce(args, bytes);
+    return this.thumbAsk(args, bytes).catch((e) => { if (e.helper) return this.thumbOnce(args, bytes); throw e; });
+};
+// thumb.js --serve: a job a line on its stdin ([n, args]), its answers on stdout: a line {n, len} and len bytes of RGBA,
+// or {n, err}. One Node and one kept connection to YouTube's pictures for a page's 20 instead of 20 of each.
+// It is the fetch uid's: only the length asked for is taken, anything else ends it
+Daemon.prototype.thumbHelper = function () {
+    const key = JSON.stringify(this.proxyEnv());
+    let h = this.thumbH;
+    if (h && h.key === key && !h.gone) return h;
+    if (h) h.end('the network setting changed');
+    const child = this.spawnFetchUid(this.opts.thumbCmd, ['--serve', '--lease', this.opts.leaseFile], true);
+    h = this.thumbH = { key: key, child: child, jobs: {}, n: 0, gone: false, ok: false, idle: null };
+    let parts = [], size = 0, want = null, err = '';
+    h.end = (why) => {
+        if (h.gone) return;
+        h.gone = true;
+        clearTimeout(h.idle);
+        if (this.thumbH === h) this.thumbH = null;
+        try { child.kill('SIGKILL'); } catch (e) { /* gone */ }
+        Object.keys(h.jobs).forEach((n) => { const j = h.jobs[n]; clearTimeout(j.timer); j.no(Object.assign(new Error('thumb helper: ' + why), { helper: true })); });
+        h.jobs = {};
+    };
+    const done = (n, e, data) => {
+        const j = h.jobs[n];
+        if (!j) return;
+        delete h.jobs[n];
+        clearTimeout(j.timer);
+        h.ok = true;
+        if (!Object.keys(h.jobs).length) this.thumbRest(h);
+        if (e) j.no(new Error(e)); else j.yes(data);
+    };
+    const all = () => { if (parts.length > 1) parts = [Buffer.concat(parts, size)]; return parts[0]; };
+    const left = (b) => { parts = b.length ? [b] : []; size = b.length; };
+    child.stdout.on('data', (c) => this.guard(() => {
+        if (h.gone) return;
+        parts.push(c); size += c.length;
+        while (size) {
+            if (want) {
+                if (size < want.len) return;
+                const b = all(), w = want;
+                want = null;
+                left(b.slice(w.len));
+                done(w.n, null, Buffer.from(b.slice(0, w.len)));
+                continue;
+            }
+            const b = all(), nl = b.indexOf(10);
+            if (nl < 0) { if (size > 1000) h.end('a bad answer'); return; }
+            let m = null;
+            try { m = JSON.parse(b.toString('utf8', 0, nl)); } catch (e) { /* below */ }
+            left(b.slice(nl + 1));
+            const j = m && h.jobs[m.n];
+            if (!m || (m.err === undefined && !(m.len > 0 && m.len <= BIG_BYTES)) || (j && m.err === undefined && m.len !== j.bytes)) { h.end('a bad answer'); return; }
+            if (m.err !== undefined) done(m.n, String(m.err).slice(0, 200)); else want = m;
+        }
+    }));
+    child.stderr.on('data', (c) => { if (err.length < 500) err += c.toString('utf8'); });
+    child.stdin.on('error', () => { /* it ended: close says */ });
+    child.on('error', (e) => h.end(e.message));
+    child.on('close', (code, sig) => h.end((sig || 'exit ' + code) + (err ? ': ' + err.trim().slice(0, 200) : '')));
+    return h;
+};
+Daemon.prototype.thumbRest = function (h) {
+    clearTimeout(h.idle);
+    h.idle = setTimeout(() => h.end('idle'), this.opts.thumbIdleMs);
+    if (h.idle.unref) h.idle.unref();
+};
+Daemon.prototype.thumbAsk = function (args, bytes) {
+    return new Promise((yes, no) => {
+        let h;
+        try { h = this.thumbHelper(); } catch (e) { return no(e); }
+        clearTimeout(h.idle);
+        const n = ++h.n;
+        h.jobs[n] = { yes: yes, no: no, bytes: bytes, timer: setTimeout(() => h.end('no answer in 12 s'), 12000) };
+        try { h.child.stdin.write(JSON.stringify([n, args]) + '\n'); } catch (e) { h.end(e.message); }
+        return undefined;
+    });
+};
+Daemon.prototype.thumbOnce = function (args, bytes) {
     return new Promise((resolve, reject) => {
         const child = this.spawnFetchUid(this.opts.thumbCmd, args);
         const out = [], err = [];
@@ -3190,6 +3452,9 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
     if (!/^\d{2,4}x\d{2,4}$/.test(String(rect))) rect = '1280x720';
     const own = restore || { ms: 0, paused: false, height: qualityHeight(quality, readJson(this.opts.leaseFile)) };
     this.restart = own;
+    // BCS 0.5.22: the stream lookup starts now, beside the stop of the video before and the question to the History below
+    // (it waited for both, up to 2.5 s and more); a lookup of another video under way gives way to it
+    if (!restore && (this.cur || (this.opts.resume && this.account.load()))) this.lookNow(id);
     // no YouTube position on the tile (Continue watching): ask the account's History, 2.5 s at most, meanwhile the stop
     const ask = !restore && this.opts.resume && !(Number(at) > 10000) && this.account.load()
         ? withTimeout(this.account.resumeAt(id), 2500, 'history').catch((e) => { this.log('resume: ' + e.message); return 0; }) : null;
@@ -3220,6 +3485,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
     this.lastTimeEv = 0;   // its first `time` goes out even right after the last play's
     this.recovering = false;
     this.headWait = false;
+    this.nextHead = null;
     this.switching = false;
     this.settle = null;
     this.fullReady = true;
@@ -3274,7 +3540,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
         // never connect before the leftover sweep; a car without the services: the line that says so
         await withTimeout(this.ready, 10000, 'audio service').catch((e) => { throw this.audio.unsupported ? new Error(this.audio.unsupported) : e; });
         if (gen !== this.gen) return undefined;
-        if (headMs !== null && !this.fullReady) this.head = { ms: headMs };
+        if (headMs !== null && !this.fullReady) { this.head = this.nextHead || headMs; this.nextHead = null; }
         if (own.paused) { // paused while it started (a paused quality restart): no sound until resume starts it at ms
             if (this.restart === own) this.restart = null;
             this.paused = true;
@@ -3284,7 +3550,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
             this.setState('paused');
             return undefined;
         }
-        await this.startAudio(path.join(this.cur.dir, this.head ? 'audio.head.m4a' : 'audio.m4a'), gen);
+        await this.startAudio(path.join(this.cur.dir, this.head ? this.head.file : 'audio.m4a'), gen);
     } catch (e) {
         if (gen !== this.gen) return this.audio.release();
         return this.failPlayback(e.message);
@@ -3300,8 +3566,9 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
 // marilykinson-glitch's car; between two videos, CBF7LX 29/11 and our X5 26/11, the car busy for longer than 1 s) is
 // asked again after each of audioBusyWaitsMs (10 s in all). gen: the play or resume it belongs to, gone stale -> the
 // error as it is, nothing asked again
+const HEAD_RE = /^audio\.head\d{0,2}\.m4a$/;
 Daemon.prototype.startAudio = async function (file, gen) {
-    this.headFile = path.basename(file) === 'audio.head.m4a'; // the player's file: paused on the head, onFullAudio drops `head` first
+    this.headFile = HEAD_RE.test(path.basename(file)); // the player's file: paused on the head, onFullAudio drops `head` first
     let size = '?';
     try { size = fs.statSync(file).size; } catch (e) { /* missing: playFile says so */ }
     this.log('audio: ' + path.basename(file) + ' (' + size + ' B) to the player');
@@ -3331,6 +3598,31 @@ Daemon.prototype.onFullAudio = function () {
     }
     return this.switchToFull();
 };
+// the heads but `keep` (a file name): gone. Only names of our own pattern, in the video's folder
+Daemon.prototype.dropHeads = function (keep) {
+    const d = this.cur && this.cur.dir;
+    if (d) list(d).filter((n) => HEAD_RE.test(n) && n !== keep).forEach((n) => { try { fs.unlinkSync(path.join(d, n)); } catch (e) { /* gone */ } });
+};
+// BCS 0.5.22: a longer head came (ytfetch.py writes one each time three times as much is there). Waiting at a place it
+// holds (the head before ended, a seek or a skipped sponsor past it): on from there; playing: onTime goes over to it
+// when the one playing is about to end, if audio.m4a is not whole by then
+const HEAD_ROOM_MS = 5000, HEAD_SWAP_MS = 4000;
+Daemon.prototype.onNextHead = function (h) {
+    if (this.fullReady) return undefined;
+    if (this.head && this.head.file === h.file) this.head = h;   // (a fetch begun again wrote that file anew)
+    if (this.head && h.ms <= this.head.ms) return undefined;
+    this.nextHead = h;
+    if (!this.headWait || this.paused || this.switching || !this.holds(h, this.elapsed, HEAD_ROOM_MS)) return undefined;
+    this.log('audio: a longer head (to ' + h.ms + ') at ' + this.elapsed + ' (waiting)');
+    this.stoppedAt = this.elapsed;
+    this.head = h;
+    this.nextHead = null;
+    this.headWait = false;
+    this.checkBuffering();
+    return this.replayAt('audio switch');
+};
+// head h holds the sound at ms, and room ms more
+Daemon.prototype.holds = function (h, ms, room) { return !!h && ms >= (h.from || 0) && ms + (room || 0) <= h.ms; };
 // playFile(audio.m4a) on the live connection, then setTime at the extrapolated clock (ytdec keeps its own meanwhile).
 // Waiting (waitFull stopped the player): audio.m4a on a new connection instead, as resume() does - the stopped player
 // ignores playFile on its own (car, 2026-11-20: replay OK, then no tick, the clock frozen at a quality restart's place).
@@ -3342,22 +3634,27 @@ Daemon.prototype.switchToFull = async function () {
         this.headWait = false;
         this.checkBuffering();
         await this.replayAt('audio switch');
-        try { fs.unlinkSync(path.join(this.cur.dir, 'audio.head.m4a')); } catch (e) { /* gone, or stopped meanwhile */ }
+        this.dropHeads();
         return undefined;
     }
+    return this.switchFile('audio.m4a', null);
+};
+// the player goes over to file (audio.m4a, or a longer head: then next is it) where it is
+Daemon.prototype.switchFile = async function (file, next) {
     const gen = this.gen;
     this.switching = true;
-    this.head = null;
+    this.head = next;
+    this.nextHead = null;
     this.sawPlay = false;
-    this.log('audio: head -> full at ' + this.elapsed);
+    this.log('audio: head -> ' + (next ? 'a longer one (to ' + next.ms + ')' : 'full') + ' at ' + this.elapsed);
     // no times for a while = the car's player holds our sound (a call, a nav prompt): the file waits there and our
     // setTime is kept for when the sound comes back, so the place is where the times stopped (sampled before the
     // playFile, whose own reply can be slow while the times are dropped as the restart's)
     const held = Date.now() - this.lastTickAt > this.opts.tickGapMaxMs;
     let target;
     try {
-        await this.audio.replay(path.join(this.cur.dir, 'audio.m4a'));
-        this.headFile = false;
+        await this.audio.replay(path.join(this.cur.dir, file));
+        this.headFile = !!next;
         if (gen !== this.gen) return undefined;
         target = held ? this.elapsed : this.elapsed + (Date.now() - this.lastTickAt);
         if (this.total) target = Math.min(target, Math.max(0, this.total - 1000));
@@ -3374,11 +3671,22 @@ Daemon.prototype.switchToFull = async function () {
     this.settle = { ms: target, until: Date.now() + 3000 };
     if (this.paused) await this.hold(target); // paused during the switch: the playFile started it
     this.checkBuffering();
-    try { fs.unlinkSync(path.join(this.cur.dir, 'audio.head.m4a')); } catch (e) { /* the player keeps reading it until then */ }
+    this.dropHeads(next ? next.file : undefined);   // (the player keeps reading it until then)
+    if (next && this.fullReady && !this.paused) return this.switchToFull();   // audio.m4a came during it
     return undefined;
 };
 // past the head before audio.m4a: pause the player and ytdec at ms, buffering until onFullAudio switches
+// (a longer head there already that holds it: on with that one)
 Daemon.prototype.waitFull = function (ms) {
+    const h = this.nextHead;
+    if (h && !this.paused && this.holds(h, ms, HEAD_ROOM_MS)) {
+        this.nextHead = null;
+        this.head = h;
+        this.log('audio: a longer head (to ' + h.ms + ') at ' + ms);
+        this.elapsed = this.stoppedAt = ms;
+        this.firstTime(ms);
+        return this.replayAt('audio switch');
+    }
     this.log('audio: past the head at ' + ms + ', waiting for audio.m4a');
     this.headWait = true;
     this.elapsed = ms;
@@ -3389,7 +3697,7 @@ Daemon.prototype.waitFull = function (ms) {
     return this.audio.button('STOP');
 };
 // ytfetch.py into a fresh dir; resolves once playable (audio complete or its head, and startVideoMs of video,
-// or all of it), rejects if it ends before. Resolves with the head's ms when it starts on the head only, else null.
+// or all of it), rejects if it ends before. Resolves with the head {ms, from, file} when it starts on the head only, else null.
 // It keeps writing the video (and the rest of the audio) after that, while we play.
 // how: 'retry' (play's next try: a new extraction, no --info) or 'again' (resumeFetch: playing, into the folder as it is)
 // WP8: --stream from where the play starts (its resume point): only the video's window, in ram/<id> or on flash in
@@ -3482,7 +3790,10 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
                 if (m.duration_s > 0) this.cur.durationMs = m.duration_s * 1000;
                 if (Array.isArray(m.chapters)) this.cur.chapters = m.chapters;
             } else if (m.ev === 'audio') pct(0.7 * (Number(m.pct) || 0));
-            else if (m.ev === 'audio_head' && Number(m.ms) > 0) { if (head === null) { head = Number(m.ms); pct(70); } }
+            else if (m.ev === 'audio_head' && Number(m.ms) > 0) {
+                const h = { ms: Number(m.ms), from: Number(m.from_ms) || 0, file: HEAD_RE.test(String(m.file)) ? m.file : 'audio.head.m4a' };   // (ours to name: a file of the video's folder)
+                if (head === null) { head = h; pct(70); } else { const p = this.onNextHead(h); if (p) p.catch((e) => this.log(e)); }
+            }
             else if (m.ev === 'audio_ready') {
                 audio = true;
                 pct(70);
@@ -3708,10 +4019,10 @@ Daemon.prototype.resume = async function () {
     this.heldAt = null;
     this.lastProgress = Date.now(); this.played = 0;
     this.setState('playing');
-    if (this.headWait) return; // still past the head: ytdec and the player stay paused until the switch
+    if (this.headWait) return this.nextHead ? this.onNextHead(this.nextHead) : undefined; // still past the head: ytdec and the player stay paused until the switch
     // paused past the head before its first tick (a deep resume, HKYYWJ 2026-11-28): the head replayed there got a setTime
     // past its end, then ITEM_UNPLAYABLE. Wait for audio.m4a as a seek there would
-    if (this.head && this.stoppedAt > this.head.ms - this.opts.headMarginMs) return this.waitFull(this.stoppedAt);
+    if (this.head && !this.holds(this.head, this.stoppedAt, this.opts.headMarginMs)) return this.waitFull(this.stoppedAt);
     if (this.stoppedAt !== null && this.stoppedAt !== undefined) return this.replayAt('resume'); // the player stopped mid-file
     this.toYtdec('resume');
     await this.audio.button('PLAY');
@@ -3759,7 +4070,7 @@ Daemon.prototype.replayFile = async function (why, me) {
     try {
         await this.audio.release();
         if (gone()) return;
-        await this.startAudio(path.join(this.cur.dir, this.head ? 'audio.head.m4a' : 'audio.m4a'), gen);
+        await this.startAudio(path.join(this.cur.dir, this.head ? this.head.file : 'audio.m4a'), gen);
     } catch (e) {
         if (!gone()) await this.failPlayback(why + ': ' + e.message);
         return;
@@ -3819,7 +4130,7 @@ Daemon.prototype.seek = async function (ms) {
     }
     // shortcut: once waiting, a seek back into the head still waits for audio.m4a (a few s), simpler than replaying the head
     if (this.headWait) return this.checkBuffering();
-    if (this.head && !this.switching && ms > this.head.ms - this.opts.headMarginMs) return this.waitFull(ms);
+    if (this.head && !this.switching && !this.holds(this.head, ms, this.opts.headMarginMs)) return this.waitFull(ms);
     this.checkBuffering();
     if (this.stoppedAt !== null && this.stoppedAt !== undefined) { this.stoppedAt = ms; return undefined; } // resume() replays there
     await this.audio.seek(ms);
@@ -3988,6 +4299,14 @@ Daemon.prototype.onTime = function (v) {
     this.elapsed = v.elapsed;
     this.lastTickAt = Date.now();
     this.total = this.head || this.headFile ? (this.cur.durationMs || v.total) : v.total; // the head's own total is ~60 s
+    if (this.head && !this.restart && v.elapsed < (this.head.from || 0) - 3000) {   // our seek to the resume point never landed: silence there
+        this.waitFull(this.head.from).catch((e) => this.log(e));
+        return;
+    }
+    if (this.head && !this.fullReady && !this.restart && this.nextHead && v.elapsed >= this.head.ms - HEAD_SWAP_MS && this.holds(this.nextHead, v.elapsed, HEAD_ROOM_MS)) {
+        this.switchFile(this.nextHead.file, this.nextHead).catch((e) => this.log(e));
+        return;
+    }
     if (this.head && !this.fullReady && v.elapsed >= this.head.ms - this.opts.headMarginMs) {
         this.waitFull(v.elapsed).catch((e) => this.log(e));
         return;
@@ -4110,9 +4429,9 @@ Daemon.prototype.retryUnplayable = async function (msg) {
         if (gen !== this.gen || this.state !== 'playing' || this.paused || this.replayingNow() || this.audio.connId !== null) return;
         if (this.fullReady && this.head) { // audio.m4a complete meanwhile: that one, the head goes
             this.head = null;
-            try { fs.unlinkSync(path.join(this.cur.dir, 'audio.head.m4a')); } catch (e) { /* gone */ }
+            this.dropHeads();
         }
-        await this.startAudio(path.join(this.cur.dir, this.head ? 'audio.head.m4a' : 'audio.m4a'), gen);
+        await this.startAudio(path.join(this.cur.dir, this.head ? this.head.file : 'audio.m4a'), gen);
     } catch (e) {
         if (gen === this.gen) { this.switching = false; await this.failPlayback(msg); }
         return;
@@ -4291,6 +4610,8 @@ Daemon.prototype.close = async function () {
     this.timers.forEach(clearInterval);
     [this.spare, this.extracting, this.ytdlpRun].forEach((x) => { if (x) { try { x.child.kill('SIGKILL'); } catch (e) { /* gone */ } } });
     this.spare = this.extracting = this.ytdlpRun = null;
+    if (this.thumbH) this.thumbH.end('the service stops');
+    this.keysClose();
     this.account.close();
     const rc = this.rc.close();   // the phone remote off and its rule removed, alongside the audio release (4 s exit)
     await Promise.all([this.stop(null), this.stopDownload()]);   // (a cut download starts again from scratch at the next start)
@@ -4299,7 +4620,7 @@ Daemon.prototype.close = async function () {
     if (this.server) this.server.close();
 };
 
-module.exports = { BUILT: BUILT, ramMount: ramMount, nextPageToken: nextPageToken, clockBehind: clockBehind, qualityHeight: qualityHeight, channelTiles: channelTiles, playlistTiles: playlistTiles, playlistTitle: playlistTitle, addToPlaylistItems: addToPlaylistItems, Daemon: Daemon, Audio: Audio, Account: Account, feedItems: feedItems, isPlayable: isPlayable, redactLog: redactLog, VERSION: VERSION, CAPS: CAPS, REPORT_URL: REPORT_URL, feedShelves: feedShelves, ytRequest: ytRequest, uplinkLookup: uplinkLookup, pickFetchUid: pickFetchUid, pickUid: pickUid, fetchRequest: fetchRequest, listCache: listCache, pruneCache: pruneCache, isReady: isReady };
+module.exports = { BUILT: BUILT, keyMembers: keyMembers, keyEnums: keyEnums, keyValue: keyValue, ramMount: ramMount, nextPageToken: nextPageToken, clockBehind: clockBehind, qualityHeight: qualityHeight, channelTiles: channelTiles, playlistTiles: playlistTiles, playlistTitle: playlistTitle, addToPlaylistItems: addToPlaylistItems, Daemon: Daemon, Audio: Audio, Account: Account, feedItems: feedItems, isPlayable: isPlayable, redactLog: redactLog, VERSION: VERSION, CAPS: CAPS, REPORT_URL: REPORT_URL, feedShelves: feedShelves, ytRequest: ytRequest, uplinkLookup: uplinkLookup, pickFetchUid: pickFetchUid, pickUid: pickUid, fetchRequest: fetchRequest, listCache: listCache, pruneCache: pruneCache, isReady: isReady };
 
 // the head unit's date (YYYY-MM-DD) when its clock is provably wrong (before BUILT), else null. A clock ahead of real
 // time cannot be proven wrong: it gets nothing
@@ -4318,7 +4639,9 @@ function uplinkLookup(leaseFile) {
     };
 }
 
-if (require.main === module && process.argv[2] === '--someip-gen') {
+if (require.main === module && process.argv[2] === '--keys-gen') {
+    keysGen(process.argv[3], process.argv[4], process.argv[5]);
+} else if (require.main === module && process.argv[2] === '--someip-gen') {
     someipGen(process.argv[3], process.argv[4], process.argv[5], JSON.parse(process.argv[6] || '[]'));
 } else if (require.main === module && process.argv[2] === '--fetch') {
     // the fetch helper (as the fetch uid): one request from stdin, its answer on stdout

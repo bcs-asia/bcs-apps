@@ -65,6 +65,19 @@ Every internet request runs as the daemon's fetch uid (below, "Internet: the fet
   resamples to 320x180 if needed and writes 230400 bytes RGBA on stdout. DNS: the uplink lease's
   servers (`--lease`, default `/run/mgu-uplink/lease.json`), else the system resolver.
 
+## Faster starts (BCS 0.5.22)
+
+- The audio head is 20 s, not 60 s or 1.5 x the rest's download time (12 minutes of sound for an hour's video). Longer heads follow
+  (`audio.head2.m4a`, ... each time 3 x as much is there; `audio_head {ms, from_ms, file}`); the player goes to the next one 4 s
+  before the end of the one playing if `audio.m4a` is not whole by then. A link under twice the sound's bitrate keeps the old rule.
+- A resume fetches the sound from its own fragment on (the file's `sidx`), the part before it last. The head holds silent AAC frames up
+  to there, so the player's times stay the video's. No index, or not AAC-LC: from 0, as before.
+- The sound's download starts beside the reading of the video's index; the play starts with 2.5 s of video (first range 5 s).
+- The stream lookup starts with the tap, beside the stop of the video before and the History's answer (up to 2.5 s).
+- Pictures: one `thumb.js --serve` with kept connections, 6 at a time, gone after 60 s idle (was a Node and a TLS handshake each).
+- Home as it was last (`state/home.json`, root only, deleted at sign-out, 3 days at most) shows at once as a `partial` feed; the new
+  one replaces it.
+
 ## Videos in RAM (WP8)
 
 Only a window of the playing video is kept, mostly in RAM, not the whole video on the head unit's flash (`/var/opt`,
@@ -236,6 +249,9 @@ Daemon → app:
 - `{"ev":"extras","id","chapters":[[ms,title]],"segments":[[ms,ms,category]]}`: the playing video's chapters (yt-dlp's)
   and SponsorBlock segments (`sponsor`, `selfpromo`, `interaction`, `intro`, `outro`, `music_offtopic`), at the play and
   again when the segments come in.
+- BCS 0.5.22, cap `keys`: `{"ev":"key","dir":"next"|"prev"|null,"src"}`: one of the car's previous / next buttons (the steering wheel's, the
+  centre panel's) pressed, or let go (`null`). At start the service looks in the unit's SOME/IP catalog for the control element interfaces that
+  name a skip button and listens to them (never sends); the log says which (`keys: listening to ...`).
 - `{"ev":"skipped","category","ms"}`: a SponsorBlock segment of a `skip` category was skipped (`ms`: its length).
 - `{"ev":"positions","items":[{id,ms,total,done,at,title,channel,duration_s}]}`: where each video played on this car was
   left, newest first (`at`: when, epoch ms; `done`: within 5 % or 5 s of its end), at most 300.

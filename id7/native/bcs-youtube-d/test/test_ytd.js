@@ -156,7 +156,7 @@ async function main() {
     const ctl = path.join(tmp, 'fetch.ctl');
     const d = new Daemon({
         someip: someip, srcGen: srcGen, ytdec: fakeYtdec, cacheDir: cache, logDir: tmp, sock: path.join(tmp, 'ctl.sock'),
-        watchdogMs: 800, tickMs: 200, keep: 40, stateDir: stateDir, noSetuid: true, spare: false, resume: false, fetchRetryMs: [],
+        watchdogMs: 800, tickMs: 200, keep: 40, stateDir: stateDir, noSetuid: true, spare: false, resume: false, startVideoMs: 6000, fetchRetryMs: [],
         fetcher: [process.execPath, path.join(__dirname, 'fake_ytfetch.js'), ctl],
         accountFile: acct, ytRequest: fakeYt, log: (m) => logs.push(m)
     });
@@ -1520,6 +1520,152 @@ async function main() {
         await stopIdle();
     });
 
+    // ---- BCS 0.5.22: longer heads, a head that starts at the resume point
+    const headCame = (o) => { const p = d.onNextHead(Object.assign({ from: 0 }, o)); if (p) p.catch(() => {}); };
+    await t('head: a longer one takes over 4 s before the end when audio.m4a is not whole, at the clock; the old one goes; then the full file', async () => {
+        const id = 'FFFFFFFFFN1';
+        await headPlay(id, 'hold');
+        tick(20000);
+        fs.writeFileSync(path.join(hdir(id), 'audio.head2.m4a'), 'h2');
+        headCame({ ms: 180000, file: 'audio.head2.m4a' });
+        await sleep(50);
+        assert.strictEqual(called('playFile').length, 1, 'not before it is needed');
+        tick(56500);
+        await waitUntil(() => called('setTime').length === 1 && !d.switching);
+        assert.strictEqual(path.basename(called('playFile')[1].a.path), 'audio.head2.m4a');
+        assert.ok(called('setTime')[0].a.newTimeElapsed >= 56500 && called('setTime')[0].a.newTimeElapsed < 58000);
+        assert.deepStrictEqual(fs.readdirSync(hdir(id)).filter((n) => /^audio\.head/.test(n)), ['audio.head2.m4a']);
+        assert.strictEqual(called('connect').length, 1, 'the same connection');
+        tick(57500); tick(62000);
+        assert.strictEqual(d.headWait, false, 'past the first head: plays on');
+        assert.strictEqual(d.total, 600000);
+        fs.writeFileSync(ctl, 'full');
+        await waitUntil(() => called('playFile').length === 3 && !d.switching);
+        assert.strictEqual(path.basename(called('playFile')[2].a.path), 'audio.m4a');
+        assert.deepStrictEqual(fs.readdirSync(hdir(id)).filter((n) => /^audio\.head/.test(n)), []);
+        await stopIdle();
+    });
+    await t('head: a seek past it waits; a longer head that holds the place goes on there, not only the whole file', async () => {
+        const id = 'FFFFFFFFFN2';
+        await headPlay(id, 'hold');
+        tick(5000);
+        c.send({ cmd: 'seek', ms: 90000 });
+        await waitUntil(() => d.headWait);
+        fs.writeFileSync(path.join(hdir(id), 'audio.head2.m4a'), 'h2');
+        headCame({ ms: 92000, file: 'audio.head2.m4a' });
+        await sleep(50);
+        assert.strictEqual(d.headWait, true, 'too little past the place');
+        headCame({ ms: 180000, file: 'audio.head3.m4a' });
+        await waitUntil(() => called('playFile').length === 2);
+        tick(300);
+        await waitUntil(() => called('setTime').some((x) => x.a.newTimeElapsed === 90000), 5000);
+        assert.strictEqual(path.basename(called('playFile')[1].a.path), 'audio.head3.m4a');
+        assert.strictEqual(d.headWait, false);
+        await stopIdle();
+    });
+    await t('head from a resume point: a seek before it, or a resume seek that never lands, waits for the whole file (silence there)', async () => {
+        const id = 'FFFFFFFFFN3';
+        await headPlay(id, 'hold');
+        tick(30000);
+        d.head = { ms: 60000, from: 25000, file: 'audio.head.m4a' };
+        c.send({ cmd: 'seek', ms: 40000 });
+        await waitUntil(() => called('setTime').length === 1);
+        assert.strictEqual(d.headWait, false);
+        c.send({ cmd: 'seek', ms: 10000 });
+        await waitUntil(() => d.headWait);
+        fs.writeFileSync(ctl, 'full');
+        await waitUntil(() => called('playFile').length === 2);
+        assert.strictEqual(path.basename(called('playFile')[1].a.path), 'audio.m4a');
+        await stopIdle();
+        await headPlay('FFFFFFFFFN4', 'hold');
+        tick(100);
+        d.head = { ms: 60000, from: 25000, file: 'audio.head.m4a' };
+        tick(400);
+        await waitUntil(() => d.headWait && d.elapsed === 25000);
+        await stopIdle();
+    });
+    await t('pictures: one helper for many (thumb.js --serve), its bytes whole; a bad picture fails alone; a helper that dies: a process each; idle: gone', async () => {
+        const srv = path.join(tmp, 'serve_thumb.js'), slog = path.join(tmp, 'serve.log');
+        fs.writeFileSync(srv, `const fs = require('fs'), log = process.argv[2];
+            fs.appendFileSync(log, process.argv[3] + '\\n');
+            if (process.argv[3] !== '--serve') { process.stdout.write(Buffer.alloc(230400, 5)); return; }
+            if (fs.existsSync(log + '.die')) process.exit(3);
+            require('readline').createInterface({ input: process.stdin }).on('line', (l) => { const [n, a] = JSON.parse(l);
+                if (a[0][0] === 'Z') return process.stdout.write(JSON.stringify({ n, err: 'http 404' }) + '\\n');
+                const b = Buffer.alloc(230400, a[0].charCodeAt(10)); process.stdout.write(JSON.stringify({ n, len: b.length }) + '\\n');
+                process.stdout.write(b.slice(0, 7)); setTimeout(() => process.stdout.write(b.slice(7)), 0); });`.replace(/setTimeout\(\(\) => (process\.stdout\.write\(b\.slice\(7\)\)), 0\)/, '$1'));
+        const x = new Daemon({ cacheDir: path.join(tmp, 'cache-srv'), stateDir: path.join(tmp, 'st-srv'), accountFile: path.join(tmp, 'st-srv', 'a.json'), noSetuid: true, log: () => {},
+            thumbCmd: [process.execPath, srv, slog], thumbServe: true, thumbIdleMs: 200 });
+        const ids = Array.from({ length: 20 }, (v, i) => 'PICTURE000' + String.fromCharCode(65 + i));
+        const got = await Promise.all(ids.map((id) => x.thumbData(id)));
+        got.forEach((b, i) => assert.ok(b.length === 230400 && b[0] === 65 + i && b[230399] === 65 + i, ids[i]));
+        await assert.rejects(x.thumbData('ZZZZZZZZZZZ'), /http 404/);
+        const runs = () => fs.readFileSync(slog, 'utf8').trim().split('\n');
+        assert.deepStrictEqual(runs(), ['--serve'], 'one process for 21 pictures');
+        await waitUntil(() => !x.thumbH, 2000);
+        fs.writeFileSync(slog + '.die', '');
+        assert.strictEqual((await x.thumbData('PICTURE000z'))[0], 5);
+        assert.deepStrictEqual(runs(), ['--serve', '--serve', 'PICTURE000z']);
+    });
+    await t('keys: the catalog\'s skip buttons found, listened to, never sent to; a press and its release said once; the first value is not a press', async () => {
+        const kd = path.join(tmp, 'keys'); fs.mkdirSync(kd);
+        const en = (e) => ({ schema: { t: 'Struct', e: [{ n: 'button', t: 'Enum', w: 1, e: e }, { n: 'seq', t: 'UInt8' }] } });
+        const W = 'de.bmw.infotainment.controlelements.SteeringWheelPushButton', P = 'de.bmw.infotainment.controlelements.FrontPanelX', M = 'de.bmw.media.Player';
+        const db = { version: '1', interfaces: {}, instanceIDs: {} };
+        db.interfaces[W] = { name: 'S', serviceId: 1, fields: { statusSearchSwitch1: en({ KEINE_BETAETIGUNG: 0, SUCHLAUF_ABWAERTS_MENUE_SKIP_LINKS: 1, SUCHLAUF_AUFWAERTS_MENUE_SKIP_RECHTS: 2, SIGNAL_UNBEFUELLT: 3 }), volume: en({ UP: 1 }) }, events: {} };
+        db.interfaces[P] = { name: 'P', serviceId: 2, fields: {}, events: { panelKey: en({ NONE: 0, SKIP_FORWARD: 5, SKIP_BACK: 6 }) } };
+        db.interfaces[M] = { name: 'M', serviceId: 3, fields: { SKIP_LIMIT: {} }, events: {} };
+        db.instanceIDs[W] = { 1: 1 }; db.instanceIDs[P] = { CID: 4 }; db.instanceIDs[M] = { 1: 1 };
+        const cat = path.join(kd, 'cat.json'); fs.writeFileSync(cat, JSON.stringify(db));
+        const gen = path.join(kd, 'gen.js');
+        fs.writeFileSync(gen, 'exports.load = () => ({ generate: (db, m) => { const o = {}; Object.keys(m.proxies).forEach((n) => { o[n] = Object.assign({ instances: db.instanceIDs[n] }, db.interfaces[n]); }); return o; } });');
+        const sub = {}, sent = [], klogs = [];
+        const x = new Daemon({ catalog: cat, oapgen: gen, stateDir: path.join(kd, 'state'), cacheDir: path.join(kd, 'cache'), accountFile: path.join(kd, 'state', 'a.json'), noSetuid: true, log: (m) => klogs.push(m),
+            someip: { buildProxy: async (desc, inst) => ({ init: async () => {}, subscribe: (s) => { sub[desc.name + '/' + inst + '.' + s.name] = s.onReceive; }, callMethod: async () => sent.push(1), setValue: async () => sent.push(1) }) } });
+        const evs = []; x.emit = (o) => evs.push(o);
+        x.keysAt = Date.now();
+        await x.keysStart();
+        assert.deepStrictEqual(Object.keys(sub).sort(), ['P/CID.panelKey', 'S/1.statusSearchSwitch1']);
+        assert.ok(klogs.some((l) => /also named in Player\.SKIP_LIMIT/.test(l)) && klogs.some((l) => /listening to FrontPanelX\/CID panelKey/.test(l)), klogs.join('\n'));
+        const w = sub['S/1.statusSearchSwitch1'], p = sub['P/CID.panelKey'];
+        w({ button: 2, seq: 0 }); w({ button: 0 });   // (its value at the subscription, then let go)
+        assert.deepStrictEqual(evs.map((e) => e.dir), [null]);
+        evs.length = 0; x.keysAt = 0;
+        p({ button: 5 }); p({ button: 5 }); p({ button: 0 }); p({ button: 'SKIP_BACK' }); p({ button: 'NONE' });
+        w({ button: 'SUCHLAUF_AUFWAERTS_MENUE_SKIP_RECHTS' }); w({ button: 3 }); w({ button: 0 });
+        assert.deepStrictEqual(evs, [['next', p], [null, p], ['prev', p], [null, p], ['next', w], [null, w]].map((e) => ({ ev: 'key', dir: e[0], src: e[1] === p ? 'FrontPanelX/CID.panelKey' : 'SteeringWheelPushButton/1.statusSearchSwitch1' })));
+        assert.strictEqual(sent.length, 0, 'nothing sent to the car');
+        const y = new Daemon(Object.assign({}, x.opts, { keysGenCmd: ['/none'], log: () => {} }));
+        y.emit = () => {}; await y.keysStart();
+        assert.ok(y.keyDiag.some((l) => /listening to/.test(l)), 'the catalog read once for each firmware');
+        await x.close(); await y.close();
+    });
+    await t('home: the last one shown at once after a start (partial), then the new one; gone at sign-out', async () => {
+        const hd2 = path.join(tmp, 'home'); fs.mkdirSync(hd2);
+        const af = path.join(hd2, 'account.json');
+        fs.writeFileSync(af, JSON.stringify({ cid: 'c', sec: 's', refresh: 'r', access: 'ACCESS-1', exp: Date.now() + 1e7 }));
+        const was = yt.browse; yt.browse = () => ({ status: 200, body: JSON.stringify(BROWSE) });
+        const mk = () => { const x = new Daemon({ stateDir: hd2, cacheDir: path.join(hd2, 'c'), accountFile: af, noSetuid: true, ytRequest: fakeYt, log: () => {} }); x.evs = []; x.emit = (o) => x.evs.push(o); return x; };
+        try {
+            const a = mk(); await a.account.feed('home');
+            assert.deepStrictEqual(a.evs.map((e) => [e.ev, !!e.partial]), [['feed', false]]);
+            const b = mk(); await b.account.feed('home'); await b.account.feed('home');
+            assert.deepStrictEqual(b.evs.map((e) => !!e.partial), [true, false, false]);
+            assert.deepStrictEqual(b.evs[0].items, a.evs[0].items);
+            assert.strictEqual(fs.statSync(path.join(hd2, 'home.json')).mode & 0o777, 0o600);
+            b.account.signOut();
+            assert.ok(!fs.existsSync(path.join(hd2, 'home.json')));
+        } finally { yt.browse = was; }
+    });
+    await t('play: the lookup starts with the tap, beside the History\'s answer; another video\'s lookup gives way', async () => {
+        const x = new Daemon({ cacheDir: path.join(tmp, 'cache-look'), stateDir: path.join(tmp, 'st-look'), accountFile: path.join(tmp, 'st-look', 'a.json'), noSetuid: true, log: () => {} });
+        const got = []; let killed = 0;
+        x.prefetch = (id) => { got.push(id); };
+        x.extracting = { id: 'OTHERVIDEO1', child: { kill: () => { killed++; } } };
+        x.lookNow('THISVIDEO01');
+        assert.deepStrictEqual([got, killed, x.extracting], [['THISVIDEO01'], 1, null]);
+        assert.strictEqual(new Daemon({}).opts.startVideoMs, 2500);
+    });
     await t('head: total is the video\'s (meta), not the head file\'s; switch seeks to the extrapolated clock; stale times after it ignored', async () => {
         const id = 'FFFFFFFFFH2';
         await headPlay(id, 'hold');
@@ -2672,8 +2818,8 @@ async function main() {
     });
 
     await t('hello: service version and caps; lang / region kept for the connection; a bad one dropped, never refused', async () => {
-        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore', 'bigthumb'];
-        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore', 'bigthumb'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.5.9: comments, summary, ask)');
+        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore', 'bigthumb', 'keys'];
+        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'captions', 'searchmore', 'feedmore', 'bigthumb', 'keys'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.5.9: comments, summary, ask)');
         assert.ok(CAPS.every((x) => FROZEN.indexOf(x) >= 0), 'caps only from the frozen names');
         c.clear();
         c.send({ cmd: 'hello', app: '0.4.0', lang: 'ru', region: 'RU' });
@@ -5060,7 +5206,7 @@ async function main() {
         fs.writeFileSync(lease, JSON.stringify({ interface: 'wlan0' }));   // online (offline: no download starts)
         let free = 8000;
         const mk = () => new Daemon({ someip: someip, srcGen: srcGen, ytdec: fakeYtdec, cacheDir: dcache, logDir: droot, sock: path.join(droot, 'ctl.sock'),
-            watchdogMs: 800, tickMs: 100, keep: 0, stateDir: dstate, noSetuid: true, spare: false, resume: false, fetchRetryMs: [],
+            watchdogMs: 800, tickMs: 100, keep: 0, stateDir: dstate, noSetuid: true, spare: false, resume: false, startVideoMs: 6000, fetchRetryMs: [],
             fetcher: [process.execPath, path.join(__dirname, 'fake_ytfetch.js'), dctl], thumbCmd: [process.execPath, path.join(__dirname, 'fake_thumb.js'), tlog],
             leaseFile: lease, freeMb: () => free, accountFile: path.join(dstate, 'account.json'), ytRequest: fakeYt, log: (m) => dlogs.push(m) });
         let dd = mk();

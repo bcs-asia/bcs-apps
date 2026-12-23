@@ -140,3 +140,20 @@ bcs-youtube-d 0.5.19 (iDrive 7), 2026-12-14:
   while its app says the car is parked), the picture is decoded with BCS TUBE's player off the centre screen too, so
   BCS NAV can show it on the instrument cluster / HUD. Stale or missing: as before (only the app's own ask).
 - Not tested on a car.
+
+BCS TUBE 1.0.17 (iDrive 7), service bcs-youtube-d 0.5.22, 2026-12-22:
+- Videos start much sooner, long and resumed ones most: the sound starts from its first 20 s whatever the video's length
+  (an hour's video waited for ~12 min of sound), a resume fetches from its own point on (not everything before it), the
+  sound's download starts beside the video's index, the stream lookup with the tap (it waited for the History, up to
+  2.5 s), and 2.5 s of picture is enough to start (was 6 s). Longer sound heads follow while the rest downloads.
+- Pictures: one helper with kept connections makes them all, 6 at a time (was a new process and connection for each).
+- Home shows at once after a start, as it was last; the new one replaces it when it comes.
+- Previous / next buttons: the service also finds the car's skip buttons (steering wheel, centre panel) in the car's own
+  catalog and listens to them; one press said by two signals is one skip. The log says which were found (`keys: ...`).
+- Not tested on a car: all of it. The panel's button depends on this car's catalog naming it.
+
+BCS TUBE 1.0.18 (iDrive 7), service bcs-youtube-d 0.5.22 (unchanged), 2026-12-22:
+- The rail's Search goes to the top: pressed far down the results, the search bar shows again at once, the results kept
+  and nothing searched again; from another page the Search page opens at its top too. Back from a video still lands
+  where the list was left.
+- Not tested on a car.

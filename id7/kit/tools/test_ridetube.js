@@ -1377,6 +1377,26 @@ async function appFrames() {
         await on('plvideo0004', 500);
         await wheel('next'); await wheel('next');
         assert.deepStrictEqual(plays().slice(n0), ['plvideo0005', 'plvideo0004', 'plvideo0005', 'plvideo0006'], 'next, next: back through the list');
+        // BCS 1.0.17: the buttons the service finds in the car's catalog (`key`): the centre panel's next skips; the same
+        // press said by both (the wheel's own signal and the service) is one skip; a new press right after is another
+        await on('plvideo0006', 500);
+        await sleep(520);                                              // (the wheel's last press: an echo of it no more)
+        const nK = plays().length, key = (dir, src) => d.send({ ev: 'key', dir, src: src || 'FrontPanel/1.x' });
+        key('prev'); key(null); await sleep(80); await hu.loopFn();
+        assert.deepStrictEqual(plays().slice(nK), ['plvideo0005'], 'the panel: previous');
+        await on('plvideo0005', 500);
+        await sleep(520);
+        rock(2); key('next', 'SteeringWheelPushButton/1.y'); await sleep(40); rock(0); key(null, 'SteeringWheelPushButton/1.y');
+        await sleep(80); await hu.loopFn();
+        assert.deepStrictEqual(plays().slice(nK), ['plvideo0005', 'plvideo0006'], 'one press said twice: one video on');
+        await on('plvideo0006', 500);
+        await sleep(520);
+        key('prev'); await sleep(30); key(null); await sleep(80); await hu.loopFn();
+        await on('plvideo0005', 500);
+        key('next'); await sleep(30); key(null); await sleep(80); await hu.loopFn();
+        assert.deepStrictEqual(plays().slice(nK + 2), ['plvideo0005', 'plvideo0006'], 'two presses of the panel, one after the other');
+        await on('plvideo0006', 500);
+        await sleep(520);
         // podcast mode's -10 s / +10 s held: previous / next video (#18), with a finger and with the controller's press
         // (the kit's touch and controller paths); a quick tap still seeks
         const btn = (k) => disp.pageTargets.find((t) => t.key === k && t.w < 300);
@@ -2309,6 +2329,36 @@ async function wp10Frames(x) {
     assert.ok(texts.indexOf('Results for “kittens”') >= 0 && tgt('r:1:' + res[0].id) && texts.indexOf('kittens') >= 0, 'results and the recent: ' + texts.join('|'));
     assert.strictEqual(disp.focusKey, 'tgt:r:1:' + res[0].id, 'the controller on the first result');
     assert.ok(tgt('r:1:' + res[0].id).y < 520, 'the results scrolled into view: ' + tgt('r:1:' + res[0].id).y);
+    {   // BCS: the rail's Search, far down the results: the top again (its bar), nothing asked; from another page too
+        const bar = () => tgt('r:0:::type').y, long = Array.from({ length: 30 }, (_, i) => ({ id: ('LONGLS' + i + 'xxxxxx').slice(0, 11), title: 'Long ' + i, channel: 'Cats', duration_s: 60 }));
+        d.send({ ev: 'results', q: 'kittens', items: long }); await sleep(100); await drawn(); await sleep(30); await drawn();   // (the controller, its result gone, settled on the bar)
+        const top = bar(), asked = d.cmds('search').length;
+        const last = () => keys().find((k) => k.endsWith(':' + long[29].id));
+        const press = async (k) => { tgt(k).run(); await sleep(50); await drawn(); await drawn(); };
+        const drag = async () => {       // a finger up the page, as in the car
+            const pl = disp.place, X = pl.ox + pl.w * 0.6, Y = pl.oy + pl.h * 0.8;
+            disp._touch(1, X, Y); for (let i = 1; i <= 8; i++) disp._touch(2, X, Y - i * 60); disp._touch(3, X, Y - 480);
+            await sleep(400); await drawn(); await drawn();
+        };
+        const down = async (knob) => {   // knob: the controller stays on the last result; else a finger (nothing focused)
+            if (knob) { disp.focusPage(last()); await drawn(); await drawn(); } else { disp._focus(null); await sleep(100); await drawn(); await drag(); await drag(); }
+            assert.ok(bar() < top - 300, 'scrolled down: ' + top + ' -> ' + bar());
+            if (!knob) assert.strictEqual(disp.focusKey, null, 'a finger: nothing focused');
+        };
+        for (const knob of [false, true]) {
+            await down(knob);
+            await press('rail:search');
+            assert.strictEqual(bar(), top, 'Search pressed on Search: its top (controller on a result: ' + knob + ')');
+            assert.ok(tgt('r:1:' + long[0].id), 'the results stay');
+            await down(knob);
+            await press('rail:subs'); await press('rail:search');
+            assert.strictEqual(bar(), top, 'Search from another page: its top (' + knob + ')');
+        }
+        assert.strictEqual(d.cmds('search').length, asked, 'no search sent again');
+        d.send({ ev: 'results', q: 'kittens', items: res }); await sleep(100); await drawn();
+        disp.focusPage('r:1:' + res[0].id); await drawn();
+        console.log('ok   BCS rail Search: back to the top of the results, from another page too');
+    }
     // left without a search: back on the page, nothing sent
     typed = null;
     const nS = d.cmds('search').length;

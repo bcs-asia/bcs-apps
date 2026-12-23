@@ -3,6 +3,8 @@
 // node22 thumb.js --avatar <url> [--lease <path>]: a commenter's picture (YouTube's image hosts only) as 64x64 RGBA.
 // node22 thumb.js --big <id> [--lease <path>]: BCS - the loading screen's picture, 640x360 RGBA (921600 bytes): hq720.jpg
 //   (1280x720), else sddefault.jpg (640x480, its 16:9 middle), else mqdefault.jpg; averaged down (not nearest: sharp).
+// node22 thumb.js --serve [--lease <path>]: BCS 0.5.22 - stays: a job a line on stdin ([n, args as above]), its picture on
+//   stdout as a line {"n","len"} and len bytes, or {"n","err"}. A page's pictures then share one Node and one connection.
 // Runs as the fetch uid (env: only the Store's proxy, RT_PROXY; cwd /); the car has no image library, so the JPEG is decoded here.
 const https = require('https');
 const proxy = require('./proxy.js');
@@ -26,13 +28,14 @@ function uplinkLookup(leaseFile) {
 }
 
 // via (proxy.js fromEnv's): the TLS through its tunnel, the name looked up there
-function fetchJpeg(host, where, lookup, via) {
+function fetchJpeg(host, where, lookup, via, agent) {
     return new Promise((resolve, reject) => {
         if (!via) return ask(null);
         return proxy.connect(via, host, 443, { timeoutMs: TIMEOUT_MS, lookup }, (e, sock) => (e ? reject(e)
             : ask(() => require('tls').connect({ socket: sock, servername: host }))));
         function ask(cc) {
             const o = { host, path: where, lookup, headers: { 'user-agent': 'Mozilla/5.0' } };
+            if (agent && !cc) o.agent = agent;
             if (cc) Object.assign(o, { port: 443, defaultPort: 443, createConnection: cc });
             const req = https.request(o, (res) => {
                 // 404 is YouTube's placeholder for private/removed videos; redirects are not followed
@@ -95,25 +98,37 @@ function avatarWhere(u) {
 
 module.exports = { thumbRgba, bigRgba, uplinkLookup, avatarWhere };
 
-if (require.main === module) {
-    const fail = (m) => { process.stderr.write('thumb: ' + m + '\n'); process.exit(1); };
-    const a = process.argv.slice(2);
+// args as the command line's -> its RGBA
+function picture(a, lookup, via, agent) {
     const av = a[0] === '--avatar', big = a[0] === '--big', id = av ? null : big ? a[1] : a[0];
     const where = av ? avatarWhere(a[1]) : ['i.ytimg.com', '/vi/' + id + '/mqdefault.jpg'];
-    const li = a.indexOf('--lease');
-    if (av ? !where : !/^[A-Za-z0-9_-]{11}$/.test(id || '')) fail(av ? 'bad avatar' : 'bad id');
-    if (li > 0 && !a[li + 1]) fail('--lease needs a path');
-    const lookup = uplinkLookup(li > 0 ? a[li + 1] : undefined), via = proxy.fromEnv();
-    const done = (b) => process.stdout.write(b, () => process.exit(0));
-    if (big) {   // the first of the three that YouTube has (a 404 is "not made for this video")
-        const tries = ['hq720.jpg', 'sddefault.jpg', 'mqdefault.jpg'];
-        const next = (k) => fetchJpeg('i.ytimg.com', '/vi/' + id + '/' + tries[k], lookup, via)
-            .then((jpeg) => done(bigRgba(jpeg, BW, BH)))
-            .catch((e) => (k + 1 < tries.length && /http 404/.test(e.message) ? next(k + 1) : fail(e.message)));
-        next(0);
+    if (av ? !where : !/^[A-Za-z0-9_-]{11}$/.test(id || '')) return Promise.reject(new Error(av ? 'bad avatar' : 'bad id'));
+    if (!big) return fetchJpeg(where[0], where[1], lookup, via, agent).then((jpeg) => (av ? thumbRgba(jpeg, AV, AV) : thumbRgba(jpeg)));
+    // the first of the three that YouTube has (a 404 is "not made for this video")
+    const tries = ['hq720.jpg', 'sddefault.jpg', 'mqdefault.jpg'];
+    const next = (k) => fetchJpeg('i.ytimg.com', '/vi/' + id + '/' + tries[k], lookup, via, agent)
+        .then((jpeg) => bigRgba(jpeg, BW, BH), (e) => { if (k + 1 < tries.length && /http 404/.test(e.message)) return next(k + 1); throw e; });
+    return next(0);
+}
+
+if (require.main === module) {
+    const fail = (m) => { process.stderr.write('thumb: ' + m + '\n'); process.exit(1); };
+    const a = process.argv.slice(2), li = a.indexOf('--lease'), via = proxy.fromEnv();
+    if (li >= 0 && !a[li + 1]) fail('--lease needs a path');
+    const lease = li >= 0 ? a[li + 1] : undefined;
+    if (a[0] === '--serve') {
+        const agent = new https.Agent({ keepAlive: true, maxSockets: 6, maxFreeSockets: 2 });
+        process.stdout.on('error', () => process.exit(0));
+        require('readline').createInterface({ input: process.stdin }).on('line', (l) => {
+            let n, args;
+            try { [n, args] = JSON.parse(l); } catch (e) { return; }
+            // (the lease read for each: the car may have another uplink meanwhile)
+            Promise.resolve().then(() => picture(args, uplinkLookup(lease), via, agent)).then((b) => {
+                process.stdout.write(JSON.stringify({ n, len: b.length }) + '\n');
+                process.stdout.write(b);
+            }, (e) => process.stdout.write(JSON.stringify({ n, err: String(e && e.message || e).slice(0, 200) }) + '\n'));
+        }).on('close', () => process.exit(0));
     } else {
-        fetchJpeg(where[0], where[1], lookup, via)
-            .then((jpeg) => done(av ? thumbRgba(jpeg, AV, AV) : thumbRgba(jpeg)))
-            .catch((e) => fail(e.message));
+        picture(a, uplinkLookup(lease), via).then((b) => process.stdout.write(b, () => process.exit(0)), (e) => fail(e.message));
     }
 }

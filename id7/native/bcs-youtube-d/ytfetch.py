@@ -50,8 +50,12 @@ DEFAULT_CHECK_ID = 'dQw4w9WgXcQ'  # 3:33, avc1 720p 25 fps, AAC-LC 140: public a
 # the video's own language first where it has several tracks (no AI dub / translation): yt-dlp notes it "original"
 AUDIO_FMT = 'ba[ext=m4a][acodec^=mp4a.40.2][format_note*=original]/ba[ext=m4a][acodec^=mp4a.40.2]/ba[ext=m4a]/ba'
 # audio: parallel Range requests (googlevideo paces each connection), in file order so the prefix grows first
-AUDIO_CONNS, AUDIO_FIRST, AUDIO_CHUNK = 4, 1 << 20, 2 << 20
-HEAD_MIN_MS = 60000  # audio.head.m4a covers at least this, and 1.5x the rest's estimated download time
+# BCS 0.5.22: the first requests are small (~30 s of sound: the head is there after one), then they grow to AUDIO_CHUNK
+AUDIO_CONNS, AUDIO_FIRST, AUDIO_CHUNK = 4, 512 << 10, 2 << 20
+HEAD_MIN_MS = 20000  # audio.head.m4a covers at least this (BCS 0.5.22: was 60 s, or 1.5x the rest's download time)
+HEAD_GROW = 3        # ... and a next one is written each time this many times as much is there (audio.head2.m4a, ...)
+# one silent AAC-LC frame (1024 samples) by channel count: what a resumed video's head holds before its resume point
+SILENT_AAC = {1: bytes.fromhex('00c800802380'), 2: bytes.fromhex('210049900219002380')}
 
 
 def video_fmt(h, vp9=True):
@@ -176,7 +180,7 @@ RAM_FLOOR = 24 << 20    # keep this much of the tmpfs free: the window waits ins
 WINDOW_BYTES = 48 << 20  # the window (ahead + behind) at the format's bitrate, at most
 BEHIND_BYTES = 16 << 20  # ... of which behind playback, at most
 AHEAD_MIN_MS = 15000     # the byte cap never cuts ahead below this (a play starts at 6 s fetched)
-FIRST_MS = 10000         # the first range covers this past the start (ytd.js starts at 6 s), not a blind chunk
+FIRST_MS = 5000          # the first range covers this past the start (ytd.js starts at 2.5 s), not a blind chunk
 MEM_FLOOR = 600 << 20    # MemAvailable under this: the window goes to flash, or (in RAM) the fetch waits
 MEMINFO = '/proc/meminfo'
 REFRESH_MAX = 3          # new lookups in a row with no byte in between: the URL is gone for good
@@ -1003,12 +1007,17 @@ def flat_moov(ts, stsd, durs, sizes, chunks, offsets, udta=b''):
     return box(b'moov', mvhd, box(b'trak', tkhd, mdia), udta)
 
 
-def flatten_m4a(src, dst, limit=None, udta=b''):
+def flatten_m4a(src, dst, limit=None, udta=b'', skip=None):
     """Rewrite a fragmented (DASH) m4a as ftyp+moov+mdat; edit lists are dropped. Returns (dst size, ms).
     limit: only src[:limit] is written yet (the rest may be zeros): the samples entirely inside it; a plain
-    MP4 then gives None (it cannot be cut). udta: tags_udta's box, in the moov (a plain MP4 is copied as it is)."""
+    MP4 then gives None (it cannot be cut). udta: tags_udta's box, in the moov (a plain MP4 is copied as it is).
+    skip: (moov, offset, silent): src holds only what follows offset (a fragment's start); the time before it is
+    filled with the silent AAC frame, so that every time in the file is the video's own."""
     with open(src, 'rb') as f:
         top, limit_ = [], os.fstat(f.fileno()).st_size if limit is None else limit
+        if skip:
+            top.append((b'moov', 0, skip[0]))
+            f.seek(skip[1])
         while True:
             at, h = f.tell(), f.read(16)
             if len(h) < 8 or at + 8 > limit_:
@@ -1039,6 +1048,12 @@ def flatten_m4a(src, dst, limit=None, udta=b''):
             if t != b'moof' or cut:
                 continue
             samples, nd = parse_moof(b, dts, tk['trex'])
+            if skip and not sizes and samples:
+                pad, odd = divmod(samples[0][2], 1024)
+                if odd:
+                    raise ValueError('audio: the resume point is not on a frame')
+                sizes, durs = [len(skip[2])] * pad, [1024] * pad
+                chunks = [[None, min(512, pad - k)] for k in range(0, pad, 512)]
             for i, (off, sz, sdts, _, _) in enumerate(samples):
                 if at + off + sz > limit_:
                     cut = True
@@ -1070,19 +1085,27 @@ def flatten_m4a(src, dst, limit=None, udta=b''):
             for at, k in chunks:
                 nbytes = sum(sizes[i:i + k])
                 i += k
+                if at is None:
+                    g.write(skip[2] * k)
+                    continue
                 f.seek(at)
                 g.write(f.read(nbytes))
     return os.path.getsize(dst), sum(durs) * 1000 // tk['ts']
 
 
 def ranged_get(url, headers, dst, total, on_chunk=None, conns=AUDIO_CONNS, first=AUDIO_FIRST, chunk=AUDIO_CHUNK,
-               ctx=None, timeout=15, gate=None):
+               ctx=None, timeout=15, gate=None, start=0):
     """total bytes of url into dst with conns parallel Range requests, handed out in file order; with gate (an Event)
     only the first connection runs until it is set.
-    on_chunk(prefix, done): after each chunk, under a lock; prefix = the bytes written from 0 without a gap."""
-    ranges = [(0, min(first, total))]
-    while ranges[-1][1] < total:
-        ranges.append((ranges[-1][1], min(ranges[-1][1] + chunk, total)))
+    start: the bytes from there on first, those before it last.
+    on_chunk(prefix, done): after each chunk, under a lock; prefix = where the bytes written from start without a gap end."""
+    ranges, at, sizes = [], start, [first, first, 2 * first]   # (small ones first: the head is there soon)
+    while at < total:
+        n = min(sizes.pop(0), max(first, chunk)) if sizes else chunk
+        ranges.append((at, min(at + n, total)))
+        at += n
+    tail = len(ranges)   # (what follows start; the prefix ends there)
+    ranges += [(b, min(b + chunk, start)) for b in range(0, start, chunk)]
     lock, st = threading.Lock(), {'next': 0, 'prefix': 0, 'done': 0, 'err': None}
     finished = [False] * len(ranges)
     fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
@@ -1121,10 +1144,10 @@ def ranged_get(url, headers, dst, total, on_chunk=None, conns=AUDIO_CONNS, first
                 with lock:
                     finished[i] = True
                     st['done'] += ranges[i][1] - ranges[i][0]
-                    while st['prefix'] < len(ranges) and finished[st['prefix']]:
+                    while st['prefix'] < tail and finished[st['prefix']]:
                         st['prefix'] += 1
                     if on_chunk:
-                        on_chunk(ranges[st['prefix'] - 1][1] if st['prefix'] else 0, st['done'])
+                        on_chunk(ranges[st['prefix'] - 1][1] if st['prefix'] else start, st['done'])
             except Exception as e:  # noqa: BLE001 - the first error ends every worker
                 st['err'] = st['err'] or e
                 if gate is not None:
@@ -1830,9 +1853,37 @@ def extract_cmd(a):
     return 0
 
 
+def resume_point(f, ms, ctx):
+    """BCS 0.5.22: where the audio format f holds ms: (moov, the byte offset of its fragment, a silent frame), so a
+    resumed video's head needs only what follows; None when it cannot be told (then all from 0, as before)."""
+    silent = SILENT_AAC.get(f.get('audio_channels') or 2)
+    if f.get('acodec') != 'mp4a.40.2' or not silent:
+        return None
+
+    def get(s, e):
+        req = urllib.request.Request(f['url'], headers=dict(f.get('http_headers') or {}, Range=f'bytes={s}-{e - 1}'))
+        with urllib.request.urlopen(req, timeout=10, context=ctx) as r:
+            if r.status != 206:
+                raise OSError(f'HTTP {r.status} to a Range request')
+            return r.read(e - s)
+
+    try:
+        lay = stream_layout(get)
+    except (OSError, ValueError, struct.error, TypeError, KeyError, IndexError, http.client.HTTPException) as e:
+        print(f'audio index: {e}', file=sys.stderr, flush=True)
+        return None
+    if not lay or lay['end'] != f['filesize'] or lay['base']:
+        return None
+    off = max((o for o, t in lay['frags'] if t <= ms), default=lay['frags'][0][0])
+    return None if off == lay['frags'][0][0] else (lay['init'], off, silent)
+
+
 def audio_ranged(a, ya, info, meta, udta=lambda: b''):
-    """The audio format yt-dlp picks, fetched with ranged_get; audio.head.m4a + audio_head once the prefix
-    covers max(HEAD_MIN_MS, 1.5x the rest's estimated time). None when the format is not plain https with a size.
+    """The audio format yt-dlp picks, fetched with ranged_get; audio.head.m4a + audio_head once HEAD_MIN_MS of it is
+    there past the start (on a slow link 1.5x the rest's estimated time), then a longer head (audio.head2.m4a, ...)
+    each time HEAD_GROW times as much is there: a long video starts as soon as a short one, and ytd.js goes on to the
+    next head when one ends before audio.m4a is whole. A resume fetches from its point on first (resume_point).
+    None when the format is not plain https with a size.
     udta(): the tags for the head (as far as known when it is written)."""
     f = ya.process_ie_result(copy.deepcopy(info), download=False)
     f = (f.get('requested_downloads') or [f])[0]
@@ -1842,49 +1893,53 @@ def audio_ranged(a, ya, info, meta, udta=lambda: b''):
     if f.get('protocol') not in ('https', 'http') or not total or not f.get('url'):
         return None
     src = os.path.join(a.dir, 'audio.src.m4a')
-    head, head_part = os.path.join(a.dir, 'audio.head.m4a'), os.path.join(a.dir, 'audio.head.m4a.part')
+    head_part = os.path.join(a.dir, 'audio.head.m4a.part')
     dur_ms = (meta['duration_s'] or 0) * 1000
-    t0, tick, st = time.monotonic(), Throttle(), {'head': None}
+    ctx = tls_ctx()
     # one connection until the head: four take the link from the video's start (measured: head 8 s, not 18 s)
     gate = threading.Event()
-    # BCS: a resume (--start-ms P): the head must already hold P and HEAD_MIN_MS past it - a head from 0 alone made the
-    # player wait at P for the whole audio.m4a (minutes on a long video). All connections from the start: the head is
-    # most of the way to P anyway
     resume_ms = max(0, int(getattr(a, 'start_ms', 0) or 0))
-    if resume_ms and dur_ms and resume_ms >= dur_ms - HEAD_MIN_MS:
-        resume_ms = 0   # (near the end: as a play from 0, the service starts it again from the start)
-    if resume_ms:
-        gate.set()
+    if resume_ms and dur_ms and resume_ms >= dur_ms - 1000:
+        resume_ms = 0   # (at the end: as a play from 0, the service starts it again from the start)
+    skip = resume_point(f, resume_ms, ctx) if resume_ms else None
+    if resume_ms and not skip:
+        gate.set()   # all from 0 to the resume point: all connections from the start
+    start = skip[1] if skip else 0
+    # n: heads written; next: the prefix from which the next one is looked at; off: no (more) heads
+    t0, tick, st = time.monotonic(), Throttle(), {'n': 0, 'next': 0, 'off': False}
 
     def on_chunk(prefix, done):
-        if prefix >= total:
+        if done >= total:
             gate.set()
         if tick():
             emit(ev='audio', pct=min(100, round(done * 100 / total)))
-        if st['head'] is not None or not prefix or prefix >= total:
+        if st['off'] or prefix <= start or prefix < st['next'] or done >= total:
             return
         rate = done / max(time.monotonic() - t0, 0.1)
-        need = resume_ms + max(HEAD_MIN_MS, 1500 * (total - done) / rate)
+        slow = dur_ms and rate * dur_ms < 2000 * total   # under twice what playing takes
+        need = resume_ms + max(HEAD_MIN_MS, 1500 * (total - done) / rate if slow else 0)
         try:
-            r = flatten_m4a(src, head_part, limit=prefix, udta=udta())
+            r = flatten_m4a(src, head_part, limit=prefix, udta=udta(), skip=skip)
         except (ValueError, struct.error, OSError) as e:
             print(f'head at {prefix}: {e}', file=sys.stderr, flush=True)
             gate.set()
             return
         if r is None:
-            st['head'] = 0  # a plain MP4: no head, audio_ready only
+            st['off'] = True  # a plain MP4: no head, audio_ready only
             gate.set()
             return
-        if r[1] >= min(need, dur_ms or need):
-            os.replace(head_part, head)
-            st['head'] = r[1]
+        if st['n'] or prefix >= total or r[1] >= min(need, dur_ms or need):
+            st['n'] += 1
+            name = 'audio.head%s.m4a' % (st['n'] if st['n'] > 1 else '')
+            os.replace(head_part, os.path.join(a.dir, name))
+            st['next'], st['off'] = min(total, start + HEAD_GROW * (prefix - start)), prefix >= total
             gate.set()
-            emit(ev='audio_head', ms=r[1], bytes=r[0])
+            emit(ev='audio_head', ms=r[1], bytes=r[0], file=name,
+                 from_ms=resume_ms if skip else 0)
 
-    ctx = tls_ctx()
     try:
         ranged_get(f['url'], f.get('http_headers') or {}, src, total, on_chunk, conns=AUDIO_CONNS, first=AUDIO_FIRST,
-                   chunk=AUDIO_CHUNK, ctx=ctx, gate=gate)
+                   chunk=AUDIO_CHUNK, ctx=ctx, gate=gate, start=start)
     except BaseException:
         os.remove(src)  # yt-dlp's fallback would take this holed file for a finished download (continuedl)
         raise
@@ -2031,7 +2086,9 @@ def fetch_stream(a, meta, plan, audio, done_a):
     trim = Trimmer(w, plan['punch'])
     reader = PacedReader(src, off, w, free_ok, before_wait=say_video, first=first, on_wait=trim.poll)
     ta = None
-    if not a.video_only:
+    if isinstance(audio, threading.Thread):   # (fetch started it before the video's index was read)
+        ta = audio
+    elif not a.video_only:
         ta = threading.Thread(target=audio, daemon=True)
         ta.start()
 
@@ -2080,10 +2137,7 @@ def fetch(a):
         info = info or extract(yt_dlp, a, url)
     except Exception as e:  # noqa: BLE001 - any yt-dlp failure is reported to the daemon
         fail(clock_wrong(e) or bot_check(e) or f'extract: {e}')
-    plan = plan_stream(a, yt_dlp, url, yv, info) if a.stream else None
-    if a.video_only and not plan:
-        fail('video: cannot stream it again from there')   # (a restart: ytd.js plays on without the picture)
-    if plan and looked_up:
+    if a.stream and looked_up:
         # this lookup, for a fetch that starts again at another point (a seek, a dropped link): --info, no 2.5 s lookup
         tmp = os.path.join(a.dir, 'stream-info.json.tmp')
         with open(tmp, 'w') as f:
@@ -2134,8 +2188,15 @@ def fetch(a):
         except BaseException as e:  # noqa: BLE001
             fail(f'audio: {ya.params["logger"].last or e}')
 
+    # BCS 0.5.22: the sound's download starts now, beside the reading of the video's index (it waited for it before)
+    ta = threading.Thread(target=audio, daemon=True)
+    if not a.video_only:
+        ta.start()
+    plan = plan_stream(a, yt_dlp, url, yv, info) if a.stream else None
+    if a.video_only and not plan:
+        fail('video: cannot stream it again from there')   # (a restart: ytd.js plays on without the picture)
     if plan:
-        return fetch_stream(a, meta, plan, audio, done_a)
+        return fetch_stream(a, meta, plan, None if a.video_only else ta, done_a)
 
     rfd, wfd = os.pipe()
     sys.stdout = io.TextIOWrapper(os.fdopen(wfd, 'wb'))  # yt-dlp writes outtmpl '-' to sys.stdout.buffer
@@ -2147,9 +2208,7 @@ def fetch(a):
             fail(f'video: {yv.params["logger"].last or e}')
         sys.stdout.buffer.close()
 
-    ta = threading.Thread(target=audio, daemon=True)
     tv = threading.Thread(target=video, daemon=True)
-    ta.start()
     tv.start()
     tick_v, dur_ms = Throttle(), (meta['duration_s'] or 0) * 1000
 
