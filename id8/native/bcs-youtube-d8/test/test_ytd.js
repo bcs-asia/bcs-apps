@@ -1981,6 +1981,89 @@ async function main() {
         fs.rmSync(path.join(cache, 'AudioDown01'), { recursive: true, force: true });
     });
 
+    // ---- send_logs (BCS 0.6.0) through the real fetch helper to a fake relay
+    await t('send_logs: one report to the relay, its code back; nothing private in it; the button signals and the diagnostics in it; the errors', async () => {
+        const relay = { mode: 200, got: [] };
+        const srv = require('http').createServer((req, res) => {
+            let b = '';
+            req.on('data', (x) => { b += x; });
+            req.on('end', () => {
+                relay.got.push({ url: req.url, method: req.method, body: JSON.parse(b) });
+                if (relay.mode === 'hang') return;
+                res.writeHead(relay.mode === 'bad' ? 200 : relay.mode); res.end(JSON.stringify({ id: relay.mode === 'bad' ? '<b>no</b>' : 'ABC123' }));
+            });
+        });
+        await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+        const root = path.join(tmp, 'rep'), rc = path.join(root, 'cache'), rs = path.join(root, 'state'), etc = path.join(root, 'etc');
+        [root, rc, rs, etc].forEach((x) => fs.mkdirSync(x));
+        fs.writeFileSync(path.join(etc, 'os-release'), 'NAME="MGU"\nVERSION="22w45"\n');
+        fs.writeFileSync(path.join(rs, 'account.json'), JSON.stringify({ cid: '777-fake.apps', sec: 'FaKeSeCrEt99', access: 'ya29.FAKE-ACCESS', refresh: '1//FAKEREFRESH0123456789abcd' }));
+        fs.mkdirSync(path.join(rc, 'KnownVid001'));
+        fs.writeFileSync(path.join(rc, 'KnownVid001', 'meta.json'), JSON.stringify({ title: 'My Secret Holiday Video', channel: 'Private Channel Name' }));
+        fs.writeFileSync(path.join(rc, 'positions.json'), JSON.stringify({ PosVideo002: { ms: 1, total: 9, title: 'Another Watched Title', channel: 'Some Other Channel', at: 1 } }));
+        fs.writeFileSync(path.join(root, 'ytdec.log'), Array.from({ length: 400 }, (_, i) => 'ytdec line ' + i + ' ' + rc + '/KnownVid001').join('\n') + '\n');
+        const cat = path.join(root, 'cat.json');
+        fs.writeFileSync(cat, JSON.stringify({ interfaces: { 'de.bmw.x.CenterStack': { fields: { statusPushButtonSkip: { schema: { t: 'Enum', e: { TASTE_SKIP_MINUS_RECHTS_BETAETIGT: 1 } } }, statusVolume: {} } }, 'de.bmw.x.Tuner': { fields: { band: {} } } } }));
+        const revs = [];
+        const dr = new Daemon({ someip: someip, srcGen: srcGen, cacheDir: rc, logDir: root, stateDir: rs, accountFile: path.join(rs, 'account.json'), etcDir: etc, catalogs: [cat, path.join(root, 'none.json')],
+            noSetuid: true, reportTimeoutMs: 500, reportUrl: 'http://127.0.0.1:' + srv.address().port, log() {},
+            ytRequest: (m, u, h, b, ms) => new Promise((yes, no) => {
+                const q = require('http').request(Object.assign(require('url').parse(u), { method: m, headers: h }), (r) => { let x = ''; r.on('data', (y) => { x += y; }); r.on('end', () => yes({ status: r.statusCode, body: x })); });
+                q.setTimeout(ms, () => { q.abort(); no(new Error('timeout')); }); q.on('error', no); q.end(JSON.stringify(b));
+            }) });
+        assert.strictEqual(new Daemon({}).opts.reportUrl, 'https://bcs-logs.bcs-asia.workers.dev', 'BCS\'s own relay, no other');
+        dr.emit = (o) => { if (/^logs_/.test(o.ev)) revs.push(o); };
+        dr.account.pending = { device: 'DEVICE-CODE-777', code: 'USR-CDE-XYZ', timer: null };
+        dr.onLine(JSON.stringify({ cmd: 'prefetch', id: 'SeenThumb03' }));
+        dr.onLine(JSON.stringify({ cmd: 'nothing', id: { a: 1 } }));   // (an odd id: ignored)
+        ['sign-in FaKeSeCrEt99 ya29.FAKE-ACCESS 1//FAKEREFRESH0123456789abcd DEVICE-CODE-777 USR-CDE-XYZ', 'fetch KnownVid001: ERROR: [youtube] KnownVid001: gone',
+            'thumb UnknownId04: timeout', 'meta My Secret Holiday Video by Private Channel Name; Another Watched Title, PosVideo002 SeenThumb03',
+            'ytfetch: GET https://rr3---sn-abc.googlevideo.com/videoplayback?ip=81.82.83.84&sig=XYZ', 'mail someone.private@example.com vin WBA12345678901234 at 81.82.83.84', 'sound: way 3 plays'].forEach((l) => dr.log(l));
+        const send = async () => { revs.length = 0; await dr.sendLogs('1.3.0'); assert.strictEqual(revs.length, 1); return revs[0]; };
+        assert.deepStrictEqual(await send(), { ev: 'logs_sent', id: 'ABC123' });
+        const g = relay.got.pop(), log = g.body.log;
+        assert.deepStrictEqual([g.method, g.url, g.body.app, g.body.service, g.body.os], ['POST', '/v1/report', '1.3.0', require('../ytd.js').VERSION, 'NAME="MGU"\nVERSION="22w45"']);
+        ['FaKeSeCrEt99', 'FAKE-ACCESS', 'FAKEREFRESH', 'DEVICE-CODE-777', 'USR-CDE-XYZ', 'KnownVid001', 'PosVideo002', 'SeenThumb03', 'UnknownId04', 'My Secret', 'Private Channel', 'Another Watched',
+            '81.82.83.84', 'sig=XYZ', 'videoplayback', 'someone.private', 'WBA12345678901234'].forEach((x) => assert.ok(log.indexOf(x) < 0, x + ' left the car'));
+        assert.ok(/de\.bmw\.x\.CenterStack\.statusPushButtonSkip \(fields\): TASTE_SKIP_MINUS_RECHTS_BETAETIGT\n/.test(log), log.slice(-3000));
+        assert.ok(log.indexOf(path.join(root, 'none.json') + ': not there') >= 0 && !/statusVolume|Tuner\.band/.test(log), 'the skip buttons only');
+        assert.ok(/sound: way 3 plays/.test(log) && /--- diagnostics\nBCS YouTube service /.test(log) && /\nytdec line 399 /.test(log) && !/ytdec line 99 /.test(log), 'the log, the diagnostics, ytdec\'s last 300 lines');
+        // the errors, each once; never two at once
+        for (const x of [[410, 'closed'], [429, 'busy'], [500, 'failed'], ['bad', 'failed'], ['hang', 'offline']]) { relay.mode = x[0]; assert.deepStrictEqual(await send(), { ev: 'logs_error', msg: x[1] }, String(x[0])); }
+        relay.mode = 200; relay.got.length = 0; revs.length = 0;
+        await Promise.all([dr.sendLogs('1.3.0'), dr.sendLogs('1.3.0')]);
+        assert.strictEqual(relay.got.length, 1, 'one at a time');
+        // capped: the newest lines stay
+        for (let i = 0; i < 2000; i++) dr.log('long ' + i + ' ' + 'x y '.repeat(60));
+        assert.strictEqual(dr.ring.length, 1500);
+        await send();
+        const big = relay.got.pop().body.log;
+        assert.ok(Buffer.byteLength(big) <= 190 * 1024 && big.indexOf('long 1999 ') > 0, 'capped: ' + big.length);
+        // diagnostics that hang do not hold the report
+        dr.diagLines = () => new Promise(() => {}); dr.opts.reportDiagMs = 100;
+        assert.strictEqual((await send()).ev, 'logs_sent');
+        srv.closeAllConnections && srv.closeAllConnections(); srv.close();
+        await dr.close();
+    });
+
+    await t('a resume asks the fetcher for an audio head that holds the resume point; a play from the start does not', async () => {
+        d.opts.resume = true;
+        for (const x of [[700000, true], [0, false]]) {
+            fs.writeFileSync(ctl, 'done');
+            try { fs.unlinkSync(ctl + '.log'); } catch (e) { /* none */ }
+            const id = x[1] ? 'ResumeVid01' : 'ResumeVid02';
+            c.clear();
+            c.send({ cmd: 'play', id: id, rect: '1280x720', at: x[0] });
+            await c.waitFor((e) => e.ev === 'state' && e.state === 'playing');
+            const argv = JSON.parse(fs.readFileSync(ctl + '.log', 'utf8')).argv, i = argv.indexOf('--start-ms');
+            assert.deepStrictEqual(i < 0 ? null : argv[i + 1], x[1] ? '700000' : null);
+            assert.strictEqual(argv[argv.length - 2], id);
+            c.send({ cmd: 'stop' });
+            await c.waitFor((e) => e.ev === 'state' && e.state === 'idle');
+        }
+        d.opts.resume = false;
+    });
+
     c.destroy();
     await d.close();
     console.log(results.join('\n'));

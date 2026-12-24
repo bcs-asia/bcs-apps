@@ -109,6 +109,7 @@ class Model {
         this.chans = null;           // the subscribed channels: {items:[{id,title,handle}], loading, error, t}
         this.chan = null;            // the channel page shown: {id, title, items, shelves, loading, error, t}
         this.diag = null;            // the service's diagnostics, once asked: {lines, version, ready, t} (askDiag)
+        this.logs = null;            // a log report: {state: confirm|sending|sent|error, code (sent), msg (error), t}
         this.note = null;            // what the service says it is doing while a play prepares (its 'note' events)
         this.snd = null;             // iDrive 8: the way to sound the service found by trying: {route, name, kept, silent}
         this.rev = 0;                // bumped on every change the screens show
@@ -120,6 +121,7 @@ class Model {
         this.connected = on;
         if (on) { this.send({ cmd: 'status' }); this.send({ cmd: 'auth_status' }); this.send({ cmd: 'positions' }); this.videoOn = null; this._video(); } else {
             this.searching = false; this.state = 'idle'; this.pending.clear();
+            if (this.logs && this.logs.state === 'sending') this.logs = { state: 'error', msg: 'failed' };
             this.auth = { state: 'unknown', code: null, url: null, msg: null };
             Object.keys(this.feeds).forEach((w) => { this.feeds[w].loading = false; });
             this.playlists = null; this.playlist = null;
@@ -219,6 +221,12 @@ class Model {
             if (typeof m.total === 'number') this.total = m.total;
         } else if (m.ev === 'diag') {
             this.diag = { lines: Array.isArray(m.lines) ? m.lines.map(String) : [], version: m.version || null, ready: m.ready, t: Date.now() };
+        } else if (m.ev === 'logs_sent' || m.ev === 'logs_error') {
+            if (!this.logs || this.logs.state !== 'sending') return;
+            this.logs = m.ev === 'logs_sent' && /^[A-Za-z0-9]{4,16}$/.test(String(m.id)) ? { state: 'sent', code: String(m.id) }
+                : { state: 'error', msg: ['closed', 'busy', 'offline'].indexOf(m.msg) >= 0 ? m.msg : 'failed' };
+        } else if (m.ev === 'error' && m.msg === 'unknown cmd send_logs') {
+            if (this.logs && this.logs.state === 'sending') this.logs = { state: 'error', msg: 'old' };   // a service older than send_logs
         } else if (m.ev === 'error' && m.msg === 'unknown cmd diag') {
             // a service older than its Diagnostics page: say what to do, nothing is wrong with playback
             this.diag = { lines: ['This BCS TUBE service is older than the app and has no diagnostics.', 'Update "BCS TUBE service" in the Store (Tools), then open this page again.'], version: null, ready: null, t: Date.now() };
@@ -255,6 +263,21 @@ class Model {
         return c ? String(c[1]) : null;
     }
     /** a stream lookup ahead of a likely play (the daemon skips cached and fresh ones) */
+    /** the log report: asked first (askLogs), then sent with this app's version; never two at once */
+    askLogs() { if (this.logs && this.logs.state === 'sending') return; this.logs = { state: 'confirm' }; this._changed(); }
+    sendLogs(app) {
+        if (this.logs && this.logs.state === 'sending') return false;
+        const sent = this.send({ cmd: 'send_logs', app });
+        this.logs = sent ? { state: 'sending', t: Date.now() } : { state: 'error', msg: 'service' };
+        this._changed();
+        return sent;
+    }
+    /** a report with no answer after ms: failed, never "Sending..." for ever */
+    checkLogs(now, ms) {
+        if (!this.logs || this.logs.state !== 'sending' || now - this.logs.t < ms) return;
+        this.logs = { state: 'error', msg: 'failed' };
+        this._changed();
+    }
     /** ask the service for its diagnostics (model.diag once it answers) */
     askDiag() { return this.send({ cmd: 'diag' }); }
     /** the driver hears nothing: the service leaves the way it plays through out and goes on with the next */

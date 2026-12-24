@@ -21,3 +21,12 @@ BCS YouTube 1.0.4 (iDrive 8), 2026-12-12:
 - Own service id: bcs-youtube-d8 (unit bcs-youtube-d8.service, socket /run/bcs-youtube-d8, state
   /var/opt/bcs-youtube-d8), so it never clashes with the iDrive 7 service bcs-youtube-d in one source.
 - Own Node.js: bcs-node22 (tools/bcs-node22, the same Node.js 22.23.4 binary), not RideTube's / BeeMTube's jap-node22.
+
+BCS TUBE 1.3.0 (iDrive 8), service bcs-youtube-d8 0.6.0, 2026-12-24:
+- Send logs (Settings, and Diagnostics): asks first, sends one report to BCS's relay (bcs-logs.bcs-asia.workers.dev), shows its
+  code. Account, titles, ids, links, chassis number, e-mail and IP addresses are taken out on the car (logs.js, the iDrive 7
+  service's redaction). In it: the service's log, ytdec's, the Diagnostics page.
+- The report lists the skip button signals the car's interface catalog names (read from the file when a report is sent; nothing is asked of the
+  car), for the previous / next buttons in a later version. The buttons do not work yet.
+- Resume is faster: the first sound fetched holds the resume point (ytfetch --start-ms; before, the player waited for the whole sound).
+- Not tested on a car. Released to customers on the owner's decision, to collect logs.
