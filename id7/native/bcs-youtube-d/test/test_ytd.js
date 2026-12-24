@@ -1607,6 +1607,40 @@ async function main() {
         assert.strictEqual((await x.thumbData('PICTURE000z'))[0], 5);
         assert.deepStrictEqual(runs(), ['--serve', '--serve', 'PICTURE000z']);
     });
+    await t('keys: the owner\'s car: CenterStack.statusPushButtonSkip, TASTE_SKIP_MINUS_RECHTS_BETAETIGT; named in the catalog or not, let go or not', async () => {
+        const C = 'de.bmw.any.CenterStack', M = 'statusPushButtonSkip', R = 'TASTE_SKIP_MINUS_RECHTS_BETAETIGT', L = 'TASTE_SKIP_MINUS_LINKS_BETAETIGT';
+        const run = async (name, e, kind) => {
+            const kd = path.join(tmp, name); fs.mkdirSync(kd);
+            const db = { interfaces: {}, instanceIDs: {} };
+            for (let i = 0; i < 10; i++) { const n = 'de.bmw.controlelements.A' + i; db.interfaces[n] = { name: n, fields: { skipX: {} }, events: {} }; db.instanceIDs[n] = { 1: 1 }; }
+            db.interfaces[C] = { name: 'C', fields: {}, events: {} };
+            db.interfaces[C][kind][M] = { schema: { t: 'Struct', e: [e ? { n: M, t: 'Enum', w: 1, e: e } : { n: M, t: 'UInt8' }] } };
+            db.instanceIDs[C] = { 1: 1 };
+            const cat = path.join(kd, 'cat.json'), gen = path.join(kd, 'gen.js'); fs.writeFileSync(cat, JSON.stringify(db));
+            fs.writeFileSync(gen, 'exports.load = () => ({ generate: (db, m) => { const o = {}; Object.keys(m.proxies).forEach((n) => { o[n] = Object.assign({ instances: db.instanceIDs[n] }, db.interfaces[n]); }); return o; } });');
+            let on = null; const evs = [];
+            const x = new Daemon({ catalog: cat, oapgen: gen, stateDir: path.join(kd, 'state'), cacheDir: path.join(kd, 'cache'), accountFile: path.join(kd, 'state', 'a.json'), noSetuid: true, log: () => {},
+                someip: { buildProxy: async (desc) => ({ init: async () => {}, subscribe: (s) => { if (desc.name === 'C') on = s.onReceive; } }) } });
+            x.emit = (o) => evs.push(o.dir);
+            await x.keysStart(); x.keysAt = 0;
+            assert.ok(on, name + ': listened to, past ten other interfaces');
+            return { x, evs, say: (v) => on({ [M]: v }) };
+        };
+        const e = { KEINE_AKTION: 0, [L]: 1, [R]: 2, TASTE_SKIP_MINUS_RECHTS_NICHT_BETAETIGT: 3 };
+        for (const [name, en, kind] of [['cs1', e, 'fields'], ['cs2', null, 'events']]) {
+            const c = await run(name, en, kind);
+            c.say('KEINE_AKTION'); c.evs.length = 0;
+            c.say(R); await sleep(200); assert.deepStrictEqual(c.evs, ['next'], name + ': held until let go');
+            c.say('TASTE_SKIP_MINUS_RECHTS_NICHT_BETAETIGT'); c.say(L); c.say('KEINE_AKTION');
+            assert.deepStrictEqual(c.evs, ['next', null, 'prev', null], name);
+            if (en) { c.say(2); c.say(0); assert.deepStrictEqual(c.evs.slice(4), ['next', null], 'as numbers'); }
+            await c.x.close();
+        }
+        const c = await run('cs3', null, 'events');
+        c.say(R); await sleep(200); c.say(R); await sleep(200);
+        assert.deepStrictEqual(c.evs, ['next', null, 'next', null], 'never let go: two taps');
+        await c.x.close();
+    });
     await t('keys: the catalog\'s skip buttons found, listened to, never sent to; a press and its release said once; the first value is not a press', async () => {
         const kd = path.join(tmp, 'keys'); fs.mkdirSync(kd);
         const en = (e) => ({ schema: { t: 'Struct', e: [{ n: 'button', t: 'Enum', w: 1, e: e }, { n: 'seq', t: 'UInt8' }] } });
