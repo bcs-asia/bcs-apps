@@ -26,7 +26,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.22';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.24';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-17';
@@ -1313,12 +1313,16 @@ Audio.prototype.init = async function () {
 // and cars differ. So the car's own catalog is asked which of its control elements carry a skip button: every member of
 // a control element interface whose description names one (KEY_WORDS). They are only listened to, nothing is ever
 // sent. What was found goes to the log and the log reports (`keys: ...`), so a car where it still fails says why.
-const KEY_IFACE = /controlelements|ControllerElements|PushButton|HardKey|KeyPanel|ControlPanel|OperatingUnit|OperatingFacility|OperatingPanel/i;
+const KEY_IFACE = /controlelements|CenterStack|ControllerElements|PushButton|HardKey|KeyPanel|ControlPanel|OperatingUnit|OperatingFacility|OperatingPanel/i;
 const KEY_WORDS = /SUCHLAUF|SEARCH_?SWITCH|SKIP|AUTOMATIC_?TUNING|TITEL_?SPRUNG|TRACK_?(NEXT|PREV)|(NEXT|PREV(IOUS)?)_?TRACK/i;
-const KEY_NEXT = /AUFWAERTS|SKIP_?(RECHTS|RIGHT|FORWARD|FWD|NEXT|UP)|VORWAERTS|(^|_)NEXT(_|$)|SEARCH_?UP/i;
-const KEY_PREV = /ABWAERTS|SKIP_?(LINKS|LEFT|BACK|REVERSE|PREV|DOWN)|RUECKWAERTS|(^|_)PREV(IOUS)?(_|$)|SEARCH_?DOWN/i;
+const KEY_NEXT = /AUFWAERTS|SKIP_?(?:PLUS_|MINUS_)?(RECHTS|RIGHT|FORWARD|FWD|NEXT|UP)|VORWAERTS|(^|_)NEXT(_|$)|SEARCH_?UP/i;
+const KEY_PREV = /ABWAERTS|SKIP_?(?:PLUS_|MINUS_)?(LINKS|LEFT|BACK|REVERSE|PREV|DOWN)|RUECKWAERTS|(^|_)PREV(IOUS)?(_|$)|SEARCH_?DOWN/i;
 const KEY_IFACE_MAX = 8;
-const keyDir = (name) => (KEY_NEXT.test(name) ? (KEY_PREV.test(name) ? null : 'next') : KEY_PREV.test(name) ? 'prev' : null);
+// the signal the owner's car showed (1.0.19's test page, 2026-12-23): CenterStack/1.statusPushButtonSkip.statusPushButtonSkip =
+// TASTE_SKIP_MINUS_RECHTS_BETAETIGT (LINKS: previous, KEINE_AKTION: let go). Listened to even where the catalog's description names no direction
+const KEY_KNOWN = /(^|\.)CenterStack\.statusPushButtonSkip$/;
+const KEY_OFF = /(NICHT|NOT|KEINE?|UN)_?(BETAETIGT|GEDRUECKT|PRESSED)|RELEASED|LOSGELASSEN/i;   // ..._RECHTS_NICHT_BETAETIGT: let go
+const keyDir = (name) => (KEY_OFF.test(name) ? null : KEY_NEXT.test(name) ? (KEY_PREV.test(name) ? null : 'next') : KEY_PREV.test(name) ? 'prev' : null);
 // the catalog -> {interface: [members]} that carry a skip button; `sees`: other interfaces that name one (log only)
 function keyMembers(db) {
     const ifs = db.interfaces || {}, found = {}, sees = [];
@@ -1364,11 +1368,21 @@ function keyValue(v, enums) {
     });
     return said;
 }
+// a known button whose description names no direction: the names its value carries
+function keyNamed(v) {
+    let said;
+    const walk = (x, d) => {
+        if (typeof x === 'string') { const k = keyValue(x, [{ path: [], names: {} }]); if (k || said === undefined) said = k; } else if (x && typeof x === 'object' && d < 4) Object.keys(x).forEach((n) => walk(x[n], d + 1));
+    };
+    walk(v, 0);
+    return said;
+}
 // ytd.js --keys-gen <catalog> <out.json> <oapgen.js>: found and their descriptions (as --someip-gen)
 function keysGen(catalog, out, oapgen) {
     const r = { descs: {}, members: {}, sees: [] };
     try {
-        const db = JSON.parse(fs.readFileSync(catalog, 'utf8')), k = keyMembers(db), names = Object.keys(k.found).slice(0, KEY_IFACE_MAX);
+        const db = JSON.parse(fs.readFileSync(catalog, 'utf8')), k = keyMembers(db), known = (n) => (k.found[n].some((m) => KEY_KNOWN.test(n + '.' + m[0])) ? 0 : 1),
+            names = Object.keys(k.found).sort((a, b) => known(a) - known(b)).slice(0, KEY_IFACE_MAX);   // (the known one is never cut off)
         r.sees = k.sees;
         names.forEach((n) => {
             // each on its own: one the generator refuses does not take the others with it
@@ -1424,9 +1438,9 @@ Daemon.prototype.keysStart = async function () {
                 const on = [];
                 r.members[n].forEach((m) => {
                     const def = (d.fields && d.fields[m]) || (d.events && d.events[m]), enums = def ? keyEnums(def.schema) : [];
-                    if (!enums.length) return;
+                    if (!enums.length && !KEY_KNOWN.test(n + '.' + m)) return;
                     const src = short + '/' + inst + '.' + m;
-                    const sub = p.subscribe({ name: m, onReceive: (v) => { try { this.onKey(src, keyValue(v, enums)); } catch (e) { this.log('keys: ' + e.message); } } });
+                    const sub = p.subscribe({ name: m, onReceive: (v) => { try { this.onKey(src, enums.length ? keyValue(v, enums) : keyNamed(v)); } catch (e) { this.log('keys: ' + e.message); } } });
                     if (sub && typeof sub.catch === 'function') sub.catch((e) => this.keysSay(src + ': ' + (e && e.message || e)));
                     on.push(m);
                 });
@@ -1436,11 +1450,13 @@ Daemon.prototype.keysStart = async function () {
     }
     return undefined;
 };
-const KEYS_VER = 1;
+const KEYS_VER = 2;
 // a button's change: to the app (`key` {dir: 'next' | 'prev' | null, src}). The first value of a member is where it is,
 // not a press
 Daemon.prototype.onKey = function (src, dir) {
     const k = this.keyAt || (this.keyAt = {});
+    const rested = this.keyRest || (this.keyRest = {});
+    if (dir === null) rested[src] = true;
     if (dir === undefined || k[src] === dir) return;
     const first = !(src in k);
     k[src] = dir;
@@ -1448,7 +1464,11 @@ Daemon.prototype.onKey = function (src, dir) {
     if (first && Date.now() - (this.keysAt || 0) < 3000) return;   // (the value read at the subscription)
     this.log('key ' + src + ': ' + (dir || 'released'));
     this.emit({ ev: 'key', dir: dir, src: src });
+    // a car that has never said "let go" for this button: a press is a tap, or the app would take it for a long hold
+    if (dir && !rested[src]) setTimeout(() => { if (!rested[src] && k[src] === dir && !this.closed) this.keyTap(src); }, KEY_TAP_MS);
 };
+Daemon.prototype.keyTap = function (src) { this.keyAt[src] = null; this.emit({ ev: 'key', dir: null, src: src }); };
+const KEY_TAP_MS = 120;
 Daemon.prototype.keysClose = function () {
     (this.keyProxies || []).forEach((p) => { try { const x = p.shutdown && p.shutdown(); if (x && x.catch) x.catch(() => {}); } catch (e) { /* gone */ } });
     this.keyProxies = [];

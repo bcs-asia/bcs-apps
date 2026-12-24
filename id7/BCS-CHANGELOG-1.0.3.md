@@ -157,3 +157,12 @@ BCS TUBE 1.0.18 (iDrive 7), service bcs-youtube-d 0.5.22 (unchanged), 2026-12-22
   and nothing searched again; from another page the Search page opens at its top too. Back from a video still lands
   where the list was left.
 - Not tested on a car.
+
+BCS TUBE 1.0.20 (iDrive 7), service bcs-youtube-d 0.5.24, 2026-12-23:
+- The car's next / previous buttons work without any setting. 1.0.19 (test only, never public) had a page to find the signal;
+  the owner's car showed CenterStack.statusPushButtonSkip = TASTE_SKIP_MINUS_RECHTS_BETAETIGT for next. The search did not
+  know the "MINUS" in that name. It is built in now, with LINKS as previous. Still only listened to, nothing is sent.
+- A car that never says a button was let go: a press counts as a tap, not as a long hold.
+- 1.0.19's page, its texts and its teaching code are not in this version.
+- Names from the car's log report XJAU9C4Y: RECHTS next, LINKS previous, KEINE_AKTION let go; the same signal for all four
+  buttons taught (steering wheel and centre panel). This build itself was not tested on a car.
