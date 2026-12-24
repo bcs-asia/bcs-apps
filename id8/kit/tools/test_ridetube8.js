@@ -366,11 +366,11 @@ async function main() {
     if (target('ov:back').w > 1000) { await tapTarget(target('ov:back')); await hu.loopFn(); }
     await tapTarget(target('ov:back'));
     await hu.loopFn();
-    // the card offers "Sound: start over" then (its third action from the left)
+    // the card offers "Sound: start over" then (its fourth action from the left)
     await tapTarget(target('rail:more'));
     disp._paintSheet();
-    assert.strictEqual(disp.sheetTargets.length, 5, 'Close and four actions');
-    await tapTarget(disp.sheetTargets.slice(1).sort((x, y) => x.x - y.x)[2]);
+    assert.strictEqual(disp.sheetTargets.length, 6, 'Close and five actions');
+    await tapTarget(disp.sheetTargets.slice(1).sort((x, y) => x.x - y.x)[3]);
     await until(() => d.cmds('soundreset').length === 1, 1000, 'start over is sent');
     assert.ok(!disp.sheet, 'the card closed');
     // (a service that plays the iDrive 7 way says no such thing: the card is as before)
@@ -487,15 +487,41 @@ async function main() {
     d.send({ ev: 'error', msg: 'unknown cmd diag' });
     await until(() => (disp._paintSheet(), /older than the app/.test(disp.sheet.laid.rows[2].s)), 1000, 'an older service is said');
     assert.strictEqual(hu.model ? hu.model.error : null, null);
+    // Diagnostics > Send logs (BCS 1.3.0): asked first, nothing sent before Send; the code; why not; one at a time
+    await tapTarget(top()[4]);
+    disp._paintSheet();
+    const said = () => { disp._paintSheet(); return disp.sheet.laid.rows.map((r) => r.s).join(' '); };
+    assert.ok(disp.sheet.title === 'Send logs' && /Nothing is sent until you press Send\./.test(said()), said());
+    assert.strictEqual(disp.sheet.pages, 1, 'on one page');
+    assert.strictEqual(d.cmds('send_logs').length, 0, 'nothing sent yet');
+    snap('logs-ask');
+    await tapTarget(top()[3]);                     // Send
+    await until(() => d.cmds('send_logs').length === 1, 1000, 'sent on Send');
+    assert.ok(/^\d+\.\d+\.\d+$/.test(d.cmds('send_logs')[0].app), 'with the app\'s version');
+    assert.ok(/Sending/.test(said()));
+    assert.strictEqual(top().length, 3, 'no second Send while it is sent');
+    d.send({ ev: 'logs_error', msg: 'offline' });
+    await until(() => /no internet/.test(said()), 1000, 'why it was not sent');
+    await tapTarget(top()[3]);
+    await until(() => d.cmds('send_logs').length === 2, 1000, 'sent again');
+    d.send({ ev: 'logs_sent', id: 'XJAU9C4Y' });
+    await until(() => /Your code is XJAU9C4Y/.test(said()), 1000, 'the code');
+    snap('logs-sent');
+    console.log('ok   Send logs: asked first, the code, why not');
     await tapTarget(top()[0]);                     // Close
     assert.ok(!disp.sheet, 'closed');
     console.log('ok   Settings > Diagnostics: the app\'s lines and the service\'s, wrapped, paged, refreshed');
 
+    d.send({ ev: 'auth', state: 'signed_in' });   // (its longest row of actions: signed in, and the sound found by trying)
+    d.send({ ev: 'state', state: 'idle', snd: { route: 'direct', name: 'x', kept: null, silent: 0 } });
+    await sleep(100);
+    await hu.loopFn();
     await tapTarget(target('rail:more'));
     disp._paintSheet();
     // signed in the card has more actions (Playlists, Watch history, Liked videos): Settings is the last, on the right
     const cardActs = disp.sheetTargets.slice(1).sort((a, b) => a.x - b.x);
-    assert.ok(cardActs.every((t, i) => t.x >= 40 && (!i || t.x >= cardActs[i - 1].x + cardActs[i - 1].w)), 'the actions fit the card, none over another');
+    assert.ok(cardActs.every((t, i) => t.x >= 40 && (!i || t.x >= cardActs[i - 1].x + cardActs[i - 1].w)), 'the actions fit the card, none over another: ' + JSON.stringify(cardActs.map((t) => [t.x, t.w])));
+    assert.strictEqual(cardActs.length, 8);
     snap('settings-card-actions');
     await tapTarget(cardActs[cardActs.length - 1]);   // Settings
     assert.ok(disp.sheet && disp.sheet.settings !== true && disp.sheet.title === 'Settings' && typeof disp.sheet.rows === 'function', 'the settings sheet');

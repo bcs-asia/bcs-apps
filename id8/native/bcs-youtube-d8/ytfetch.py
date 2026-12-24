@@ -737,6 +737,13 @@ def audio_ranged(a, ya, info, meta):
     t0, tick, st = time.monotonic(), Throttle(), {'head': None}
     # one connection until the head: four take the link from the video's start (measured: head 8 s, not 18 s)
     gate = threading.Event()
+    # BCS: a resume (--start-ms) needs the head to hold the resume point: the player seeks there at once, and a
+    # head that ends before it stalls the seek until the whole file is in. All connections from the start then
+    resume_ms = max(0, int(getattr(a, 'start_ms', 0) or 0))
+    if resume_ms and dur_ms and resume_ms >= dur_ms - HEAD_MIN_MS:
+        resume_ms = 0
+    if resume_ms:
+        gate.set()
 
     def on_chunk(prefix, done):
         if prefix >= total:
@@ -746,7 +753,7 @@ def audio_ranged(a, ya, info, meta):
         if st['head'] is not None or not prefix or prefix >= total:
             return
         rate = done / max(time.monotonic() - t0, 0.1)
-        need = max(HEAD_MIN_MS, 1500 * (total - done) / rate)
+        need = resume_ms + max(HEAD_MIN_MS, 1500 * (total - done) / rate)
         try:
             r = flatten_m4a(src, head_part, limit=prefix)
         except (ValueError, struct.error, OSError) as e:
@@ -996,6 +1003,7 @@ def main(argv=None):
     ap.add_argument('--pyz')
     ap.add_argument('--uid', type=int)
     ap.add_argument('--info')
+    ap.add_argument('--start-ms', type=int, default=0, help='fetch: a resume - the audio head holds this point (BCS)')
     a = ap.parse_args(argv)
     if a.cmd == 'check':
         return check(a)

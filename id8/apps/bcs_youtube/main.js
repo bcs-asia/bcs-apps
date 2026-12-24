@@ -290,13 +290,39 @@ mgu.run({
                         } }
                         : { label: 'Sign in', run: () => { show('home'); model.authStart(true); return 'close'; } },
                     { label: 'Diagnostics', run: () => { openDiag(); return null; } },
+                    { label: 'Send logs', run: () => { openLogs(); return null; } },
                 ].concat(signedIn() ? [{ label: 'Playlists', run: () => { show('playlists'); return 'close'; } }, { label: 'Watch history', run: () => { show('hist'); return 'close'; } }, { label: 'Liked videos', run: () => { show('liked'); return 'close'; } }] : [], model.snd ? [{ label: 'Sound: start over', run: () => { model.soundReset(); return 'close'; } }] : [], [
                     { label: 'Settings', primary: true, run: () => { ctx.sheet(listSheet(settings, null, { version: mgu.SPEC.version })); return null; } },
                 ]),
             }));
         }
+        // Settings > Send logs: says what is sent and asks; then the code BCS finds the report by, or why it was not sent
+        const LOGS_MS = 60000;   // (the service answers within 16 s of reading and 31 s of sending)
+        const LOGS_ERR = { closed: 'BCS is not taking logs right now.', busy: 'Too many reports from here. Please try again in an hour.',
+            offline: 'The car has no internet. Check the connection, then press Send again.', old: 'Update "BCS TUBE service" in the Store (Tools), then try again.',
+            service: 'The BCS TUBE service is not running. Restart the head unit, then try again.', failed: 'It could not be sent. Please try again.' };
+        let logsMemo = null;
+        function logsLines() {
+            model.checkLogs(Date.now(), LOGS_MS);
+            const l = model.logs || { state: 'confirm' };
+            if (logsMemo && logsMemo.l === l) return logsMemo.lines;
+            const lines = l.state === 'sent' ? ['# Sent. Your code is ' + l.code, 'Give this code to BCS, and say what went wrong.', 'Take a photo of this page, so you have the code.']
+                : l.state === 'sending' ? ['# Sending the logs to BCS...', 'This can take up to a minute.']
+                    : (l.state === 'error' ? ['# Not sent', LOGS_ERR[l.msg] || LOGS_ERR.failed] : ['# Send this car\'s BCS TUBE logs to BCS?'])
+                        .concat(['Use this when something does not work, soon after it happened.',
+                            'Sent: what BCS TUBE did and its errors, the software version, how the car plays sound, and the names of its button signals.',
+                            'Taken out first: your account, video titles, links, chassis number, e-mail and internet address.',
+                            'Nothing is sent until you press Send.']);
+            logsMemo = { l, lines };
+            return lines;
+        }
+        function openLogs() {
+            model.askLogs();
+            ctx.sheet(textSheet({ title: 'Send logs', heading: 'Send logs', lines: logsLines,
+                actions: () => (model.logs && /^(confirm|error)$/.test(model.logs.state) ? [{ label: 'Send', run: () => { model.sendLogs(mgu.SPEC.version); return null; } }] : []) }));
+        }
         // Settings > Diagnostics: what the app and its service say about this head unit, as pages of text to read or
-        // photograph (a car has no log to send). The service's part is asked when the page opens and on Refresh.
+        // photograph. The service's part is asked when the page opens and on Refresh.
         let diagMemo = null;
         function diagLines() {
             const g = ctx.display && ctx.display.gpu, dg = model.diag;
@@ -317,7 +343,7 @@ mgu.run({
             model.diag = null;
             model.askDiag();
             ctx.sheet(textSheet({ title: 'Diagnostics', heading: 'BCS TUBE diagnostics', lines: diagLines,
-                actions: [{ label: 'Refresh', run: () => { model.diag = null; model.askDiag(); return null; } }] }));
+                actions: [{ label: 'Refresh', run: () => { model.diag = null; model.askDiag(); return null; } }, { label: 'Send logs', run: () => { openLogs(); return null; } }] }));
         }
         ui.onClick('BTN_PLAY', () => model.toggle());
         ui.onClick('BTN_RW', () => model.skip(-10000));

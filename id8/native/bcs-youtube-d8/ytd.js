@@ -14,10 +14,15 @@ const https = require('https');
 const crypto = require('crypto');
 const cp = require('child_process');
 const readline = require('readline');
+const logs = require('./logs.js');
 
 // this service's version (component.json's: test_ytd.js checks they agree), told to the app with the diagnostics
-const VERSION = '0.5.7';
+const VERSION = '0.6.0';
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
+// the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go, BCS's own (worker/bcs-logs), which
+// files them in the private repository bcs-asia/bcs-logs. Empty turns sending off
+const REPORT_URL = 'https://bcs-logs.bcs-asia.workers.dev';
+const RING_MAX = 1500, REPORT_MAX = 190 * 1024, OS_MAX = 2048;
 // the audio route on iDrive 7 (measured on the car); state/audio.json overrides them (see Audio.init)
 const SOURCE_ID = 1046, SINK_ID = 1024, MEDIA_INSTANCE = 'OapGenericMedia';
 // where MainApp keeps the SOME/IP interface descriptions: iDrive 7 (oap-mainapp), iDrive 8 (oap-mainapp21)
@@ -44,6 +49,10 @@ function defaults() {
         sock: env.MGU_YT_SOCK || '/run/bcs-youtube-d8/ctl.sock',
         sockGid: 12202, // tm_oap_app
         accountFile: env.MGU_YT_ACCOUNT || '/var/opt/bcs-youtube-d8/state/account.json',
+        reportUrl: env.MGU_YT_REPORT_URL || REPORT_URL,
+        reportTimeoutMs: 30000,
+        reportDiagMs: 6000,  // the diagnostics given this long to join a report
+        keysCmd: [process.execPath, __filename, '--keys'],
         ytRequest: null,     // null: each request in a child as the fetch uid (fetchRequest)
         // the fetch uid's pick (pickFetchUid) and the helper it runs
         stateDir: env.MGU_YT_STATE || '/var/opt/bcs-youtube-d8/state',
@@ -1593,9 +1602,14 @@ function Daemon(o) {
     // the log's last lines are kept for the app's Diagnostics page (diagLines): nobody reads a journal in a car
     const sink = this.opts.log;
     this.recent = [];
+    this.ring = [];          // ... and more of them, whole, for a log report (sendLogs)
+    this.seen = {};          // the video, playlist and channel ids the app sent: a report writes them as tags
+    this.reporting = false;
     this.log = this.opts.log = (m) => {
         this.recent.push(new Date().toISOString().slice(11, 19) + ' ' + String(m).replace(/\s+/g, ' ').slice(0, 240));
         if (this.recent.length > 40) this.recent.shift();
+        this.ring.push(new Date().toISOString() + ' ' + m);
+        if (this.ring.length > RING_MAX) this.ring.shift();
         sink(m);
     };
     this.state = 'idle';
@@ -2426,6 +2440,82 @@ Daemon.prototype.sendDiag = async function () {
     try { lines = await this.diagLines(); } catch (e) { lines = ['The diagnostics failed: ' + errText(e)]; }
     this.emit({ ev: 'diag', version: VERSION, ready: this.audio.diag.ready, lines: lines });
 };
+// ---- send_logs {app}: the log's last lines, ytdec.log's, the diagnostics and the car's button signals, redacted
+// (logs.js), to the log relay as the fetch uid -> logs_sent{id} (the code the user quotes) or
+// logs_error{msg: closed|busy|offline|failed}. Only when the user asks, one at a time
+Daemon.prototype.see = function (kind, id) {
+    if (typeof id !== 'string' || !/^[\w-]{2,64}$/.test(id) || this.seen[id]) return;
+    this.seen[id] = kind;
+    const all = Object.keys(this.seen);
+    if (all.length > 2000) delete this.seen[all[0]];
+};
+// what a report must not carry: the account (the file, and a sign-in under way), titles and ids the service knows
+Daemon.prototype.known = function () {
+    const secrets = [], titles = [], ids = Object.assign({}, this.seen);
+    const walk = (o) => {
+        if (typeof o === 'string' || typeof o === 'number') secrets.push(String(o));
+        else if (o && typeof o === 'object') Object.keys(o).forEach((k) => { if (k !== 'timer') walk(o[k]); });
+    };
+    walk(readJson(this.opts.accountFile));
+    walk(this.account.cred);
+    walk(this.account.pending);
+    const vid = (id) => { if (ID_RE.test(String(id))) ids[id] = 'v'; };
+    const meta = (m) => { [m.title, m.channel].forEach((x) => { if (typeof x === 'string' && x !== m.id) titles.push(x); }); };
+    if (this.cur) { vid(this.cur.id); meta(this.cur); }
+    [this.preparing, this.nextPrefetch, this.extracting && this.extracting.id].forEach(vid);
+    listCache(this.opts.cacheDir).forEach((it) => { vid(it.id); meta(it); });
+    const pos = this.positions();
+    Object.keys(pos).forEach((id) => { vid(id); meta(Object.assign({ id: id }, pos[id])); });
+    list(path.join(this.opts.cacheDir, 'thumbs')).concat(list(path.join(this.opts.cacheDir, 'ytdlp', 'info'))).forEach((n) => vid(n.split('.')[0]));
+    return { secrets: secrets, titles: titles, ids: ids };
+};
+// the skip button signals the car's catalog names, read once (a process of its own)
+Daemon.prototype.keyNames = function () {
+    if (this.keysRead) return Promise.resolve(this.keysRead);
+    const o = this.opts;
+    return new Promise((yes) => {
+        cp.execFile(o.keysCmd[0], o.keysCmd.slice(1).concat(o.catalogs || []), { timeout: 10000, cwd: '/', env: {}, maxBuffer: 256 << 10 }, (e, out) => {
+            let l = null;
+            try { l = JSON.parse(out); } catch (x) { /* said below */ }
+            if (Array.isArray(l)) { this.keysRead = l.map(String); return yes(this.keysRead); }
+            return yes(['not read' + (e ? ': ' + String(e.message).slice(0, 160) : '')]);
+        });
+    });
+};
+Daemon.prototype.report = function (app, diag, keys) {
+    const k = this.known(), salt = crypto.randomBytes(16).toString('hex');
+    const red = (ls) => logs.redactLog(ls.join('\n'), k, salt, this.opts.cacheDir).split('\n');
+    const ytdec = logs.tailLines(path.join(this.opts.logDir, 'ytdec.log'), 300);
+    const log = ['--- ytdec.log, last ' + ytdec.length + ' lines'].concat(ytdec, ['--- car buttons: skip signals its catalog names'], keys,
+        ['--- bcs-youtube-d8 ' + VERSION + (this.opts.id8 ? ' (iDrive 8)' : '') + ', last ' + this.ring.length + ' lines'], this.ring, ['--- diagnostics'], diag);
+    let os = [];
+    try { os = fs.readFileSync(path.join(this.opts.etcDir, 'os-release'), 'utf8').split('\n').filter(Boolean).slice(0, 5); } catch (e) { /* none */ }
+    return { app: /^[\d.]{1,12}$/.test(String(app)) ? String(app) : 'unknown', service: VERSION,
+        os: logs.lastBytes(red(os), OS_MAX).join('\n'), log: logs.lastBytes(red(log), REPORT_MAX).join('\n') };
+};
+Daemon.prototype.sendLogs = async function (app) {
+    if (this.reporting) return undefined;
+    if (!this.opts.reportUrl) { this.log('logs: no report address (sending is off)'); return this.emit({ ev: 'logs_error', msg: 'closed' }); }
+    this.reporting = true;
+    try {
+        const diag = await withTimeout(this.diagLines(), this.opts.reportDiagMs, 'diagnostics').catch((e) => ['not read: ' + errText(e)]);
+        const body = this.report(app, diag, await this.keyNames());
+        this.log('logs: sending ' + body.log.length + ' characters');
+        const r = await this.opts.ytRequest('POST', String(this.opts.reportUrl).replace(/\/+$/, '') + '/v1/report',
+            { 'User-Agent': 'bcs-youtube-d8/' + VERSION }, body, this.opts.reportTimeoutMs);
+        let id = null;
+        try { id = JSON.parse(r.body).id; } catch (e) { /* not JSON */ }
+        if (r.status === 200 && /^[A-Za-z0-9]{4,16}$/.test(String(id))) {
+            this.log('logs: sent');
+            return this.emit({ ev: 'logs_sent', id: String(id) });
+        }
+        this.log('logs: relay ' + r.status);
+        return this.emit({ ev: 'logs_error', msg: r.status === 410 ? 'closed' : r.status === 429 ? 'busy' : 'failed' });
+    } catch (e) {
+        this.log('logs: ' + e.message);
+        return this.emit({ ev: 'logs_error', msg: e.noUid || /timeout|\bE[A-Z]{3,}\b|socket hang up/.test(e.message) ? 'offline' : 'failed' });
+    } finally { this.reporting = false; }
+};
 Daemon.prototype.guard = function (fn) {
     try {
         const r = fn();
@@ -2491,6 +2581,7 @@ Daemon.prototype.onLine = function (line) {
     try { m = JSON.parse(line); } catch (e) { return this.emit({ ev: 'error', msg: 'bad json' }); }
     if (!m || typeof m.cmd !== 'string') return this.emit({ ev: 'error', msg: 'no cmd' });
     this.usedAt = Date.now();
+    if (m.id !== undefined) this.see(/^playlists?$/.test(m.cmd) ? 'p' : m.cmd === 'channel' ? 'c' : 'v', m.id);
     switch (m.cmd) {
     case 'prefetch': return this.prefetch(m.id);
     case 'positions': return this.sendPositions();
@@ -2514,6 +2605,7 @@ Daemon.prototype.onLine = function (line) {
     case 'playlists': return this.account.playlists();
     case 'playlist': return this.account.playlist(m.id);
     case 'diag': return this.sendDiag();
+    case 'send_logs': return this.sendLogs(m.app);
     case 'nosound': return this.noSound();
     case 'soundreset': if (this.audio.sound || this.opts.id8) { this.audio.snd().reset(); this.log('sound: started over (nothing kept, nothing left out)'); } return this.sendState();
     default: return this.emit({ ev: 'error', msg: 'unknown cmd ' + m.cmd });
@@ -2762,7 +2854,10 @@ Daemon.prototype.fetchVideo = function (id, dir) {
         fs.chmodSync(dir, VIDEO_DIR_MODE);
         this.chownFetch(dir);
         const info = this.freshInfo(id) ? ['--info', this.infoFile(id)] : [];
-        const child = this.spawnJob(['fetch', '--cache-dir', this.ytc(), '--height', String(this.cur.height || 720)].concat(info, ['--', id, dir]));
+        // BCS: a resume asks for an audio head that holds the resume point (else the seek waits for the whole file)
+        const startMs = this.startAt > 0 ? Math.floor(this.startAt) : 0;
+        const child = this.spawnJob(['fetch', '--cache-dir', this.ytc(), '--height', String(this.cur.height || 720)].concat(info,
+            startMs > 0 ? ['--start-ms', String(startMs)] : [], ['--', id, dir]));
         this.fetcher = child;
         this.preparing = id;
         this.fetchedMs = 0;
@@ -3149,7 +3244,7 @@ Daemon.prototype.close = async function () {
     if (this.server) this.server.close();
 };
 
-module.exports = { VERSION: VERSION, describeIface: describeIface, carMedia: carMedia, audioInventory: audioInventory, someipPolicies: someipPolicies, qualityHeight: qualityHeight, channelTiles: channelTiles, Daemon: Daemon, Audio: Audio, Account: Account, feedItems: feedItems, isPlayable: isPlayable, feedShelves: feedShelves, ytRequest: ytRequest, uplinkLookup: uplinkLookup, pickFetchUid: pickFetchUid, fetchRequest: fetchRequest, listCache: listCache, pruneCache: pruneCache, isReady: isReady };
+module.exports = { VERSION: VERSION, REPORT_URL: REPORT_URL, describeIface: describeIface, carMedia: carMedia, audioInventory: audioInventory, someipPolicies: someipPolicies, qualityHeight: qualityHeight, channelTiles: channelTiles, Daemon: Daemon, Audio: Audio, Account: Account, feedItems: feedItems, isPlayable: isPlayable, feedShelves: feedShelves, ytRequest: ytRequest, uplinkLookup: uplinkLookup, pickFetchUid: pickFetchUid, fetchRequest: fetchRequest, listCache: listCache, pruneCache: pruneCache, isReady: isReady };
 
 // the uplink's DNS servers (its lease): the system resolver (127.0.0.1) answers no internet names. No
 // lease (uplink down or not installed): the system resolver, as before
@@ -3175,6 +3270,8 @@ if (require.main === module && process.argv[2] === '--fetch') {
         try { q = JSON.parse(input); } catch (e) { return out({ error: 'bad request' }); }
         return ytRequest(q.method, q.url, q.headers, q.body, q.timeoutMs, uplinkLookup()).then(out, (e) => out({ error: e.message }));
     });
+} else if (require.main === module && process.argv[2] === '--keys') {
+    process.stdout.write(JSON.stringify(logs.keysMain(process.argv.slice(3))));
 } else if (require.main === module) {
     const d = new Daemon();
     process.on('uncaughtException', (e) => d.fault(e));
