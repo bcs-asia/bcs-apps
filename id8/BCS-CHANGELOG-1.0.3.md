@@ -30,3 +30,8 @@ BCS TUBE 1.3.0 (iDrive 8), service bcs-youtube-d8 0.6.0, 2026-12-24:
   car), for the previous / next buttons in a later version. The buttons do not work yet.
 - Resume is faster: the first sound fetched holds the resume point (ytfetch --start-ms; before, the player waited for the whole sound).
 - Not tested on a car. Released to customers on the owner's decision, to collect logs.
+
+BCS TUBE 1.3.2 (iDrive 8), service bcs-youtube-d8 0.6.1, 2026-12-25:
+- Works with BCS Updater, which BCS Store has of its own on a car where another Store stays: the lock and the free user ids are read
+  from it when it is there, else from the car's updater as before.
+- Not tested on a car.

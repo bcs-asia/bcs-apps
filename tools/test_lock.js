@@ -70,6 +70,18 @@ async function unit() {
     await until(() => l.lock.why() === 'locked', 2000, 'locked'); await sleep(200); assert.strictEqual(u.conns.length, 1, 'stays on');
     u.say(S.open); await until(() => !l.locked(), 2000, 'open'); await until(() => u.conns.length === 0, 1000, 'let go');
     u.now = S.locked; await until(() => l.locked(), 2000, 'asked again'); assert.deepStrictEqual(said, [true, false, true]); l.stop(); u.srv.close();
+    // two updaters on the car (another Store keeps its own): BCS Updater's word counts; without it, or mute, the car's
+    const D = tmp(), carSock = path.join(D, 'car.sock'), ownSock = path.join(D, 'own.sock'), car = await server(carSock); car.now = S.locked;
+    const two = (dir) => make(dir || tmp(), { socket: carSock, ownSocket: ownSock, againMs: 60, retryMs: 30 });
+    l = two(); l.start(); await until(() => l.lock.why() === 'locked', 2000, 'no BCS Updater: the car\'s'); l.stop();
+    let own = await server(ownSock); own.now = S.open;
+    l = two(); l.start(); await until(() => !l.locked(), 2000, 'BCS Updater\'s word'); const asked = car.total; await sleep(250);
+    assert.strictEqual(car.total, asked, 'the other is not asked'); assert.strictEqual(l.locked(), false);
+    own.srv.close(); own.conns.forEach((c) => c.destroy()); if (!fs.existsSync(ownSock)) fs.writeFileSync(ownSock, '');       // gone, its socket file left behind
+    await until(() => l.lock.why() === 'locked' && l.locked(), 2000, 'gone: the car\'s'); l.stop();
+    try { fs.unlinkSync(ownSock); } catch (e) { /* went with its server */ }
+    own = await server(ownSock); l = two(); l.start();      // takes connections, says nothing
+    await until(() => l.lock.why() === 'locked', 2000, 'mute: the car\'s'); l.stop(); own.srv.close(); car.srv.close();
     console.log('ok   the lock: closed without an activated BCS Store, kept over restarts and without internet (' + process.version + ')');
 }
 

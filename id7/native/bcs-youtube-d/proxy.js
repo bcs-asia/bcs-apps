@@ -15,6 +15,8 @@ const net = require('net');
 const URL = require('url').URL;   // Node 8 has no global URL
 
 const STORE_CONF = '/var/opt/mgu-updater/updater.local.conf';
+const OWN_DIR = '/var/opt/bcs-updater';     // BCS Updater, on a car where another Store keeps its own updater: BCS Store's settings are there
+const storeConf = () => (fs.existsSync(OWN_DIR + '/current') ? OWN_DIR + '/updater.local.conf' : STORE_CONF);
 const CONF_MAX = 64 << 10;
 const KINDS = { 'http:': 'http', 'socks5:': 'socks5', 'socks5h:': 'socks5' };
 const DEFAULT_PORT = { http: 80, socks5: 1080 };
@@ -51,7 +53,7 @@ function parse(text) {
 // The Store's setting: null (none: direct), { proxy } or { error }. Its conf rules: `key = value` lines, # comments,
 // the last line wins. A regular file only (no symlink), capped; a read error other than "no file" is an error.
 function readSetting(file) {
-    file = file || STORE_CONF;
+    file = file || storeConf();
     let text;
     try {
         const st = fs.lstatSync(file);

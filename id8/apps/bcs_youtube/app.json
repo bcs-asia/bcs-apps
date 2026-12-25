@@ -8,7 +8,7 @@
     "maxDiskUsage": 268435456,
     "description": "BCS TUBE by BCS Automotive Solutions. Video in the car, for iDrive 8: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History, Liked videos and playlists (signed in on the car), search with an on-screen keyboard, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Touch only. Needs the bcs-youtube-d8 tool and the GPU renderer (mgu-render)."
   },
-  "version": "1.3.1",
+  "version": "1.3.2",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "OAA6",

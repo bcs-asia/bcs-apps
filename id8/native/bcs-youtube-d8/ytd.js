@@ -17,7 +17,7 @@ const readline = require('readline');
 const logs = require('./logs.js');
 
 // this service's version (component.json's: test_ytd.js checks they agree), told to the app with the diagnostics
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 // the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go, BCS's own (worker/bcs-logs), which
 // files them in the private repository bcs-asia/bcs-logs. Empty turns sending off
@@ -250,7 +250,7 @@ function mainappRanges(o) {
     return ranges.length ? { ranges: ranges, own: (Array.isArray(c.mainAppUids) ? c.mainAppUids : []).map(Number).filter(isId) } : null;
 }
 // every uid and gid in use: /etc/passwd and group, OAP apps (oap_<uid> folders, MainApp's registry and
-// uids.txt), other components' uplink drop-ins, mgu-updater's uids.json, MainApp's own; procs: running ones
+// uids.txt), other components' uplink drop-ins, the updaters' uids.json, MainApp's own; procs: running ones
 function takenIds(o, cfg, procs) {
     const ids = {};
     const add = (v) => { const n = Number(v); if (String(v).trim() !== '' && isId(n)) ids[n] = true; };
@@ -263,8 +263,10 @@ function takenIds(o, cfg, procs) {
     const dropins = path.join(o.toolRoot, 'mgu-uplink', 'uids.d');
     list(dropins).filter((n) => n !== SELF && !/^\./.test(n))
         .forEach((n) => lines(path.join(dropins, n)).forEach((l) => l.split('#')[0].split(/[\s,]+/).forEach(add)));
-    const upd = readJson(path.join(o.toolRoot, 'mgu-updater', 'state', 'uids.json')) || {};
-    Object.keys(upd).forEach((k) => add(upd[k]));
+    ['mgu-updater', 'bcs-updater'].forEach((u) => {      // BCS Updater: beside another Store's updater, with uids of its own
+        const upd = readJson(path.join(o.toolRoot, u, 'state', 'uids.json')) || {};
+        Object.keys(upd).forEach((k) => add(upd[k]));
+    });
     (cfg ? cfg.own : []).forEach(add);
     if (procs) {
         list(o.procDir).filter((n) => /^\d+$/.test(n)).forEach((pid) => lines(path.join(o.procDir, pid, 'status')).forEach((l) => {
