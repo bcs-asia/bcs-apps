@@ -1646,7 +1646,7 @@ mgu.run({
             if (a === 'unsupported') return say(cv, translate('Signing in needs a newer bcs-youtube-d tool on the car'));
             if (a !== 'signed_in') return drawSignIn(cv);
             if (!p || !p.items.length) {
-                if (p && p.error === 'unknown cmd playlists') return say(cv, translate('Playlists need a newer bcs-youtube-d tool on the car'), translate('Update the BCS TUBE service in the MGU Store'));
+                if (p && p.error === 'unknown cmd playlists') return say(cv, translate('Playlists need a newer bcs-youtube-d tool on the car'), translate('Update the BCS TUBE service in the BCS Store'));
                 return say(cv, !p || p.loading ? message('Loading {name}...', { name: translate('Playlists') }) : p.error === 'feed offline' ? OFFLINE : p.error ? translate('Playlists') + ': ' + whole(p.error) : translate('No playlists yet'),
                     p && !p.loading && !p.error ? translate('Playlists you make or save on YouTube show here') : null);
             }
@@ -1804,7 +1804,7 @@ mgu.run({
             const ROW = 86;
             let ly = y + 30;
             label(LX, ly, translate('Picture size'));
-            if (!canStretch() && model.connected) cv.text(fit(cv, translate('Update the BCS TUBE service in the MGU Store'), 18, colW - cv.textWidth(translate('Picture size'), 24, LIT) - 24, LIT),
+            if (!canStretch() && model.connected) cv.text(fit(cv, translate('Update the BCS TUBE service in the BCS Store'), 18, colW - cv.textWidth(translate('Picture size'), 24, LIT) - 24, LIT),
                 LX + cv.textWidth(translate('Picture size'), 24, LIT) + 16, ly, 18, C.amber, LIT);
             choices('picture', LX, ly + 12, picList().map((v) => [v, translate(PIC_LABEL[v])]), picMode(),
                 (v) => { settings.set('picture', v); });

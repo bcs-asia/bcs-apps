@@ -21,6 +21,9 @@ ID7 and ID8 share this repository, so each has its own GitHub release tag. The S
 - iDrive 7: `https://github.com/bcs-asia/bcs-apps/releases/download/id7/catalog.json`
 - iDrive 8: `https://github.com/bcs-asia/bcs-apps/releases/download/id8/catalog.json`
 
+From another Store, add the source `bcs-asia/bcs-apps`: it lists every BCS app (release tag `catalog`, made by `tools/all_apps.py`),
+and installing one installs BCS Store with it, which BCS's apps need.
+
 GitHub builds and publishes them: **Actions → "Build and release BCS YouTube" → Run workflow**
 (`.github/workflows/release.yml`). Choose `both`, `id7` or `id8`; tick **publish** to put the files on the
 release cars install from. Without publish it only builds, and the files can be downloaded from the run's

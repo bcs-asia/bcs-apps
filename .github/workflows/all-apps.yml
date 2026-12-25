@@ -1,0 +1,32 @@
+# Keeps the release `catalog` right: what a car sees that adds the source bcs-asia/bcs-apps in another Store (tools/all_apps.py).
+# Builds nothing. Looks every half hour, so a new BCS Store, BCS NAV or BCS TUBE is in it soon after its own release; uploads only a change.
+name: List every BCS app for other Stores
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '11,41 * * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: all-apps
+  cancel-in-progress: false
+
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=0; python3 tools/all_apps.py out || code=$?
+          [ $code = 3 ] && exit 0
+          [ $code = 0 ] || exit $code
+          gh release view catalog >/dev/null 2>&1 || gh release create catalog --latest=false --title "All BCS apps" \
+            --notes "What the source bcs-asia/bcs-apps lists. Made by tools/all_apps.py from the releases id7, id8, nav and BCS Store's."
+          gh release upload catalog out/*.png --clobber
+          gh release upload catalog out/catalog.json --clobber     # last: what it names is there
