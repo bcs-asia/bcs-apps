@@ -336,6 +336,11 @@ function mgvf(file, w, h, seq, format) {
           const l = r.ops('set').filter((m) => m.ref === svc.layers.hudCard.ref).slice(-1)[0]; assert.ok(l.y >= 326 && l.y + l.h <= 376 && (!big || l.h < big.h), JSON.stringify(l)); assert.strictEqual(st.hud_tall, false);
           say({ cmd: 'set', hud_card: false }); await until(() => st.hud_small === false, 2000, 'the HUD card off: the gauges alone'); say({ cmd: 'set', hud_card: true }); await until(() => st.hud_small === true, 2000, 'on');
           two.write(JSON.stringify({ cmd: 'cluster', on: true }) + '\n'); await until(() => st.hud_small === false, 2000, 'its HUD off: ours as before'); }
+        // 1.8.35: its start animation first: the map, the cards and the HUD wait for it, and never for ever
+        { const seen = (k) => { const l = svc.layers[k], m = l && r.lastSet(l.ref); return !!l && (!m || m.visible !== 0); }, first = (on) => two.write(JSON.stringify(Object.assign({ cmd: 'cluster', on: true }, on ? { first: true } : {})) + '\n');
+          assert.ok(svc.hosted && seen('hudCard') && seen('fullTop')); first(true); await until(() => !svc.hosted && !seen('hudCard') && !seen('fullTop'), 2000, 'nothing of ours'); first(false); await until(() => svc.hosted && seen('hudCard') && seen('fullTop'), 2000, 'all back');
+          svc.o.firstMs = 400; first(true); await until(() => !svc.hosted, 2000, 'waits'); await until(() => svc.hosted && seen('hudCard'), 2000, 'but not for ever'); first(false); await sleep(60); svc.o.firstMs = 20000; }
+        const un2 = r.ops('unhost').length; assert.ok(un2 >= un);
         const n = r.msgs.length; for (let i = 0; i < 10; i++) { say({ cmd: 'vitals', kmh: i, unit: 'km/h', gear: 'P', mode: 'COMFORT', right: { page: 'power', hp: i, rpm: 800 } }); await sleep(20); }
         assert.ok(!r.msgs.slice(n).some((m) => m.op === 'layer' || m.op === 'uniform' || m.op === 'asset'), 'nothing drawn meanwhile');
         two.destroy();      // BCS CLUSTER gone: ours again

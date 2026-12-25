@@ -8,6 +8,10 @@
  *
  * 1.8.29: the picture is asked again of the playing player too (Android Auto); coverTrace() for the logs.
  *
+ * 1.8.39: Android Auto's player is watched right after CarPlay's: the 10 watched were filled by the many Bluetooth and
+ * USB ones before it. No player known to play: Android Auto's and CarPlay's are asked. The media menu's "none" does not
+ * take away the picture that the playing player itself names.
+ *
  * media_tracker.js - Live head-unit media metadata, playback position, full-color album art
  * (`HmiMediaState` + `MediaPlayer`), and left-stalk BC button page cycling (`KombiIF` + `Light`).
  *
@@ -85,13 +89,16 @@ function discoverMediaPlayerInstances(signalsApi) {
     if (!list.length) return ['CarPlayMedia'];
     const rank = (x) => {
         if (/carplay/i.test(x)) return 0;
-        if (/bt|bluetooth|a2dp/i.test(x)) return 1;
-        if (/usb|ipod|mtp/i.test(x)) return 2;
-        if (/androidauto|android|aap|projected/i.test(x)) return 3;
+        if (/androidauto|android|aap|projected/i.test(x)) return 1;   // (before Bluetooth and USB: up to 26 of each)
+        // the first Bluetooth and USB slots, then the car's own, then the other slots
+        const spare = /^ExternalDevice.*[C-Z]$/.test(x) ? 4 : 0;
+        if (/bt|bluetooth|a2dp/i.test(x)) return 2 + spare;
+        if (/usb|ipod|mtp/i.test(x)) return 3 + spare;
         if (/music|internal|hdd/i.test(x)) return 4;
         return 5;
     };
-    list.sort((a, b) => rank(a) - rank(b));
+    // (by name where the rank is the same: Node 8 sorts longer lists in no fixed order)
+    list.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
     return list.slice(0, 10);
 }
 
@@ -644,7 +651,7 @@ class MediaTracker {
             this._applyCoverBytes('late', buf, false);
         } else if (!this.cover && !this._stopped) {   // 1.8.1: none came: ask once more
             this._queryCoverArtNow();
-            if (this.mpMeta && this.mpMeta.coverFile) this._loadCoverFile(this.mpMeta.coverFile, false);
+            if (this.mpMeta && this.mpMeta.coverFile) this._loadCoverFile(this.mpMeta.coverFile, false, this._activeMpInst + '|' + this.mpMeta.title + '|' + this.mpMeta.coverFile);
         }
     }
 
@@ -689,20 +696,28 @@ class MediaTracker {
     /* 1.8.29: the player's own metadata read again (Android Auto may name or bring its picture there, later than the
      * song): only the player that plays, with tick()'s limits. HmiMediaState's "none" does not speak for it. */
     _queryPlayerCover() {
-        const inst = this._activeMpInst;
+        const act = this._activeMpInst;
         for (let i = 0; i < this._mpSubs.length; i++) {
-            const e = this._mpSubs[i], mpx = e.sub && e.sub.proxy;
-            if (e.inst !== inst || !mpx || typeof mpx.getValue !== 'function') continue;
+            const e = this._mpSubs[i], inst = e.inst, mpx = e.sub && e.sub.proxy;
+            // 1.8.39: none has said that it plays: the phone's two
+            if ((act ? inst !== act : !/carplay|android|aap|projected/i.test(inst)) || !mpx || typeof mpx.getValue !== 'function') continue;
             mpx.getValue('currentItemMetadata', 2500).then((v) => {
                 if (!this._stopped && v && !this.cover && !this._lateCover) this.feedMediaPlayerMetadata(v, Date.now(), inst);
             }).catch(() => {});
         }
     }
 
+    /* 1.8.39: the picture shown is the one the playing player itself names now (its file, or its bytes) */
+    _playerNamesCover() {
+        const a = this._pickActiveMp(), m = a && a.playing === true ? a.meta : null;
+        if (!m || !this.cover) return false;
+        return m.coverBytes ? fnv1aHex(m.coverBytes) === this.cover.id : !!m.coverFile && this._coverOf === a.inst + '|' + m.title + '|' + m.coverFile;
+    }
+
     /* 1.8.29: for "Send logs": what each player sends (keys and sizes, never a title or a file's name) */
     coverTrace() {
         const seen = this._mpKeys || {}, names = Object.keys(seen);
-        return 'players watched: ' + (this._mpSubs.map((e) => e.inst).join(', ') || 'none') + '; playing: ' + (this._activeMpInst || 'none') +
+        return 'the car\'s players: ' + (this._mpAll || '?') + '; players watched: ' + (this._mpSubs.map((e) => e.inst).join(', ') || 'none') + '; playing: ' + (this._activeMpInst || 'none') +
             '; ' + (names.map((n) => n + ' [' + seen[n] + ']').join('; ') || 'no player metadata') +
             '; media menu: ' + (this._hmiCoverSeen || 'nothing') + '; picture file: ' + (this._fileWhy || 'none named');
     }
@@ -820,6 +835,7 @@ class MediaTracker {
         // Key by FNV-1a byte hash + length so Int64 coverArtId objects or reused IDs NEVER collide!
         const key = fnv1aHex(buf);
         this._coverAlbum = this._albumKey();   // 1.8.27
+        if (_hintKey !== 'late') this._coverOf = '';   // 1.8.39: _loadCoverFile's caller says whose
         this._coverClearAt = 0;
         this._coverPending = false;
         this._lateCover = null;
@@ -966,7 +982,7 @@ class MediaTracker {
         }
     }
 
-    _loadCoverFile(rawPath, allowRetry) {
+    _loadCoverFile(rawPath, allowRetry, of) {
         const filePath = typeof rawPath === 'string' ? rawPath.replace(/^file:\/\/(?:localhost)?/i, '').trim() : '';
         if (!filePath || filePath.length > 360 || filePath.indexOf('..') >= 0) return;
         const fseq = ++this._coverFileSeq;
@@ -980,7 +996,7 @@ class MediaTracker {
             this._coverFileRetryTimer = setTimeout(() => {
                 this._coverFileRetryTimer = null;
                 if (!this._stopped && fseq === this._coverFileSeq) {
-                    this._loadCoverFile(filePath, false);
+                    this._loadCoverFile(filePath, false, of);
                 }
             }, 700);
             if (this._coverFileRetryTimer && typeof this._coverFileRetryTimer.unref === 'function') {
@@ -1012,6 +1028,7 @@ class MediaTracker {
                     }
                     const ok = this._applyCoverBytes('file:' + candidate, buf, true);
                     this._fileWhy = (ok ? 'read, ' : 'refused, ') + buf.length + ' bytes';
+                    if (ok) this._coverOf = of || '';   // 1.8.39
                     if (!ok) onFail();
                 });
             });
@@ -1480,7 +1497,7 @@ class MediaTracker {
         if (parsed.coverBytes && hasImageMagic(parsed.coverBytes)) {
             this._applyCoverBytes('mp:' + slot.inst, parsed.coverBytes, false);
         } else if (parsed.coverFile && (coverFileChanged || !this.cover || this._coverPending)) {
-            this._loadCoverFile(parsed.coverFile, true);
+            this._loadCoverFile(parsed.coverFile, true, slot.inst + '|' + parsed.title + '|' + parsed.coverFile);
         } else if (trackChanged && !isLyricOnlyUpdate) {
             this._scheduleCoverRefetch();
         }
@@ -1520,7 +1537,7 @@ class MediaTracker {
         if (durationChanged || trackRestarted) {
             this._markTrackChanged();
             if (slot.meta && slot.meta.coverFile) {
-                this._loadCoverFile(slot.meta.coverFile, true);
+                this._loadCoverFile(slot.meta.coverFile, true, slot.inst + '|' + slot.meta.title + '|' + slot.meta.coverFile);
             } else {
                 this._scheduleCoverRefetch();
             }
@@ -1682,7 +1699,7 @@ class MediaTracker {
             // 1.8.27: the next song of the same album keeps its picture (the car may send "none" between songs and
             // not send the same picture again); another album's song loses the old one
             const album = this._albumKey();
-            if (!(album && album === this._coverAlbum)) {
+            if (!(album && album === this._coverAlbum) && !this._playerNamesCover()) {
                 this._lateCover = null;
                 if (this.cover) {
                     this.cover = null;
@@ -1849,6 +1866,7 @@ class MediaTracker {
         } catch (e) { /* optional */ }
 
         const mpInsts = discoverMediaPlayerInstances(ctx.signals);
+        try { this._mpAll = Object.keys(ctx.signals.loadConfig('de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer').instances).length; } catch (e) { /* not known */ }
         for (let i = 0; i < mpInsts.length; i++) {
             const inst = mpInsts[i];
             try {

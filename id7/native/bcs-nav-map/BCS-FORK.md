@@ -16,6 +16,12 @@ What BCS changed:
   (`tools/fork_history.py`, a local repository; `patch/test/release_tags.js`).
 - Versions continue from the forked ones; BCS's own releases from here on.
 
+## The cluster map's colours (0.21.21)
+
+Taken over from upstream after the fork: `waze-on-cluster` 0.17.0's "Cluster map colours" (pull request 404, without the keyframe
+request; with commit cad940a's fix of the state file): `patch/cinemo_view_locate.js`, the cluster view part of `preload/wocpatch.c`,
+record v 4 in `patch/inmem.js` and `daemon/src/files.rs`, `carplay-view` in `patch/patchd.js`, and their tests.
+
 ## Waze turns (0.19.0)
 
 The Waze card reader and the guidance service come from JustAnotherPU's waze-hud

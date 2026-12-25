@@ -26,6 +26,8 @@
  *                                                          "hud":{"x":..,"y":..} with it (1.8.33): its gauges are on the HUD too, and our
  *                                                          card may go so far left and up in the corner: ours small beside them (layout.js
  *                                                          hudSmall). The status answers beside 1 (this service can), hud_small, hud_tall
+ *                                                          "first":true with it (1.8.36): its start animation comes first: nothing of ours, map, cards and HUD, until a
+ *                                                          message without it, or it is silent or gone, or firstMs are over
  *                   {"cmd":"status"}
  *                 answers {"ev":"status", ...} (statusOf below) on every change and every 2 s
  *   the guide     /run/bcs-nav-guide/card.json, written by bcs-nav-guide (the navigation's next manoeuvre and
@@ -68,6 +70,7 @@ const OPTS = {
     quietMs: 6000,
     appSettleMs: 3000,
     absentMs: 8000,
+    firstMs: 20000,
     shortMs: 3000,
 };
 const log = (m) => { try { process.stderr.write(new Date().toISOString() + ' ' + m + '\n'); } catch (e) { /* closed */ } };
@@ -100,6 +103,7 @@ class Service {
         this.parked = false;
         this.quietAt = 0;          // 1.8.31: BCS CLUSTER's gauges on: last said when, by whom
         this.quietBy = null;
+        this.firstAt = 0;          // 1.8.36: BCS CLUSTER's start animation comes first: since when
         this.corner = null;        // 1.8.33: its gauges are on the HUD too: where our card may stand beside them
         this.seenAt = 0;           // 1.8.32: its gauges last seen on the display; absent: it says on, but none of them is there
         this.absent = false;
@@ -159,7 +163,7 @@ class Service {
     }
 
     stop() {
-        clearTimeout(this.short.timer); clearInterval(this.timer); clearInterval(this.slow); clearInterval(this.mapTimer); clearInterval(this.beatTimer);
+        clearTimeout(this.short.timer); clearTimeout(this.firstTimer); clearInterval(this.timer); clearInterval(this.slow); clearInterval(this.mapTimer); clearInterval(this.beatTimer);
         try { fs.unlinkSync(this.o.wantFile); } catch (e) { /* none */ }
         if (this.server) this.server.close();
         this.cr.close();
@@ -235,7 +239,7 @@ class Service {
             this.push();
             return;
         case 'cluster':
-            if (m.on === true) this.setQuiet(c, m.hud); else if (this.quietBy === c) this.setQuiet(null);
+            if (m.on === true) { this.setQuiet(c, m.hud); this.setFirst(m.first === true); } else if (this.quietBy === c) this.setQuiet(null);
             return;
         case 'status': this.send(c, this.statusOf()); return;
         case 'example': this.example(); return;
@@ -294,7 +298,18 @@ class Service {
     /* 1.8.31 */
     saysOn(now) { return !!this.quietBy && (now || Date.now()) - this.quietAt < this.o.quietMs; }
     quiet(now) { return this.saysOn(now) && !this.absent; }
+    /* 1.8.36 */
+    first(now) { return this.firstAt > 0 && this.saysOn(now) && (now || Date.now()) - this.firstAt < this.o.firstMs; }
+    setFirst(on) {
+        if (on === this.firstAt > 0) return;
+        this.firstAt = on ? Date.now() : 0;
+        log(on ? 'BCS CLUSTER\'s start animation first: nothing of ours until it is over' : 'BCS CLUSTER\'s start animation is over');
+        clearTimeout(this.firstTimer);
+        if (on) this.firstTimer = setTimeout(() => this.apply(), this.o.firstMs + 50);
+        this.apply();
+    }
     setQuiet(c, hud) {
+        if (!c && this.firstAt) { this.firstAt = 0; clearTimeout(this.firstTimer); }
         const was = !!this.quietBy, at = c && hud && Number.isFinite(hud.x) && Number.isFinite(hud.y) ? { x: hud.x, y: hud.y } : null;
         const moved = JSON.stringify(at) !== JSON.stringify(this.corner);
         this.corner = at;
@@ -470,7 +485,7 @@ class Service {
     beside() { return this.saysOn() ? this.corner : null; }
 
     planNow() {
-        return L.plan({ s: this.s, locked: this.locked, parked: this.parkedNow(), video: this.video, card: this.card,
+        return L.plan({ s: this.s, locked: this.locked || this.first(), parked: this.parkedNow(), video: this.video, card: this.card,
             cardFrom: this.cardFrom, targets: this.targets, conf: this.conf, mapLive: this.mapLive, beside: this.beside() });
     }
 

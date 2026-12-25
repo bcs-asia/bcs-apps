@@ -133,6 +133,37 @@ function png(n, c) {
         w._cancelCoverTimers(); w._stopped = true;
         require('fs').unlinkSync(f);
     }
+    // 1.8.39: a car with many Bluetooth and USB players: Android Auto's is among the 10 watched
+    {
+        const names = ['BrowserMedia', 'CarPlayMedia', 'InternalMusic', 'OapGenericMedia'], ins = {};
+        for (const c of 'HGFEDCBA') names.push('ExternalDeviceBt' + c, 'ExternalDeviceUsb' + c);
+        names.concat('AndroidAuto').forEach((n, i) => { ins[n] = i + 1; });
+        const l = require(path.join(A, 'media_tracker.js')).discoverMediaPlayerInstances({ loadConfig: () => ({ instances: ins }) });
+        assert.deepStrictEqual(l.slice(0, 6), ['CarPlayMedia', 'AndroidAuto', 'ExternalDeviceBtA', 'ExternalDeviceBtB', 'ExternalDeviceUsbA', 'ExternalDeviceUsbB']);
+        assert.ok(l.length === 10 && l.indexOf('InternalMusic') > 0, l.join(' '));
+        // no player has said that it plays: Android Auto's is asked all the same
+        const n = new M(), asked = [], px = (i) => ({ inst: i, sub: { proxy: { getValue: (k) => { asked.push(i); return Promise.resolve(null); } } } });
+        n._mpSubs = ['CarPlayMedia', 'AndroidAuto', 'ExternalDeviceBtA'].map(px);
+        n._queryPlayerCover(); assert.deepStrictEqual(asked, ['CarPlayMedia', 'AndroidAuto']);
+        n._activeMpInst = 'AndroidAuto'; n._queryPlayerCover(); assert.deepStrictEqual(asked.slice(2), ['AndroidAuto'], 'it plays: that one alone');
+        // the media menu's "none" after the player's own picture: it stays; the next song without one: gone
+        const f = path.join(require('os').tmpdir(), 'bcs-aa2-' + process.pid + '.png');
+        require('fs').writeFileSync(f, png(64, [40, 200, 40, 255]));
+        const w = new M(), md = (t, c) => ({ metadata: [{ key: 3, value: { stringValue: t } }, { key: 5, value: { stringValue: 'Artist ' + t } }].concat(c ? [{ key: 16, value: { stringValue: c } }] : []) });
+        w.wantCover = true;
+        w.feedMediaPlayerState(1, Date.now(), 'AndroidAuto');
+        w.feedMediaPlayerMetadata(md('One', f), Date.now(), 'AndroidAuto');
+        await new Promise((d) => setTimeout(d, 200));
+        assert.ok(w.cover, 'the player\'s picture');
+        w._coverPending = true; w.feedHmiCoverArt({ coverArtId: 0, totalSize: 0 });
+        assert.ok(w._coverClearAt > 0);
+        assert.ok(w.snapshot(Date.now() + 6000, false).cover, 'the menu says none, the player names it: kept');
+        w.feedMediaPlayerMetadata(md('Two', ''), Date.now(), 'AndroidAuto');
+        w._coverPending = true; w.feedHmiCoverArt({ coverArtId: 0, totalSize: 0 });
+        assert.ok(!w.snapshot(Date.now() + 6000, false).cover, 'the next song has none: gone');
+        w._cancelCoverTimers(); w._stopped = true;
+        require('fs').unlinkSync(f);
+    }
     // 1.8.27: CarPlay's Spotify: the player's lines are ALBUM then ARTIST, the song only in the main menu
     {
         const lines = (a, b) => ({ firstLineText: a[1], firstLineType: a[0], secondLineText: b[1], secondLineType: b[0], uiType: 1 });

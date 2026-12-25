@@ -1,7 +1,7 @@
 {
   "id": "bcs-nav-map",
   "kind": "tool",
-  "version": "0.21.20",
+  "version": "0.21.21",
   "license": "GPL-3.0-or-later",
   "title": "BCS NAV Map",
   "description": "BCS's own phone-map-on-cluster tool (from Robert Nisipeanu's waze-on-cluster, GPL): the CarPlay / Android Auto map and turn card on the cluster and HUD. Installed with BCS NAV, controlled from it",
@@ -66,6 +66,11 @@
     {
       "path": "carplay_locate.js",
       "from": "patch/carplay_locate.js",
+      "mode": "0644"
+    },
+    {
+      "path": "cinemo_view_locate.js",
+      "from": "patch/cinemo_view_locate.js",
       "mode": "0644"
     },
     {

@@ -91,7 +91,7 @@ mgu.run({
         function sendLogs() {
             if (logsState && logsState.sending) return;
             const extra = ['BCS NAV ' + APP_VERSION, 'settings ' + JSON.stringify(s), woc.statusText(), woc.aaStatusText ? woc.aaStatusText() : '',
-                woc.mapText(), 'bcs-nav-d ' + JSON.stringify(svc.status || null), 'locked ' + lock.locked(), 'album picture: ' + right.media.coverWhy + ' / ' + (right.artWhy() || 'shown or not wanted'), right.media.coverTrace()].join('\n');
+                woc.mapText(), woc.mapColoursText(), 'bcs-nav-d ' + JSON.stringify(svc.status || null), 'locked ' + lock.locked(), 'album picture: ' + right.media.coverWhy + ' / ' + (right.artWhy() || 'shown or not wanted'), right.media.coverTrace()].join('\n');
             if (logs) logs.close();
             logsState = { sending: true };
             logs = new LineSocket({ path: LOGS_SOCK, log: log, onMessage: (m) => {
@@ -222,14 +222,14 @@ mgu.run({
             cv.target(x, y, w, h, () => { fn(); kick(); }, key, h / 2);
         }
         // a segmented control: the choices in one rounded box, the one chosen filled
-        function segment(cv, key, x, y, w, cur, enabled) {
+        function segment(cv, key, x, y, w, cur, enabled, pick) {
             const opts = M.CHOICES[key], h = 56, pad = 5, cw = (w - pad * 2) / opts.length;
             cv.roundRect(x, y, w, h, h / 2, C.box);
             opts.forEach(([v, label], i) => {
                 const k = 'set:' + key + ':' + v, bx = Math.round(x + pad + i * cw), bw = Math.round(cw), on = v === cur, f = focused(k);
                 if (on || f) cv.roundRect(bx, y + pad, bw, h - pad * 2, (h - pad * 2) / 2, f ? '#ffffff' : enabled ? C.red : '#3a3a3a');
                 cv.text(label, bx + bw / 2, y + h / 2 + 9, 25, f ? '#0f0f0f' : on ? '#ffffff' : enabled ? '#cfcfcf' : C.faint, { literal: true, font: on ? 'bold' : undefined, align: 'center' });
-                if (enabled) cv.target(bx, y + pad, bw, h - pad * 2, () => { set(key, v); kick(); }, k, (h - pad * 2) / 2);
+                if (enabled) cv.target(bx, y + pad, bw, h - pad * 2, () => { if (pick) pick(v); else set(key, v); kick(); }, k, (h - pad * 2) / 2);
             });
         }
         function toggle(cv, key, x, y, label, on, enabled, fn) {
@@ -282,7 +282,7 @@ mgu.run({
             // the logs (1.6.0: the HUD page's button is in the right column, where it always fits)
             y += 86;
             // 1.8.21: the gauges' tops and the speed's unit (1.8.8: the hp bar's alone, here)
-            button(cv, x0 + 320, y, 300, 52, 'Gauges', 'go:gauges', () => { mode = 'gauges'; });
+            button(cv, x0 + 320, y, 300, 52, 'Gauges & map', 'go:gauges', () => { mode = 'gauges'; });
             if (y + 52 < bottom - 44) {
                 button(cv, x0, y, 300, 52, logsState && logsState.sending ? 'Sending…' : 'Send logs to BCS', 'act:logs', sendLogs);
             }
@@ -415,7 +415,7 @@ mgu.run({
         /* 1.8.21: the power page's gauges: the speed's top and unit, the hp bar's top */
         function drawGauges(cv, x0, top, bottom) {
             logo(cv, x0, top);
-            cv.text('NAV · Gauges', x0 + BCS_LOGO.w + 14, top + 30, 34, '#ffffff', LITB);
+            cv.text('NAV · Gauges & map', x0 + BCS_LOGO.w + 14, top + 30, 34, '#ffffff', LITB);
             button(cv, W - 40 - 180, top - 6, 180, 52, 'Done', 'gauges:done', () => { mode = 'main'; }, true);
             const w = W - 40 - x0;
             [['Speed unit', 'spd_unit', 400], ['Speed gauge goes up to (' + s.spd_unit + ')', 'spd_max', w], ['Power gauge goes up to', 'hp_max', w]].forEach((q, i) => {
@@ -423,6 +423,10 @@ mgu.run({
                 cv.text(q[0], x0, y, 22, C.dim, LIT);
                 segment(cv, q[1], x0, y + 12, q[2], s[q[1]], true);
             });
+            // 1.8.39: day or night of the phone's map on the cluster, at once
+            const mc = woc.mapColours(), mx = x0 + 460;
+            cv.text('CarPlay map on the cluster' + (mc === null ? ' (once CarPlay has started with this version)' : ''), mx, top + 84, 22, C.dim, LIT);
+            segment(cv, 'map_colours', mx, top + 96, 520, mc, mc !== null, (v) => woc.setMapColours(v));
             const room = footer(cv, x0, bottom) - x0;
             cv.text(fit(cv, 'For the Power page in Full size. Colours follow the driving mode: Comfort red-orange, Sport red, Eco blue.', 21, room, LIT), x0, bottom - 19, 21, C.dim, LIT);
         }
