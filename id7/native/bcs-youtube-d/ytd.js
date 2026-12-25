@@ -26,7 +26,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.24';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.25';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-17';
@@ -4185,10 +4185,14 @@ Daemon.prototype.applyVideo = function () {
 // ---- 0.5.21: what plays, for BCS NAV's media page on the instrument cluster
 // BMW's own media signals do not carry our title and picture there, so they go straight to BCS NAV: now.json {id, title,
 // channel, state: preparing|playing|held|paused, pos, dur (ms), at (monoMs of pos), pic} and, once there, the picture
-// now-<id>.rgb (the thumbnail's middle square, NOW_PIC px, RGB), beside ctl.sock (/run: RAM). Both are BCS NAV's app uid's
+// now-<id>.rgb (the thumbnail's middle, RGB), beside ctl.sock (/run: RAM). Both are BCS NAV's app uid's
 // alone (0600), as ctl.sock is our own app's: no other app learns what is watched. BCS NAV not installed: nothing is
 // written. now.json is written on a change (a seek too), not every second: BCS NAV counts on from pos.
-const NOW_PIC = 372;   // BCS NAV's media_tracker.js COVER_SIDE
+// 0.5.25: BCS Cluster the same, in files of its own (cluster.json, cluster-<id>.rgb), its picture as wide as its album page.
+const NOW_FOR = [
+    { uid: (d) => d.appUid('bcs_nav'), name: 'now', w: 372, h: 372 },              // BCS NAV's media_tracker.js COVER_SIDE
+    { uid: (d) => d.appUid('bcs_cluster_theme'), name: 'cluster', w: 512, h: 286 },  // BCS Cluster's scene.js ART
+];
 Daemon.prototype.nowDir = function () { return path.dirname(this.opts.sock); };
 Daemon.prototype.clearNow = function () {
     this.nowSaid = null;
@@ -4196,7 +4200,7 @@ Daemon.prototype.clearNow = function () {
     const d = this.nowDir();
     let l = [];
     try { l = fs.readdirSync(d); } catch (e) { return; }
-    l.filter((f) => /^now(-[\w-]{11})?\.(json|rgb)(\.tmp)?$/.test(f)).forEach((f) => { try { fs.unlinkSync(path.join(d, f)); } catch (e) { /* gone */ } });
+    l.filter((f) => /^(now|cluster)(-[\w-]{11})?\.(json|rgb)(\.tmp)?$/.test(f)).forEach((f) => { try { fs.unlinkSync(path.join(d, f)); } catch (e) { /* gone */ } });
 };
 Daemon.prototype.writeNow = function (name, data, uid) {
     const f = path.join(this.nowDir(), name), tmp = f + '.tmp';
@@ -4208,11 +4212,12 @@ Daemon.prototype.writeNow = function (name, data, uid) {
 Daemon.prototype.nowTick = function () {
     const c = this.cur, t = Date.now();
     if (!c || ['preparing', 'playing', 'paused'].indexOf(this.state) < 0) { if (this.nowSaid) this.clearNow(); return; }
-    if (!this.navAt || t - this.navAt >= 5000) { this.navAt = t; this.navUid = this.appUid('bcs_nav'); }   // (installed or removed meanwhile)
-    if (this.navUid === null) { if (this.nowSaid) this.clearNow(); return; }
+    if (!this.navAt || t - this.navAt >= 5000) { this.navAt = t; this.nowUids = NOW_FOR.map((q) => q.uid(this)); }   // (installed or removed meanwhile)
+    const uids = this.nowUids;
+    if (uids.every((u) => u === null)) { if (this.nowSaid) this.clearNow(); return; }
     try {
         let was = this.nowSaid;
-        if (was && (was.id !== c.id || was.uid !== this.navUid)) { this.clearNow(); was = null; }
+        if (was && (was.id !== c.id || was.uids.join() !== uids.join())) { this.clearNow(); was = null; }
         // the title and channel: in the video's folder once it is fetched
         const m = was && was.named ? was : readMeta(c.dir, c.id), named = !!(was && was.named) || m.title !== c.id;
         const held = !this.ticking || t - this.lastTickAt > 3000 || this.isBuffering();
@@ -4222,8 +4227,8 @@ Daemon.prototype.nowTick = function () {
         const at = monoMs(), pos = Math.round(n.state === 'playing' ? this.elapsed + t - this.lastTickAt : this.elapsed) || 0;
         const key = JSON.stringify(n), due = was ? was.pos + (n.state === 'playing' ? at - was.at : 0) : 0;
         if (!was || was.key !== key || Math.abs(due - pos) > 1500) {
-            this.writeNow('now.json', JSON.stringify(Object.assign({}, n, { pos: pos, at: at })), this.navUid);
-            this.nowSaid = { id: c.id, uid: this.navUid, named: named, title: m.title, channel: m.channel, key: key, pos: pos, at: at, asked: was ? was.asked : false };
+            NOW_FOR.forEach((q, i) => { if (uids[i] !== null) this.writeNow(q.name + '.json', JSON.stringify(Object.assign({}, n, { pos: pos, at: at })), uids[i]); });
+            this.nowSaid = { id: c.id, uids: uids, named: named, title: m.title, channel: m.channel, key: key, pos: pos, at: at, asked: was ? was.asked : false };
             this.nowErr = null;
         }
         if (!this.nowSaid.asked) { this.nowSaid.asked = true; this.nowPicture(c.id).catch((e) => this.log('BCS NAV picture: ' + e.message)); }
@@ -4237,19 +4242,19 @@ Daemon.prototype.nowPicture = async function (id) {
     const data = await this.bigData(id).catch(() => this.thumbData(id));
     if (!this.nowSaid || this.nowSaid.id !== id) return;   // another video meanwhile
     const size = data.length === BIG_BYTES ? [640, 360] : THUMB_SIZES[data.length];
-    this.writeNow('now-' + id + '.rgb', squareRgb(data, size[0], size[1], NOW_PIC), this.nowSaid.uid);
+    const uids = this.nowSaid.uids;
+    NOW_FOR.forEach((q, i) => { if (uids[i] !== null) this.writeNow(q.name + '-' + id + '.rgb', middleRgb(data, size[0], size[1], q.w, q.h), uids[i]); });
     this.nowPic = id;
     this.nowTick();
 };
-// RGBA w x h -> its middle square (h x h) as n x n RGB, smooth
-function squareRgb(px, w, h, n) {
-    const out = Buffer.alloc(n * n * 3), k = h / n, x0 = (w - h) / 2;
-    const at = (i) => { const v = Math.max(0, Math.min(h - 1, (i + 0.5) * k - 0.5)), a = Math.floor(v); return [a, Math.min(h - 1, a + 1), v - a]; };
-    const xs = [];
-    for (let x = 0; x < n; x++) xs.push(at(x));
-    for (let y = 0, o = 0; y < n; y++) {
-        const v = xs[y], r0 = v[0] * w + x0, r1 = v[1] * w + x0, fy = v[2];
-        for (let x = 0; x < n; x++) {
+// RGBA w x h -> its middle, as much of it as has W x H's shape, as W x H RGB, smooth
+function middleRgb(px, w, h, W, H) {
+    const out = Buffer.alloc(W * H * 3), k = Math.min(w / W, h / H);
+    const line = (n, size) => { const l = [], from = (size - n * k) / 2; for (let i = 0; i < n; i++) { const v = Math.max(from, Math.min(from + n * k - 1, from + (i + 0.5) * k - 0.5)), a = Math.floor(v); l.push([a, Math.min(size - 1, a + 1), v - a]); } return l; };
+    const xs = line(W, w), ys = line(H, h);
+    for (let y = 0, o = 0; y < H; y++) {
+        const v = ys[y], r0 = v[0] * w, r1 = v[1] * w, fy = v[2];
+        for (let x = 0; x < W; x++) {
             const u = xs[x], fx = u[2], a = (r0 + u[0]) * 4, b = (r0 + u[1]) * 4, c = (r1 + u[0]) * 4, d = (r1 + u[1]) * 4;
             for (let i = 0; i < 3; i++) out[o++] = (px[a + i] * (1 - fx) + px[b + i] * fx) * (1 - fy) + (px[c + i] * (1 - fx) + px[d + i] * fx) * fy + 0.5;
         }

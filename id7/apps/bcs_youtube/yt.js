@@ -97,7 +97,7 @@ class Ctl {
     }
     /** false when not connected (the command is dropped: the screen shows the daemon is missing) */
     send(obj) {
-        if (!this.up || !this.sock) return false;
+        if (!this.up || !this.sock || (this.gate && !this.gate(obj))) return false;   // (gate: BCS's lock, main.js)
         this.sock.write(JSON.stringify(obj) + '\n');
         return true;
     }

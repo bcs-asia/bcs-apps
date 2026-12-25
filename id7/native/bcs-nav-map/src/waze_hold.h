@@ -57,6 +57,26 @@ inline std::string format_metres(double m)
     return b;
 }
 
+/* 1.8.34: whether what was read off the centre screen is Waze's card. Its card always has a distance; after the engine's
+ * start (CarPlay loading, BMW's own screens) an arrow alone can be read out of something else, and our card would show it
+ * with no route. So a card counts from its first reading with a distance (or with Waze's arrival time), and goes on
+ * counting through readings that miss the distance until none was read for kOverMs. */
+class CardGate {
+public:
+    static const int64_t kOverMs = 15000;
+    bool open(bool card, bool sure, int64_t now_ms)
+    {
+        if (open_ && now_ms - seen_ > kOverMs) open_ = false;
+        if (card && sure) open_ = true;
+        if (card && open_) seen_ = now_ms;
+        return open_;
+    }
+
+private:
+    bool open_ = false;
+    int64_t seen_ = 0;
+};
+
 template <class R>
 class WazeHold {
 public:

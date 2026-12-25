@@ -59,6 +59,7 @@ python3 kit/tools/build.py --hmi ID8 bcs_youtube
 node kit/tools/test_node8.js >/dev/null
 node kit/tools/test_runtime.js >/dev/null && node kit/tools/test_keyboard.js >/dev/null
 node kit/tools/test_ridetube8.js >/dev/null
+node ../tools/test_lock.js id8 >/dev/null
 # the source package built with the Store's own linker, as on the head unit, and started against a fake iDrive 8
 MGU_STORE="$MGU_STORE" node kit/tools/test_mgu8.js | tail -1 | grep -q '^mgu8: all ok$' || { echo "release_id8.sh: kit/tools/test_mgu8.js did not pass (or was skipped)" >&2; exit 1; }
 # ytaud, the AAC decoder of the service's own player (iDrive 8 without the car's player): built here from ytaud.c and

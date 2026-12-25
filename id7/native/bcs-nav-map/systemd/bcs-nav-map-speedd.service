@@ -16,15 +16,17 @@ StartLimitBurst=5
 # and hudguide sees no speed (README.md "HUD arrows").
 User=hmi_5000
 Group=hmi_5000
+# BCS NAV 1.8.34: bcs-nav-d's socket, for early.js (speedd.js early()); the limits are for both, early.js's minutes at the start
+SupplementaryGroups=tm_oap_app
 ExecStart=/usr/bin/node /var/opt/bcs-nav-map/current/speedd.js
 Restart=on-failure
 RestartSec=30
 NoNewPrivileges=yes
 TimeoutStopSec=10
 Nice=10
-CPUQuota=20%
-MemoryLimit=64M
-TasksMax=16
+CPUQuota=50%
+MemoryLimit=160M
+TasksMax=48
 LimitCORE=1
 StandardOutput=journal
 StandardError=journal

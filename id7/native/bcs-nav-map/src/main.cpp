@@ -570,6 +570,7 @@ int serve(Config cfg)
     std::vector<uint8_t> whole;   /* 1.3.0: full size's band put back in a whole frame, for the map's arrow */
     Maneuver guided_m, waze_m;   /* BCS NAV: the route box's last, and the Waze card's as shown */
     bcs::WazeHold<Reading> waze_hold;
+    bcs::CardGate waze_gate;   /* 1.8.34 */
     const bool stream_log = cfg.num("carplay_stream_log") != 0;
     std::map<uint16_t, uint64_t> streams;
     int64_t streams_ms = -1000000;
@@ -677,7 +678,10 @@ int serve(Config cfg)
                 speed_read_ms = hold_now;
                 car_kmh = read_speed_json("/run/bcs-nav-map/speed.json");
             }
-            const Reading live = hud_mode == "arrows" ? waze.shown() : Reading();
+            Reading live = hud_mode == "arrows" ? waze.shown() : Reading();
+            /* 1.8.34: only a card that is surely Waze's (waze_hold.h CardGate) */
+            if (!waze_gate.open(!live.maneuver.empty(), bcs::distance_metres(live.distance) >= 0 || !waze.eta().arrival.empty(), hold_now))
+                live = Reading();
             const Reading wr_held = waze_hold.out(live, hold_now, car_kmh, hud_hold_s, hud_mode == "arrows" ? waze.map_hint() : std::string());
             /* 1.2.2: does the phone keep sending the centre screen's picture with CarPlay hidden? (carplay_streams.h) */
             if (stream_log && hold_now - streams_ms >= 10000) {

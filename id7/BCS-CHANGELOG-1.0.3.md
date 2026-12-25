@@ -166,3 +166,7 @@ BCS TUBE 1.0.20 (iDrive 7), service bcs-youtube-d 0.5.24, 2026-12-23:
 - 1.0.19's page, its texts and its teaching code are not in this version.
 - Names from the car's log report XJAU9C4Y: RECHTS next, LINKS previous, KEINE_AKTION let go; the same signal for all four
   buttons taught (steering wheel and centre panel). This build itself was not tested on a car.
+
+BCS TUBE 1.0.21 (iDrive 7), service bcs-youtube-d 0.5.25, 2026-12-25:
+- BCS Cluster (1.12.2 and later) gets what plays too: title, channel, time and the video's picture, as BCS NAV since 0.5.21, in files of its own.
+- Not tested on a car.

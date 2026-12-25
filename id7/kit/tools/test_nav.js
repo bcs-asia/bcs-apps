@@ -110,8 +110,9 @@ function fake(sock, hello) {
     };
     const updater = await fake(S('updater.sock'));
     Object.assign(process.env, { BCS_WOC_RENDER: S('woc.sock'), BCS_WOC_PATCH: S('patch.sock'), BCS_WOC_PENDING: S('none1'), BCS_WOC_AA_PENDING: S('none2'),
-        BCS_CLUSTER_SOCK: S('svc.sock'), BCS_UPDATER_SOCK: S('updater.sock'), BCS_WOC_LOGS: S('logs.sock'), MGU_RENDERD_FILE: S('stream.bin') });
+        BCS_CLUSTER_SOCK: S('svc.sock'), BCS_UPDATER_SOCK: S('updater.sock'), BCS_LOCK_AGAIN: '0', BCS_WOC_LOGS: S('logs.sock'), MGU_RENDERD_FILE: S('stream.bin') });
 
+    fs.writeFileSync(path.join(dir, 'lock-state'), '0');     // BCS has opened this car
     const { headUnit } = require('./hu-stub');
     const quiet = { info() {}, warn() {}, error(m, e) { throw e || new Error(m); }, debug() {} };
     const hu = headUnit(stage, { dataDir: dir, fresh: true, image: () => Promise.resolve(), log: quiet });
@@ -254,7 +255,7 @@ function fake(sock, hello) {
     shot('7-error-logs');
     rs.state = 'showing'; rs.reason = ''; render.send(rs);
     // the Store's remote lock: the feed lists bcs-remote-lock -> the lock page, everything off
-    const lockedState = { type: 'state', sources: [{ id: 'feed1', type: 'https', label: FEED_BASE + '?id=x', status: 'ok' }], components: [{ id: 'bcs-remote-lock', source: 'feed1', kind: 'tool' }] };
+    const lockedState = { type: 'state', sources: [{ id: 'feed1', type: 'https', label: FEED_BASE + '?id=x', status: 'ok' }], components: [{ id: 'bcs_store', installed: '3.5.4' }, { id: 'bcs-remote-lock', source: 'feed1', kind: 'tool' }] };
     updater.send(lockedState);
     await until(() => svc.cmds('lock').slice(-1)[0].on === true, 3000, 'locked: bcs-nav-d told');
     await until(() => rs.cluster === 0 && rs.hud === 0, 3000, 'locked: BCS NAV Map off');
@@ -265,7 +266,7 @@ function fake(sock, hello) {
     updater.send({ type: 'state', sources: [{ id: 'feed1', type: 'https', label: FEED_BASE, status: 'error' }], components: [] });
     await sleep(200); f = await frame();
     assert.ok(/Locked by BCS/.test(f), 'a feed error keeps the lock');
-    updater.send({ type: 'state', sources: [{ id: 'feed1', type: 'https', label: FEED_BASE, status: 'ok' }], components: [] });
+    updater.send({ type: 'state', sources: [{ id: 'feed1', type: 'https', label: FEED_BASE, status: 'ok' }], components: [{ id: 'bcs_store', installed: '3.5.4' }] });
     await until(() => svc.cmds('lock').slice(-1)[0].on === false, 3000, 'unlocked');
     await until(() => rs.cluster === 1, 3000, 'unlocked: the map back');
     f = await frame();

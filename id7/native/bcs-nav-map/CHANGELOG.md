@@ -1,5 +1,39 @@
 # Changelog
 
+## BCS NAV 1.8.34 (bcs-nav-map 0.21.20, bcs-nav-d 0.11.31, bcs-nav-render 0.10.1)
+
+- The turn card only while a route runs. After the engine's start the car's route box can hold an instruction with nothing guiding, and the
+  card showed it; now the box counts only while the navigation or the phone says it guides (a car that never says: after 30 s). An
+  instruction with no turn, distance or road shows no card, and Waze's card counts from its first reading with a distance or arrival time.
+- The left speed and the right side sooner after the engine's start: until the BCS NAV app is started by the head unit (it starts apps
+  last), a small helper (bcs-nav-d early.js) reads the same values and shows the page used last; it ends once the app is there. The log
+  and the status say how many seconds after the head unit's start the map, the values, the sides and the app came.
+- The album picture 70 % visible, the map showing through; its dark foot behind the title and the time a little more, so they read. Not tested on a car yet.
+
+## BCS NAV 1.8.33 (bcs-nav-map 0.21.19, bcs-nav-d 0.11.30, bcs-nav-render 0.10.1)
+
+- Beside BCS CLUSTER's gauges on the HUD (BCS CLUSTER 1.6.6): the turn card and the arrival time small, in one row in the bottom right corner
+  under them. A card with lanes, an exit's sign or a road in several lines stands above the time instead, and BCS CLUSTER takes its
+  coolant temperature away from there meanwhile. "Turn card & ETA on the HUD" off: the gauges alone. BCS CLUSTER off: ours full size again,
+  where they were. The HUD's size setting makes them smaller here too; its place does not count beside the gauges.
+- With the phone's map on the HUD: it waits under BCS CLUSTER's gauges and is back when they go. Not tested on a car yet.
+
+## BCS NAV 1.8.32 (bcs-nav-map 0.21.19, bcs-nav-d 0.11.29, bcs-nav-render 0.10.1)
+
+- The left speed and the right info whenever BCS CLUSTER does not show. BCS CLUSTER keeps its picture loaded while it is not on the
+  display, and with it bcs-nav-render had no room (96 layers) for all of ours: parts were refused and stayed away until the next
+  start. Refused parts are now made again, with only what shows kept in the renderer; the next page is made ahead again once there is room.
+- BCS CLUSTER saying it is on while none of its gauges is on the display for 8 s (loading, refused, stopped): ours come up until it shows.
+- Test car: no Public / DEV switch any more. BCS NAV DEV installed: DEV runs; removed: the public BCS NAV is back.
+  Not tested on a car yet.
+
+## BCS NAV 1.8.31 (bcs-nav-map 0.21.19, bcs-nav-d 0.11.28, bcs-nav-render 0.10.1)
+
+- While BCS CLUSTER (1.6.4 and later) draws the cluster, BCS NAV takes its own gauges off: the speed, the right side's pages and
+  their fonts and pictures leave the renderer's memory, and the app stops sending readings. The map, the turn cards and the
+  arrival time stay, on the cluster and the HUD. They come back by themselves when BCS CLUSTER is off, closed or silent for 6 s.
+  Not tested on a car yet.
+
 ## BCS NAV 1.8.30 (bcs-nav-map 0.21.19, bcs-nav-d 0.11.27, bcs-nav-render 0.10.1)
 
 - Google Maps' distance left, CarPlay and Android Auto: the navigation's arrival message is now searched for the distance

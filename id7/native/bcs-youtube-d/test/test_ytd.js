@@ -3691,7 +3691,7 @@ async function main() {
     });
 
     await t('BCS NAV: what plays and its picture, for its app uid alone; gone when it stops, or with no BCS NAV', async () => {
-        const dir = path.join(wroot, 'now'), navReg = path.join(path.dirname(reg), 'bcs_nav.json'), id = 'NOWVIDEO001';
+        const dir = path.join(wroot, 'now'), navReg = path.join(path.dirname(reg), 'bcs_nav.json'), cluReg = path.join(path.dirname(reg), 'bcs_cluster_theme.json'), id = 'NOWVIDEO001';
         mkdirp(dir); mkdirp(path.join(wroot, 'nowcache', id));
         let fetched = 0;
         const x = new Daemon({ oapRoot: path.join(wroot, 'oap'), mgrUid: process.getuid(), mainapps: wmain, ytRequest: fakeYt, cacheDir: path.join(wroot, 'nowcache'),
@@ -3705,7 +3705,7 @@ async function main() {
             x.cur = { id: id, title: id, dir: path.join(wroot, 'nowcache', id) };
             x.setState('preparing');
             assert.strictEqual(now(), null, 'no BCS NAV on the car: nothing written');
-            fs.writeFileSync(navReg, JSON.stringify({ userId: 23999 }));
+            fs.writeFileSync(navReg, JSON.stringify({ userId: 23999 })); fs.writeFileSync(cluReg, JSON.stringify({ userId: 23998 }));
             x.navAt = 0; x.nowTick();
             assert.strictEqual(now().title, '', 'the title not known yet: not the id');
             fs.writeFileSync(path.join(wroot, 'nowcache', id, 'meta.json'), JSON.stringify({ title: 'Song \u2013 Live', channel: 'Artist', duration_s: 200 }));
@@ -3719,7 +3719,12 @@ async function main() {
             assert.ok(pic.length === 372 * 372 * 3 && pic[0] === 200 && pic[2] === 0 && pic[371 * 3] === 200 && pic[371 * 3 + 2] === 0, 'the middle square, no side');
             assert.strictEqual(modeOf(path.join(dir, 'now.json')), 0o600);
             assert.strictEqual(modeOf(path.join(dir, 'now-' + id + '.rgb')), 0o600);
-            assert.ok(chowns.filter((c) => /now/.test(c[0])).every((c) => c[1] === 23999 && c[2] === 0), 'handed to BCS NAV before it has its name');
+            assert.ok(chowns.filter((c) => /^now/.test(path.basename(c[0]))).every((c) => c[1] === 23999 && c[2] === 0), 'handed to BCS NAV before it has its name');
+            // BCS Cluster's: the same words, its own files and uid, the picture's middle as wide as its page
+            assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'cluster.json'), 'utf8')), now());
+            { const wide = fs.readFileSync(path.join(dir, 'cluster-' + id + '.rgb')), px3 = (cx) => [wide[(143 * 512 + cx) * 3], wide[(143 * 512 + cx) * 3 + 2]]; assert.strictEqual(wide.length, 512 * 286 * 3); assert.deepStrictEqual([px3(2), px3(256), px3(509)], [[0, 200], [200, 0], [0, 200]], 'its sides too'); }
+            assert.strictEqual(modeOf(path.join(dir, 'cluster-' + id + '.rgb')), 0o600);
+            assert.ok(chowns.filter((c) => /cluster/.test(path.basename(c[0]))).length >= 2 && chowns.filter((c) => /cluster/.test(path.basename(c[0]))).every((c) => c[1] === 23998 && c[2] === 0), 'BCS Cluster\'s alone');
             const at = now().at;
             x.elapsed += 1; x.nowTick();
             assert.strictEqual(now().at, at, 'playing on: not written again');
@@ -3733,7 +3738,7 @@ async function main() {
             x.setState('idle');
             assert.deepStrictEqual(fs.readdirSync(dir), [], 'stopped: gone');
             x.ticking = false;
-        } finally { fs.chownSync = realChown; try { fs.unlinkSync(navReg); } catch (e) { /* none */ } }
+        } finally { fs.chownSync = realChown; [navReg, cluReg].forEach((q) => { try { fs.unlinkSync(q); } catch (e) { /* none */ } }); }
     });
 
     await t('WP3 appUid: an integer or digits inside MainApp\'s ranges, never the fetch uid; ranges unknown: range not checked', async () => {

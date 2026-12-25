@@ -50,7 +50,7 @@ mgu.run({
         let newSpeed = () => {}, newReading = () => {};
         const parked = Parked.watch(ctx, log, { strict: true, onSpeed: (k) => newSpeed(k) });
         let svc = null;
-        const right = new Right(ctx, log, settings, { active: () => !!(svc && svc.status && svc.status.full === 'live'), onArt: (a) => svc.send(Object.assign({ cmd: 'art' }, a)), onReading: () => newReading() });
+        const right = new Right(ctx, log, settings, { active: () => !!(svc && svc.status && svc.status.full === 'live' && !svc.status.quiet), onArt: (a) => svc.send(Object.assign({ cmd: 'art' }, a)), onReading: () => newReading() });
         right.hpMax = s.hp_max;
         // the speed and the right side's page to bcs-nav-d (drawn over a live full-size map): on a change, at most
         // 25 times a second (power and engine speed), and every 2 s so it knows they are fresh; nothing while it is not live.
@@ -58,6 +58,7 @@ mgu.run({
         let vitalsSent = '', vitalsAt = 0, kmhSent = null, kmhAt = 0, kmhTimer = null;
         const sendVitals = () => {
             try {
+                if (svc.status && svc.status.quiet) { right.now(); return; }   // 1.8.31: BCS CLUSTER draws the gauges
                 const k = M.dashSpeed(parked.speed(), s.spd_unit), v = { kmh: k, unit: s.spd_unit, max: s.spd_max, gear: right.gearNow(), mode: right.mode, right: right.now() }, j = JSON.stringify(v), t = Date.now();
                 if (j !== vitalsSent || t - vitalsAt >= 2000) { vitalsSent = j; vitalsAt = t; kmhSent = k; kmhAt = t; svc.send(Object.assign({ cmd: 'vitals' }, v)); }
             } catch (e) { log.error('vitals', e); }
@@ -73,7 +74,7 @@ mgu.run({
         const env = process.env;   // (the tests' sockets)
         const woc = new WazeClusterControl({ log: log, renderPath: env.BCS_WOC_RENDER, patchPath: env.BCS_WOC_PATCH, pendingPath: env.BCS_WOC_PENDING, aaPendingPath: env.BCS_WOC_AA_PENDING });
         svc = new Clusterd({ socket: env.BCS_CLUSTER_SOCK });
-        const lock = new StoreLock({ dir: ctx.dataDir, log: log, socket: env.BCS_UPDATER_SOCK });
+        const lock = new StoreLock({ dir: ctx.dataDir, version: APP_VERSION, log: log, socket: env.BCS_UPDATER_SOCK, againMs: env.BCS_LOCK_AGAIN ? Number(env.BCS_LOCK_AGAIN) : undefined });
         const blocked = () => lock.locked() || !agreed();
         svc.onConnect = () => right.resend() || [{ cmd: 'hello', app: APP_VERSION }, { cmd: 'lock', on: blocked() }, Object.assign({ cmd: 'set' }, s)];
         woc.on('change', kick);
@@ -454,8 +455,8 @@ mgu.run({
             cv.arc(cx, cy - 30, 34, 46, -90, 90, C.amber);
             cv.roundRect(cx - 62, cy - 30, 124, 96, 16, C.amber);
             cv.circle(cx, cy + 12, 12, C.bg);
-            cv.text('Locked by BCS', mid, cy + 128, 38, '#ffffff', { literal: true, font: 'bold', align: 'center' });
-            cv.text('Contact BCS Automotive Solutions', mid, cy + 174, 26, C.dim, { literal: true, align: 'center' });
+            cv.text(lock.text('BCS NAV')[0], mid, cy + 128, 38, '#ffffff', { literal: true, font: 'bold', align: 'center' });
+            cv.text(lock.text('BCS NAV')[1], mid, cy + 174, 26, C.dim, { literal: true, align: 'center' });
         }
 
         function render() {

@@ -77,6 +77,13 @@ int main()
         for (int64_t v = 0; v < 10000; v += 1000) y = idle.out(none, v, 0, 600, "right");
         ok("no card seen (no route): the map's arrow never shown", y.maneuver.empty());
     }
+    {   /* 1.8.34: only what is surely Waze's card */
+        bcs::CardGate g;
+        ok("an arrow alone (the start, no route): no card", !g.open(true, false, 1000) && !g.open(true, false, 60000));
+        ok("with a distance: the card", g.open(true, true, 61000));
+        ok("a reading that misses it: still the card", g.open(true, false, 62000) && g.open(false, false, 70000) && g.open(true, false, 71000));
+        ok("none for a while: over", !g.open(true, false, 71000 + bcs::CardGate::kOverMs + 1));
+    }
     {   /* 1.2.2: the streams probe's rates */
         const std::string r = bcs::stream_rates({{6030, 1000}, {6031, 500}}, {{6030, 12001000}, {6031, 250500}}, 10000);
         ok("stream rates (" + r + ")", r == "6030 1.20 MB/s, 6031 25 kB/s");

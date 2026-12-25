@@ -1,100 +1,69 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 BCS Automotive Solutions
 'use strict';
-/* BCS remote lock: a safety switch BCS can flip for one install (or every install) from the BCS Store Live dashboard,
- * with no new app release - the App itself cannot reach the internet on a head unit (see bcs_stats.js), so like the
- * BCS feed and self-reactivation before it, this rides the one channel that does reach it: the native updater
- * polling a BCS-controlled URL the App added as a hidden source, and the App reading the answer back out of state.
+/* BCS's lock for the apps beside the BCS Store: what is kept of BCS's answer. The same file in every app (kit/tools/test_lock.js).
  *
- * This file is meant to be copied as-is into any other BCS app (BCS RevCore, BCS Sound, BCS YouTube, ...): it has no
- * dependency on bcs_store itself, only Node's fs/path and a data directory to keep its small local files in. Each
- * app wires LOCK_COMPONENT_ID detection into its own feed-reading code the same way bcs_store does (store.js's
- * _shownFeed) and renders its own lock screen from wanted().
+ * Closed until BCS has said "open" (2026-12-25; before, open until BCS said "locked"). 'open' is kept, so a car that BCS has opened
+ * works on without internet; so is a lock. The files: lock-state ('0' open, '1' locked) and lock-why.
  *
- * Fails open, on purpose: until the App has actually heard from the feed at least once, or whenever it cannot reach
- * it, wanted() is false. A car that has never had the chance to check in is never locked out by a guess, and a
- * network hiccup never locks a car that was never told to be. Only an explicit "locked" answer, once received and
- * cached locally, keeps the lock in effect between check-ins (so later going properly offline does not quietly
- * un-lock it either) - updated every time the feed is read again, in either direction.
+ * Ten taps on the BCS logo open it once for each version of the app, without internet, for a technician on the spot; as in the Store.
  *
- * The backdoor: tapping the BCS logo TAPS_NEEDED times, each within TAP_WINDOW_MS of the last, grants this one
- * install a standing exemption from the remote lock - permanent, not a timer, because the point is to get a
- * technician unstuck without needing a working internet connection right then. It can only ever happen once per
- * install: the moment it fires it writes its own marker and never fires again, so finding out the tap sequence once
- * is not a standing bypass for that car. BCS can still see (and plan around) a car that used it - log a line
- * wherever this app logs, same as any other local event.
- */
+ * mkdirSync without { recursive: true }: the head unit's Node 8 does not know it and throws on a folder that is there; with it nothing
+ * was ever written, and no lock held. */
 const fs = require('fs');
 const path = require('path');
 
-const LOCK_COMPONENT_ID = 'bcs-remote-lock';   // present in the feed's components: this install should lock; absent: should not
+const LOCK_COMPONENT_ID = 'bcs-remote-lock';    // in the BCS feed's components: this car is locked
 const TAPS_NEEDED = 10;
-const TAP_WINDOW_MS = 2000;      // each tap must follow the last within this long, or the count starts over
+const TAP_WINDOW_MS = 2000;                     // each tap this soon after the last, or the count starts over
 
 class Lock {
-    constructor(opts) {
-        const o = opts || {};
-        // a function, like bcs_stats.js's Stats.version: resolved fresh every call, not captured once, so a test
-        // fixture that reassigns the data directory after construction (tools/test_store.js's app._dataDir) is honoured
-        this.dir = typeof o.dir === 'function' ? o.dir : () => o.dir;
-        this._taps = 0;
-        this._tapAt = 0;
+    constructor(o) {
+        this.dir = o.dir;
+        this.version = String(o.version || '1');
+        this.mem = {};                          // what could not be written still counts in this run
+        this.taps = 0;
+        this.tapAt = 0;
     }
 
-    _file(n) { return path.join(this.dir(), n); }
+    _read(n) {
+        if (this.mem[n] !== undefined) return this.mem[n];
+        try { return fs.readFileSync(path.join(this.dir, n), 'utf8').trim(); } catch (e) { return ''; }
+    }
 
-    _read(n) { try { return fs.readFileSync(this._file(n), 'utf8').trim(); } catch (e) { return ''; } }
-
-    _write(n, v) {
+    /* Only when it changes; on flash before it counts, whole or not at all (a power cut). */
+    _keep(n, v) {
+        if (this._read(n) === v) return;
+        this.mem[n] = v;
         try {
-            fs.mkdirSync(this.dir(), { recursive: true });
-            fs.writeFileSync(this._file(n), v);
-        } catch (e) { /* best-effort, like every other local marker this app keeps */ }
+            if (!fs.existsSync(this.dir)) fs.mkdirSync(this.dir);
+            const f = path.join(this.dir, n), fd = fs.openSync(f + '.tmp', 'w');
+            try { fs.writeSync(fd, v); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+            fs.renameSync(f + '.tmp', f);
+        } catch (e) { /* mem has it */ }
     }
 
-    /* True once this install has used its one-time backdoor (store_ui.js's logo tap): from then on wanted() is
-     * always false, whatever the feed says, and tap() always returns false - the sequence is spent, not reusable. */
-    overridden() { return this._read('lock-override') === '1'; }
-
-    /* Whether c (one of the feed's raw components, before anything strips it for display) is the lock marker - the
-     * caller removes it from what it shows the same way it already removes news items, and calls applyFeed with
-     * the full list so a car that was locked and is no longer is updated as promptly as one that just got locked. */
-    isMarker(c) { return !!c && c.id === LOCK_COMPONENT_ID; }
-
-    /* Called once per feed read with its raw components (or an empty/missing list when the feed itself is down or
-     * not yet reached - that is exactly the "fails open" case, since an absent marker reads as unlocked). Persists
-     * what was just seen so wanted() reflects it until the next read, then returns the state just recorded. */
-    applyFeed(components) {
-        const locked = Array.isArray(components) && components.some((c) => this.isMarker(c));
-        this._write('lock-state', locked ? '1' : '0');
-        return locked;
+    set(open, why) {
+        this._keep('lock-why', open ? '' : why);
+        this._keep('lock-state', open ? '0' : '1');
     }
 
-    /* The effective lock state right now: the override wins outright, otherwise the last state applyFeed recorded
-     * (false before the first-ever successful read - see the file header). */
-    wanted() {
-        if (this.overridden()) {
-            return false;
-        }
-        return this._read('lock-state') === '1';
-    }
+    overridden() { return this._read('lock-override') === this.version; }
 
-    /* One logo tap. Returns true exactly once in this install's lifetime: the tap that completes the sequence for
-     * the first time, which is also the moment it writes lock-override and spends the backdoor for good. Every
-     * other call (too few taps so far, too slow, or already spent) returns false. */
+    wanted() { return !this.overridden() && this._read('lock-state') !== '0'; }
+
+    /* 'locked' (BCS), 'nostore' (no BCS Store on the car), 'wait' (no answer yet) */
+    why() { return this._read('lock-state') === '1' ? this._read('lock-why') || 'locked' : 'wait'; }
+
+    /* True for the tap that opens it. */
     tap() {
-        if (this.overridden()) {
-            return false;
-        }
+        if (!this.wanted()) return false;
         const now = Date.now();
-        if (now - this._tapAt > TAP_WINDOW_MS) {
-            this._taps = 0;
-        }
-        this._tapAt = now;
-        this._taps += 1;
-        if (this._taps < TAPS_NEEDED) {
-            return false;
-        }
-        this._taps = 0;
-        this._write('lock-override', '1');
+        if (now - this.tapAt > TAP_WINDOW_MS) this.taps = 0;
+        this.tapAt = now;
+        if (++this.taps < TAPS_NEEDED) return false;
+        this.taps = 0;
+        this._keep('lock-override', this.version);
         return true;
     }
 }

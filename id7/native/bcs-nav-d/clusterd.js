@@ -20,6 +20,12 @@
  *                   {"cmd":"drive","parked":true|false}   the app's heartbeat, at least once every 2 s; video only
  *                                                          while a fresh one says parked (no app: no video)
  *                   {"cmd":"lock","on":true|false}        the BCS remote lock (the Store's): nothing drawn
+ *                   {"cmd":"cluster","on":true|false}   1.8.31: from BCS CLUSTER, at least once every 6 s: its gauges are on the
+ *                                                          cluster. Ours (speed, right side pages) go, the map, the turn cards
+ *                                                          and the arrival time stay; silent, off or gone: ours come back
+ *                                                          "hud":{"x":..,"y":..} with it (1.8.33): its gauges are on the HUD too, and our
+ *                                                          card may go so far left and up in the corner: ours small beside them (layout.js
+ *                                                          hudSmall). The status answers beside 1 (this service can), hud_small, hud_tall
  *                   {"cmd":"status"}
  *                 answers {"ev":"status", ...} (statusOf below) on every change and every 2 s
  *   the guide     /run/bcs-nav-guide/card.json, written by bcs-nav-guide (the navigation's next manoeuvre and
@@ -59,6 +65,10 @@ const OPTS = {
     exampleDir: env.BCS_CLUSTER_EXAMPLE || '/run/bcs-nav-d/example',
     videoFps: Number(env.BCS_CLUSTER_FPS) || 15,
     driveMs: 2500,
+    quietMs: 6000,
+    appSettleMs: 3000,
+    absentMs: 8000,
+    shortMs: 3000,
 };
 const log = (m) => { try { process.stderr.write(new Date().toISOString() + ' ' + m + '\n'); } catch (e) { /* closed */ } };
 
@@ -69,6 +79,8 @@ function writeJson(f, o) {
     } catch (e) { /* Node 8 before 10.12: no recursive; the unit makes it */ }
     try { fs.writeFileSync(f + '.tmp', JSON.stringify(o, null, 1)); fs.renameSync(f + '.tmp', f); return true; } catch (e) { log('save ' + f + ': ' + e.message); return false; }
 }
+/* 1.8.32: bcs-nav-render's room for all apps together (its PROTOCOL.md), and what it says past it */
+const ROOM = { layers: 96, assets: 32 }, NO_ROOM = /too many (layers|assets)|memory is full/;
 function hasInk(b) { for (let i = 3; i < b.length; i += 4) if (b[i]) return true; return false; }
 /* BCS NAV 1.0.2: the full-size anchor is see-through: the renderer draws the hosted map just under the lowest layer
  * over its rect (PROTOCOL.md "Hosting from layers"), so 1.0.1's black backdrop hid it (the black middle). Clear
@@ -81,9 +93,22 @@ class Service {
         this.settingsFile = path.join(o.stateDir, 'settings.json');
         this.s = L.clean(readJson(this.settingsFile, {}));
         this.conf = readJson(o.layoutFile, {});
-        this.locked = false;
+        // BCS's lock: on until the app says otherwise; what it last said holds for the sides drawn before the app is there (early.js)
+        this.lockFile = path.join(o.stateDir, 'open');
+        this.locked = !fs.existsSync(this.lockFile);
         this.driveAt = 0;
         this.parked = false;
+        this.quietAt = 0;          // 1.8.31: BCS CLUSTER's gauges on: last said when, by whom
+        this.quietBy = null;
+        this.corner = null;        // 1.8.33: its gauges are on the HUD too: where our card may stand beside them
+        this.seenAt = 0;           // 1.8.32: its gauges last seen on the display; absent: it says on, but none of them is there
+        this.absent = false;
+        // 1.8.34: the sides before the app (early.js): what the app last showed there; since when the app's own values are whole
+        this.sideFile = path.join(o.stateDir, 'side.json');
+        this.side = cleanSide(readJson(this.sideFile, {}));
+        this.earlyAt = 0; this.appAt = 0; this.appReady = false; this.appArt = null;
+        this.boot = {};            // seconds after the head unit's start: the map, the first values and whose, the sides on the cluster, the app
+        this.short = { refs: new Map(), timer: null, at: 0, tries: 0 };   // 1.8.32: ours refused for want of room: ref -> op
         this.clients = new Set();
         this.card = null;          // {kind, distance, road, arrival, remaining, rgba: Buffer, compact: Buffer}
         this.cardMtime = 0;
@@ -104,13 +129,16 @@ class Service {
         this.heart = new Heartbeat();   // the turn card beats as the turn comes closer (heartbeat.js)
         this.beatScale = 1;
         this.cr = new ClusterRender('bcs_nav', o.crSock);
-        this.vit = new Vitals(this.cr, log, { titlePicture: (t, a, w, cb) => this.titlePicture(t, a, w, cb) });
+        this.vit = new Vitals(this.cr, log, { onShow: () => this.mark('sides'), titlePicture: (t, a, w, cb) => this.titlePicture(t, a, w, cb) });
+        this.vit.first = this.side.page;
         // (the client makes our layers, their pixels and the host again by itself after a reconnect: kept here as they are)
         this.cr.on('ready', () => { this.crUp = true; this.targets = this.cr.targets || ''; log('bcs-nav-render: ' + this.targets); this.apply(); });
-        this.cr.on('disconnected', () => { this.crUp = false; this.push(); });
+        this.cr.on('disconnected', () => { this.crUp = false; this.short.refs.clear(); this.push(); });
+        this.cr.on('status', (text) => { try { this.others(String(text || ''), Date.now()); } catch (e) { log('status: ' + e.message); } });
         this.cr.on('hosting', (target, ev) => { if (target === 'map') { this.hosting = { state: ev.state || '', reason: ev.reason || '' }; this.vit.draw(this.vitalsWanted(), Date.now()); this.push(); } });
         this.cr.on('refused', (op, ref, reason) => {
             log('bcs-nav-render refused ' + op + ' ' + (ref || '') + ': ' + reason);
+            if (ref && NO_ROOM.test(String(reason))) this.noRoom(op, ref);
             // 1.3.1: a refused host shows in the app (1.3.0's stayed 'asked')
             if (op === 'host' && this.hosted) { this.hosting = { state: 'refused', reason: String(reason || '') }; this.push(); }
         });
@@ -123,7 +151,7 @@ class Service {
         // 1.8.9: 60 a second while it beats
         const beat = () => { this.beat(); this.beatTimer = setTimeout(beat, this.beatScale !== 1 ? 16 : 33); };
         beat();
-        this.slow = setInterval(() => { this.readCard(); this.touchWant(); this.push(true); }, 1000);
+        this.slow = setInterval(() => { if (this.quietBy && !this.saysOn()) this.setQuiet(null); this.askOthers(); this.readCard(); this.touchWant(); this.push(true); }, 1000);
         this.mapTimer = setInterval(() => this.readMap(), 250);   // 1.8.14: the map's start seen within a quarter second
         this.readMap();
         this.readCard();
@@ -131,7 +159,7 @@ class Service {
     }
 
     stop() {
-        clearInterval(this.timer); clearInterval(this.slow); clearInterval(this.mapTimer); clearInterval(this.beatTimer);
+        clearTimeout(this.short.timer); clearInterval(this.timer); clearInterval(this.slow); clearInterval(this.mapTimer); clearInterval(this.beatTimer);
         try { fs.unlinkSync(this.o.wantFile); } catch (e) { /* none */ }
         if (this.server) this.server.close();
         this.cr.close();
@@ -169,7 +197,7 @@ class Service {
             }
         });
         c.on('error', () => {});
-        c.on('close', () => { this.clients.delete(c); });
+        c.on('close', () => { this.clients.delete(c); if (this.quietBy === c) this.setQuiet(null); });
         this.send(c, this.statusOf());
     }
 
@@ -188,10 +216,12 @@ class Service {
             return;
         }
         case 'vitals':
+            if (!this.whose(m, Date.now())) return;
             this.vit.take(m, Date.now());
             if (this.crUp) this.vit.draw(this.vitalsWanted(), Date.now());
             return;
         case 'art':   // 1.8.0: the album picture, once a track
+            if (m.early === true) { if (this.appReady) return; } else if (!this.appReady && this.earlyNow(Date.now())) { this.appArt = m; return; }
             this.vit.right.takeArt(m);
             if (this.crUp) this.vit.draw(this.vitalsWanted(), Date.now());
             return;
@@ -201,13 +231,55 @@ class Service {
             if (this.parked !== (m.parked === true)) { this.parked = m.parked === true; log(this.parked ? 'parked' : 'moving'); this.apply(); }
             return;
         case 'lock':
-            if (this.locked !== (m.on === true)) { this.locked = m.on === true; log('BCS remote lock ' + (this.locked ? 'on' : 'off')); this.apply(); }
+            if (this.locked !== (m.on === true)) { this.locked = m.on === true; log('BCS lock ' + (this.locked ? 'on' : 'off')); this.keepLock(); this.apply(); }
             this.push();
+            return;
+        case 'cluster':
+            if (m.on === true) this.setQuiet(c, m.hud); else if (this.quietBy === c) this.setQuiet(null);
             return;
         case 'status': this.send(c, this.statusOf()); return;
         case 'example': this.example(); return;
         default: this.send(c, { ev: 'error', msg: 'unknown cmd ' + (m && m.cmd) });
         }
+    }
+
+    keepLock() {
+        try { if (this.locked) fs.unlinkSync(this.lockFile); else fs.writeFileSync(this.lockFile, '1'); } catch (e) { /* not there, or not kept: locked at the next start until the app says */ }
+    }
+
+    /* 1.8.34: early.js's values until the app's are whole: its first ones have no speed, gear or engine yet, and would blank what shows */
+    earlyNow(now) { return now - this.earlyAt < 4000; }   // (it says so every 2 s at least)
+    whose(m, now) {
+        if (m.early === true) {
+            if (this.appReady) return false;
+            this.earlyAt = now;
+            this.mark('values', 'early');
+            return true;
+        }
+        if (!this.appReady) {
+            if (typeof m.kmh === 'number' && !this.appAt) this.appAt = now;
+            const page = m.right && m.right.page, other = !!page && !!this.vit.v && !!this.vit.v.right && this.vit.v.right.page !== page;
+            if (this.earlyNow(now) && !other && !(this.appAt && now - this.appAt >= this.o.appSettleMs)) return false;
+            if (!this.appAt && this.earlyNow(now)) return false;
+            this.mark('values', 'app');
+            if (this.appAt) {
+                this.appReady = true;
+                this.mark('app');
+                if (this.appArt) { this.vit.right.takeArt(this.appArt); this.appArt = null; }
+                this.push();
+            }
+        }
+        const r = m.right || {}, side = cleanSide({ page: r.page, unit: m.unit, max: m.max, pm: r.page === 'power' ? r.pm : this.side.pm });
+        if (this.appReady && side.page && JSON.stringify(side) !== JSON.stringify(this.side)) { this.side = side; writeJson(this.sideFile, side); }
+        return true;
+    }
+
+    /* into the log and the status (Send logs has both): what came when after the head unit's start */
+    mark(what, by) {
+        if (this.boot[what] !== undefined) return;
+        this.boot[what] = Math.round(require('os').uptime());
+        if (by) this.boot.by = by;
+        log('start: ' + what + (by ? ' (' + by + ')' : '') + ' ' + this.boot[what] + ' s after the head unit\'s');
     }
 
     send(c, o) { try { c.write(JSON.stringify(o) + '\n'); } catch (e) { /* gone */ } }
@@ -219,18 +291,85 @@ class Service {
         this.clients.forEach((c) => this.send(c, st));
     }
 
+    /* 1.8.31 */
+    saysOn(now) { return !!this.quietBy && (now || Date.now()) - this.quietAt < this.o.quietMs; }
+    quiet(now) { return this.saysOn(now) && !this.absent; }
+    setQuiet(c, hud) {
+        const was = !!this.quietBy, at = c && hud && Number.isFinite(hud.x) && Number.isFinite(hud.y) ? { x: hud.x, y: hud.y } : null;
+        const moved = JSON.stringify(at) !== JSON.stringify(this.corner);
+        this.corner = at;
+        if (moved) log(at ? 'BCS CLUSTER\'s gauges are on the HUD: our turn card and arrival time small beside them' : 'the HUD is ours alone again');
+        this.quietBy = c; this.quietAt = c ? Date.now() : 0;
+        if (was === !!c) { if (moved) this.apply(); return; }
+        this.absent = false; this.seenAt = Date.now(); this.short.tries = 0;
+        log(c ? 'BCS CLUSTER is on: our own gauges off, map and turn cards stay' : 'BCS CLUSTER is off: our own gauges again');
+        if (c) this.vit.free();
+        this.apply();
+    }
+
+    /* 1.8.32: what the renderer has of every app, asked for (every second) only while it matters: BCS CLUSTER says it is on, or
+     * ours do not all fit beside another app's */
+    askOthers() { if (this.crUp && (this.quietBy || this.short.refs.size || this.vit.lean)) this.cr.status(); }
+
+    others(text, now) {
+        // BCS CLUSTER on, but not one of its gauges on the display (still loading, refused, stopped by the renderer): ours meanwhile
+        if (this.quietBy) {
+            if (/^layer \d+ \w+ of bcs_cluster_theme\w* on panel,.*: shown/m.test(text)) this.seenAt = now;
+            const absent = now - this.seenAt > this.o.absentMs;
+            if (absent !== this.absent) {
+                this.absent = absent;
+                log(absent ? 'BCS CLUSTER says on but shows nothing: our own gauges' : 'BCS CLUSTER shows: our own gauges off');
+                if (!absent) this.vit.free();
+                this.apply();
+            }
+        }
+        const q = this.short, left = (what) => ROOM[what + 's'] - (text.match(new RegExp('^' + what + ' ', 'gm')) || []).length;
+        const layers = left('layer'), assets = left('asset');
+        if (q.refs.size) {      // again once there is room, slower each time
+            let l = 0, a = 0;
+            q.refs.forEach((op) => { if (op === 'layer') l++; else a++; });
+            if (now - q.at >= Math.min(60000, this.o.shortMs << Math.min(q.tries, 5)) && layers >= l + 2 && assets >= a) this.again(now);
+        } else if (this.vit.lean && layers >= 26 && assets >= 8) { this.vit.setLean(false); q.tries = 0; log('room again in the renderer: the next page made ahead'); }
+    }
+
+    /* 1.8.32: one of ours refused as the other apps' and ours together are too many (BCS CLUSTER keeps its own loaded while it does not
+     * show). Until 1.8.31 that part of the speed or the right side stayed away until the next start */
+    noRoom(op, ref) {
+        const q = this.short;
+        q.refs.set(ref, op);
+        if (q.timer) return;
+        q.timer = setTimeout(() => {
+            q.timer = null;
+            if (this.vit.spare(Array.from(q.refs.keys()))) { q.refs.clear(); return; }      // (only the page made ahead)
+            if (!this.vit.lean) this.again(Date.now()); else q.at = Date.now();
+        }, 250);
+    }
+
+    again(now) {
+        const q = this.short;
+        q.at = now; q.tries++;
+        log('no room for ' + q.refs.size + ' of ours in the renderer: made again, only what shows (' + q.tries + ')');
+        Object.keys(this.layers).forEach((n) => { const l = this.layers[n]; if (q.refs.has(l.ref)) { this.cr.drop(l.ref); delete this.layers[n]; } });
+        q.refs.clear();
+        this.vit.setLean(true);
+        this.vit.free();
+        this.apply();
+    }
+
     parkedNow(now) { return this.parked && (now || Date.now()) - this.driveAt < this.o.driveMs; }
 
     statusOf() {
         const p = this.planNow();
         const c = this.card;
         return {
-            ev: 'status', version: VERSION, settings: this.s, locked: this.locked, render: this.crUp ? 'up' : 'down',
+            ev: 'status', version: VERSION, settings: this.s, locked: this.locked, quiet: this.quiet(), render: this.crUp ? 'up' : 'down',
             targets: this.targets, parked: this.parkedNow(),
             video: this.s.cluster !== 'video' && this.s.hud !== 'video' ? 'off' : p.video.length || p.tube ? 'showing' : p.why || 'waiting',
             full: p.host ? (this.hosting.state || 'asked') : 'off', full_reason: p.host ? this.hosting.reason : '',
             guide: c ? { kind: c.kind, distance: c.distance, road: c.road, arrival: c.arrival, remaining: c.remaining, dist_left: c.dist_left } : null,
             guide_running: this.cardMtime > 0, guide_from: this.cardFrom,
+            app: this.appReady ? 1 : 0, side: this.side, boot: this.boot,   // 1.8.34
+            beside: 1, hud_small: !!this.beside() && !!(p.hudCard || p.hudEta), hud_tall: p.hudTall,
         };
     }
 
@@ -270,6 +409,7 @@ class Service {
         const next = live || (this.mapLive && now - this.mapSeenAt < this.o.mapGoneMs);
         if (next === this.mapLive) return;
         this.mapLive = next;
+        if (next) this.mark('map');
         log(next ? 'the phone\'s map is live' : 'no map from the phone: the cluster is BMW\'s own');
         this.apply();
     }
@@ -326,9 +466,12 @@ class Service {
     }
 
     /* ---- what is drawn ---- */
+    /* 1.8.33: BCS CLUSTER's HUD gauges, while it says so */
+    beside() { return this.saysOn() ? this.corner : null; }
+
     planNow() {
         return L.plan({ s: this.s, locked: this.locked, parked: this.parkedNow(), video: this.video, card: this.card,
-            cardFrom: this.cardFrom, targets: this.targets, conf: this.conf, mapLive: this.mapLive });
+            cardFrom: this.cardFrom, targets: this.targets, conf: this.conf, mapLive: this.mapLive, beside: this.beside() });
     }
 
     /* a layer by name, made again when its key (target, kind, size) changes; null: dropped */
@@ -347,7 +490,7 @@ class Service {
 
     /* full size's speed and on-board computer page. 1.6.0: only over our map live on the panel (1.5.0 drew them with
      * the map off too, over the cluster's own, and held the panel, which takes the cluster's own right side off) */
-    vitalsWanted() { return !this.locked && this.s.size !== 'normal' && (this.s.cluster === 'map' ? this.mapLive : !!this.tube) && this.hosted && this.hosting.state === 'live'; }
+    vitalsWanted() { return !this.locked && !this.quiet() && this.s.size !== 'normal' && (this.s.cluster === 'map' ? this.mapLive : !!this.tube) && this.hosted && this.hosting.state === 'live'; }
 
     apply() {
         // the picture's shape changes with the size asked: shown again from its first frame in the new one
@@ -355,7 +498,7 @@ class Service {
         if (wide !== this.frames.wide) { this.frames.wide = wide; this.frames.size = null; this.video = null; }
         if (!this.crUp) { this.push(); return; }
         this.vit.place(this.s.size === 'acc' && this.s.cluster === 'map');   // 1.8.16
-        this.vit.prepare(!this.locked && this.s.size !== 'normal' && this.s.cluster !== 'off', Date.now());   // 1.8.14
+        this.vit.prepare(!this.locked && !this.quiet() && this.s.size !== 'normal' && this.s.cluster !== 'off', Date.now());   // 1.8.14
         const p = this.planNow();
         // the backdrop between the dials (full size)
         if (p.full) {
@@ -427,7 +570,8 @@ class Service {
     }
 
     /* the HUD's two pictures (layout.js hudPicture), made when the card or the dark plate changes */
-    hudDark() { return this.s.hud === 'map'; }
+    // (beside BCS CLUSTER's gauges the phone's map waits under them: no plate)
+    hudDark() { return this.s.hud === 'map' && !this.beside(); }
     hudPictures(c) {
         c.hudDark = this.hudDark();
         c.hudTurn = L.hudPicture(c.hud, 0, c.hudH, 0, c.hudDark);
@@ -496,6 +640,13 @@ class Service {
             try { fs.unlinkSync(this.o.wantFile); } catch (e) { /* none */ }
         }
     }
+}
+
+/* 1.8.34: the sides as the app last had them: the page, the speed's unit and top, the hp bar's top */
+function cleanSide(o) {
+    const n = (x, lo, hi) => typeof x === 'number' && x >= lo && x <= hi ? x : undefined;
+    return { page: /^(media|power|tyres|gforce|trip|gear|empty)$/.test(o && o.page) ? o.page : undefined, unit: o && o.unit === 'mph' ? 'mph' : 'km/h',
+        max: n(o && o.max, 100, 400), pm: n(o && o.pm, 100, 1600) };
 }
 
 function pick(o, keys) { const r = {}; keys.forEach((k) => { if (o[k] !== undefined) r[k] = o[k]; }); return r; }

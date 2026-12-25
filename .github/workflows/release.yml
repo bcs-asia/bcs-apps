@@ -73,6 +73,7 @@ jobs:
         run: |
           python3 kit/tools/build.py bcs_youtube
           node kit/tools/test_runtime.js | tail -1
+          node ../tools/test_lock.js id7 | tail -1
       - name: Service bcs-youtube-d
         working-directory: id7/native/bcs-youtube-d
         run: ./build.sh

@@ -58,6 +58,7 @@ jobs:
         run: |
           python3 kit/tools/build.py bcs_nav
           node kit/tools/test_nav.js
+          node ../tools/test_lock.js
           node kit/tools/test_nav_right.js
       - name: History for the map tool's upgrade tests (tools/fork_history.py)
         working-directory: id7
