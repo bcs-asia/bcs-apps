@@ -30,6 +30,7 @@ const UNIT = { y: 536, w: 80, h: 21 };   // 1.8.13: the bars' units, under their
 // 1.8.2: the album picture fills the dial's inside, cut along the same curve as the full-size map (layout.js
 // ringAlpha), fading into the map on its left; the words at its bottom, which darkens
 const COVER = { x: 1216, y: 88, w: 556, h: 512, iw: 400, ih: 368 };
+const ART_SEEN = 0.7;          // 1.8.34: how much of the picture is seen, the map showing through the rest
 const FADE = [1218, 1300], FOOT = [560, 590], DARK = [390, 470];
 const MX = 1290;
 const ICON = 56;
@@ -86,7 +87,7 @@ function coverPixels(art) {
     const cov = (d) => Math.max(0, Math.min(1, 0.5 - d));
     const box = (x, y, x0, y0, x1, y1) => Math.max(x0 - x, x - x1, y0 - y, y - y1);
     for (let y = 0; y < ih; y++) {
-        const py = COVER.y + (y + 0.5) * COVER.h / ih, t = Math.max(0, Math.min(1, (py - DARK[0]) / (DARK[1] - DARK[0]))), lit = 0.94 - 0.70 * t * t * (3 - 2 * t);
+        const py = COVER.y + (y + 0.5) * COVER.h / ih, t = Math.max(0, Math.min(1, (py - DARK[0]) / (DARK[1] - DARK[0]))), dark = t * t * (3 - 2 * t), lit = 0.94 - 0.70 * dark, seen = ART_SEEN + 0.22 * dark;   // (behind the words more: they read over any map)
         const sy = Math.max(0, Math.min(ART - 1.001, off + (y + 0.5) * k - 0.5)), iy = sy | 0, fy = sy - iy;
         for (let x = 0; x < iw; x++) {
             const a = m[y * iw + x], i = (y * iw + x) * 4;
@@ -95,7 +96,7 @@ function coverPixels(art) {
                 const sx = Math.max(0, Math.min(ART - 1.001, (x + 0.5) * k - 0.5)), ix = sx | 0, fx = sx - ix, o = (iy * ART + ix) * 3, q = o + ART * 3;
                 for (let c = 0; c < 3; c++)
                     px[i + c] = ((art[o + c] * (1 - fx) + art[o + 3 + c] * fx) * (1 - fy) + (art[q + c] * (1 - fx) + art[q + 3 + c] * fx) * fy) * lit + 0.5;
-                px[i + 3] = a;
+                px[i + 3] = a * seen + 0.5;
             } else {
                 const X = (x - 142) / 1.15, Y = (y - 72) / 1.15;   // the note in a 112 px square round the picture's middle
                 const n = Math.max(cov(Math.hypot((X - 43) / 1.25, Y - 76) - 8), cov(Math.hypot((X - 69) / 1.25, Y - 70) - 8),
@@ -186,6 +187,7 @@ class RightSide {
         this.titleKey = '';
         this.titlePic = '';    // the key whose picture is up
         this.page = '';
+        this.lean = false;
     }
 
     /* the album picture: { id, w, px (base64 RGB) } */
@@ -351,7 +353,7 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
         let next = CYCLE[(i + 1) % CYCLE.length];
         if (next === 'empty') next = CYCLE[(i + 2) % CYCLE.length];
         Object.keys(this.pages).forEach((p) => { if (p !== page && p !== next) this.free(p); });
-        this.prepare(next);
+        if (this.lean) this.free(next); else this.prepare(next);   // 1.8.32: little room in the renderer: only the page that shows
     }
 
     media(L, r, F) {
@@ -452,4 +454,4 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
     }
 }
 
-module.exports = { GEAR_RE, shade, GEAR, gearLine, GW, ROWS, iconAt, ICON, COVER, coverPixels, RightSide, clean, clock, fit, ART, TITLE, TEXT_W, P, SHADE, G_SHADE, RPM_MAX };
+module.exports = { ART_SEEN, GEAR_RE, shade, GEAR, gearLine, GW, ROWS, iconAt, ICON, COVER, coverPixels, RightSide, clean, clock, fit, ART, TITLE, TEXT_W, P, SHADE, G_SHADE, RPM_MAX };

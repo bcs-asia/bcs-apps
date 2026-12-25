@@ -54,6 +54,8 @@ const { keyboardSheet } = require('./kit/keyboard');
 const Parked = require('./kit/parked');
 const { Ctl, Model, clock, SOCKET, FEEDS, SHELF_MAX } = require('./yt');
 const { spell } = require('./speller');
+const { StoreLock } = require('./store_lock');
+const lockPage = require('./lock_page');
 const { logo: logoPixels } = require('./logo');
 
 const W = PAGE.w, H = PAGE.h;                             // 1600 x 520 (iDrive 8: 2080 x 520)
@@ -100,6 +102,9 @@ mgu.run({
 
         /* ---------- the daemon ---------- */
         const ctl = new Ctl(process.env.MGU_YT_SOCKET || SOCKET, log);
+        // BCS's lock (store_lock.js): nothing goes to the service but what stops it, and only the lock page is drawn
+        const shut = new StoreLock({ dir: ctx.dataDir, version: mgu.SPEC.version, log: log, socket: process.env.BCS_UPDATER_SOCK });
+        ctl.gate = (m) => !shut.locked() || lockPage.allowed(m);
         const model = new Model((o) => ctl.send(o));
         let mode = 'home', browse = 'home', dirty = true;   // browse: the list the player goes back to
         const changed = () => { dirty = true; if (ctx.background) ctx.background('playing', model.active()); labels(); };
@@ -129,7 +134,7 @@ mgu.run({
         }
         // (iDrive 8: the service's state among the page's status lines, read when the drawn screen does not come)
         const service = () => { if (ctx.status) ctx.status('Service (bcs-youtube-d8): ' + (ctl.up ? 'connected' : 'not answering - is the BCS TUBE service installed? (the Store, Tools)')); };
-        ctl.on('up', () => { model.setConnected(true); changed(); service(); });
+        ctl.on('up', () => { model.setConnected(true); lockNow(); changed(); service(); });
         ctl.on('down', () => { model.setConnected(false); changed(); service(); });
         service();
         ctl.on('msg', (m) => {
@@ -139,6 +144,15 @@ mgu.run({
             if (m.ev === 'auth') { log.info('bcs-youtube-d8: account ' + m.state); if (m.state === 'signed_in') openFeed(); }
             changed();
         });
+        const lockNow = () => {
+            if (!shut.locked()) return;
+            model.stop();
+        };
+        shut.on('change', () => {
+            if (shut.locked()) lockNow(); else if (ctl.up) { model.setConnected(false); model.setConnected(true); }
+            sync(); changed();
+        });
+        shut.start();
         ctl.connect();
 
         /* ---------- hidden channels (a channel page's Hide), members-only videos (a setting) ---------- */
@@ -434,6 +448,7 @@ mgu.run({
         // the controller pushed left in the player: back to the list it came from; pushed left at a channel's
         // edge (the rail): back to Subscriptions. Both put the controller back on the tile it left from
         if (ctx.onBack) ctx.onBack((edge) => {
+            if (shut.locked()) return false;
             if (mode === 'player') { goBack(browse); return true; }
             if (mode === 'playlist' && edge) { goBack('playlists'); return true; }
             if (mode === 'channel' && edge) { goBack(chanFrom); return true; }
@@ -445,7 +460,7 @@ mgu.run({
         const gpu = () => (ctx.display && ctx.display.gpu && ctx.display.gpu.rich ? ctx.display.gpu : null);
         function sync() {
             const shown = ui.isVisible('VIEW') && (!ui.hasFocus || ui.hasFocus('VIEW'));
-            const want = mode === 'player' && shown && !noVideo();
+            const want = mode === 'player' && shown && !noVideo() && !shut.locked();
             model.setWantVideo(want);
             // the file ytdec writes; a new one (ytdec restarted) is named to the renderer again
             let cur = null;
@@ -1319,6 +1334,16 @@ mgu.run({
         }
         let last = null, lastRev = -1, lastT = 0, upNext = null;
         function render() {
+            if (shut.locked()) {
+                if (!last || dirty || Date.now() - lastT > 1000) {
+                    dirty = false; lastT = Date.now(); lastRev = -1;
+                    const cv = ctx.canvas(W, H).clear(C.bg);
+                    if (cv.own) cv.chrome = null;
+                    lockPage.draw(cv, { mid: W / 2, top: TOP, bg: C.bg, text: shut.text('BCS TUBE'), tap: () => { shut.tap(); dirty = true; } });
+                    last = cv;
+                }
+                return ui.image('VIEW_GFX', last);
+            }
             const now = Date.now();
             if (!splashDone) {
                 if (!splashAt) splashAt = now;

@@ -357,6 +357,24 @@ int main()
         ok("guidanceState not known, the provider none: not guiding", a.guiding() == 0);
         a.set_provider(-1);
         ok("neither known: not known", a.guiding() == -1);
+
+        /* 1.8.34: the engine's start, no route: the box holds something all the same */
+        GuidedCard s;
+        s.set_box(right, 1000);
+        ok("start, not known yet whether it guides: no card", s.shown(1000).kind == Maneuver::None && s.shown(9000).kind == Maneuver::None);
+        s.set_state(0);
+        s.set_provider(0);
+        ok("known not to guide: no card, however long", s.shown(9000).kind == Maneuver::None && s.shown(900000).kind == Maneuver::None);
+        s.set_provider(1);
+        ok("a route starts: the card at once", s.shown(900001) == right);
+        s.set_provider(0);
+        ok("it ends, the box not emptied: no card", s.shown(900002).kind == Maneuver::None);
+        GuidedCard u;
+        u.set_box(right, 1000);
+        ok("a car that never says whether it guides: the box after a while", u.shown(1000 + GuidedCard::kUnknownMs) == right);
+        Maneuver blank;
+        blank.kind = Maneuver::Other;
+        ok("nothing to say: blank", blank_maneuver(blank) && !blank_maneuver(right) && !blank_maneuver(out));
     }
 
     ok("distance: metres for unit 4, kilometres for 1, none when blank",

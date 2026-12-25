@@ -31,6 +31,9 @@ function fakeRender(sock) {
                     const m = JSON.parse(body.toString('utf8'));
                     if (m.ref) m.ref += k;
                     m.conn = k;
+                    if (m.op === 'status') { c.write(ev({ ev: 'status', text: r.status() })); continue; }
+                    // 1.8.32: room for all apps together, as the real one: past it refused
+                    if (m.op === 'layer' && r.live().size + r.others.length >= r.room) { c.write(ev({ ev: 'error', op: 'layer', ref: m.ref - k, reason: 'too many layers' })); r.refused = (r.refused || 0) + 1; continue; }
                     r.msgs.push(m);
                     if (m.op === 'hello') c.write(ev({ ev: 'hello', proto: 1, backend: 'id7', targets: 'map:1088x480,panel:1920x720,hud:800x480', host_layers: 1, host_hide: 1, render_state: 1, text: 1, preload: 1, others_fps: 1 }));
                 } else if (t === 0x46) r.frames.push({ ref: body.readUInt32LE(0) + k, bytes: body.length - 14 - body.readUInt16LE(12) * 8 });
@@ -39,6 +42,10 @@ function fakeRender(sock) {
         c.on('error', () => {});
     });
     const ev = (o) => { const b = Buffer.from(JSON.stringify(o)); const m = Buffer.alloc(5 + b.length); m.writeUInt32LE(b.length + 1, 0); m[4] = 0x4a; b.copy(m, 5); return m; };
+    r.room = 96; r.others = [];     // another app's layers: 'panel: shown'
+    r.live = () => { const x = new Set(); r.msgs.forEach((m) => { if (m.op === 'layer') x.add(m.ref); if (m.op === 'drop') x.delete(m.ref); if (m.op === 'closed') Array.from(x).forEach((q) => { if (Math.floor(q / 1000) * 1000 === m.conn) x.delete(q); }); }); return x; };
+    r.status = () => 'upload: cap\n' + Array.from(r.live()).map((q) => 'layer ' + q + ' text of bcs_nav on panel, overlay z 26: shown\n').join('')
+        + r.others.map((o, i) => 'layer ' + (9000 + i) + ' effect of bcs_cluster_theme on panel, overlay z 41: ' + o + '\n').join('');
     r.ops = (op) => r.msgs.filter((m) => m.op === op);
     r.layer = (pred) => r.ops('layer').find(pred);
     r.lastSet = (ref) => Object.assign.apply(null, [{}].concat(r.msgs.filter((m) => m.ref === ref && (m.op === 'layer' || m.op === 'set'))));
@@ -126,6 +133,20 @@ function mgvf(file, w, h, seq, format) {
         assert.ok(end(e) - ink * e.k >= 354, 'the time right of the speed ' + what);
         assert.ok(e.y + e.h * 28 / 32 <= 376, 'and over the lower edge ' + what);
     }))));
+    // 1.8.33: beside BCS CLUSTER's HUD gauges (y 140 to 326): in the corner under them, whatever the card
+    ['hud:800x480', 'hud:480x240'].forEach((targets) => [0, 30, 57, 85].forEach((pct) => [56, 79, 125, 200].forEach((rows) => [0, 100, 150, 230, 300].forEach((turn) => [0, 60, 175, 214, 300].forEach((ink) => [[494, 252], [466, 274], [440, 300]].forEach((co) => {
+        if (!turn && !ink) return;
+        const h2 = L.hudSize(targets), z = Math.min(h2.w / 800, h2.h / 480), ox = (h2.w - 800 * z) / 2, X = (v) => (v - ox) / z, Y = (v) => v / z, what = JSON.stringify([targets, pct, rows, turn, ink, co]);
+        const b = L.hudSmall(h2, { hud_pct: pct, hud_x: 200, hud_y: -300 }, { hudH: rows, hudTurn: turn ? { ink: turn } : null, hudEta: ink ? { ink: ink } : null }, { x: ox + co[0] * z, y: co[1] * z });
+        assert.ok(!b.hudCard === !turn && !b.hudEta === !ink, what);
+        const box = (r, w) => ({ l: X(r.x + (300 - w) * r.k), r: X(r.x + 300 * r.k), t: Y(r.y), b: Y(r.y + r.h) }), T = turn && box(b.hudCard, turn), E = ink && box(b.hudEta, ink), S = 4.1;
+        [T, E].forEach((q) => { if (q) assert.ok(q.r <= 670 + S && q.b <= 376 + S && q.l >= 354 - S, 'right of BMW\'s speed, in what shows ' + what + JSON.stringify(q)); });
+        if (E) assert.ok(E.t >= 330 - S, 'the time under the gauges ' + what);
+        if (T) assert.ok(b.tall ? T.t >= co[1] - S && T.l >= co[0] - S : T.t >= 326 - S, 'clear of the gauges, or in the coolant\'s place ' + what + JSON.stringify(T));
+        if (T && E) assert.ok(b.tall ? T.b <= E.t + S : E.r <= T.l - 8, 'not on each other ' + what);
+        if (rows === 56 && turn && turn <= 150 && ink <= 175) assert.ok(!b.tall, 'a plain turn leaves the coolant alone ' + what);
+        if (rows > 56 && turn && !pct) assert.ok(b.tall, what);
+    }))))));
     {
         const px = Buffer.alloc(360 * 56 * 4), dot = (x, y) => px.writeUInt32LE(0xffffffff, (y * 360 + x) * 4);
         for (let x = 180; x < 300; x++) for (let y = 20; y < 30; y++) if (x % 8 < 2) dot(x, y);
@@ -175,6 +196,8 @@ function mgvf(file, w, h, seq, format) {
     delete require.cache[require.resolve('../clusterd.js')];
     const { Service, OPTS } = require('../clusterd.js');
     fs.mkdirSync(F('state'));
+    assert.strictEqual(new Service(OPTS).locked, true, 'nothing drawn until the app has said that BCS opened this car');
+    fs.writeFileSync(F('state/open'), '1');
     const svc = new Service(OPTS); svc.start();
     await until(() => r.ops('hello').length, 3000, 'hello to the renderer');
     const app = net.connect(F('ctl.sock')); let st = null, abuf = '';
@@ -292,10 +315,67 @@ function mgvf(file, w, h, seq, format) {
     say({ cmd: 'drive', parked: true });
     await sleep(2800);
     assert.ok(!svc.parkedNow(), 'a stale heartbeat counts as moving');
+    // 1.8.31: BCS CLUSTER's gauges on: ours gone from the renderer with their fonts, the map, cards and arrival time stay
+    say({ cmd: 'set', cluster: 'map', size: 'full' });
+    say({ cmd: 'vitals', kmh: 0, unit: 'km/h', gear: 'P', mode: 'COMFORT', right: { page: 'power', hp: 0, rpm: 800 } });
+    await until(() => svc.vit.layers && svc.vit.right.pages.power && svc.vit.gauge, 3000, 'our gauges made');
+    {
+        const alive = () => { const x = new Map(); r.msgs.forEach((m) => { if (m.conn) return; if (m.op === 'layer' || m.op === 'asset' || m.op === 'font') x.set(m.ref, m); if (m.op === 'drop') x.delete(m.ref); }); return Array.from(x.values()); };
+        const before = alive().length, assets = () => alive().filter((m) => m.op === 'asset' && m.target === 'panel').length;
+        assert.ok(assets() >= 4);
+        const two = net.connect(F('ctl.sock')), hostsNow = r.ops('host').length, un = r.ops('unhost').length;
+        two.on('error', () => {}); two.on('data', () => {});
+        two.write(JSON.stringify({ cmd: 'cluster', on: true }) + '\n');
+        await until(() => st.quiet === true && !svc.vit.layers, 2000, 'quiet');
+        await sleep(60);
+        assert.strictEqual(assets(), 0, 'no font or picture of ours left on the panel'); assert.ok(alive().length < before - 15);
+        assert.ok(svc.hosted && r.ops('unhost').length === un, 'the map stays'); assert.ok(alive().some((m) => m.target === 'hud'), 'the HUD card stays'); assert.ok(alive().some((m) => m.op === 'layer' && m.target === 'panel' && m.z === 20), 'the turn card stays');
+        // 1.8.33: its gauges on the HUD too: our card small in the corner, and back
+        { const big = svc.layers.hudCard && r.ops('set').filter((m) => m.ref === svc.layers.hudCard.ref).slice(-1)[0]; assert.ok(st.beside === 1 && !st.hud_small, 'this service can');
+          two.write(JSON.stringify({ cmd: 'cluster', on: true, hud: { x: 494, y: 252 } }) + '\n'); await until(() => st.hud_small === true, 2000, 'small');
+          const l = r.ops('set').filter((m) => m.ref === svc.layers.hudCard.ref).slice(-1)[0]; assert.ok(l.y >= 326 && l.y + l.h <= 376 && (!big || l.h < big.h), JSON.stringify(l)); assert.strictEqual(st.hud_tall, false);
+          say({ cmd: 'set', hud_card: false }); await until(() => st.hud_small === false, 2000, 'the HUD card off: the gauges alone'); say({ cmd: 'set', hud_card: true }); await until(() => st.hud_small === true, 2000, 'on');
+          two.write(JSON.stringify({ cmd: 'cluster', on: true }) + '\n'); await until(() => st.hud_small === false, 2000, 'its HUD off: ours as before'); }
+        const n = r.msgs.length; for (let i = 0; i < 10; i++) { say({ cmd: 'vitals', kmh: i, unit: 'km/h', gear: 'P', mode: 'COMFORT', right: { page: 'power', hp: i, rpm: 800 } }); await sleep(20); }
+        assert.ok(!r.msgs.slice(n).some((m) => m.op === 'layer' || m.op === 'uniform' || m.op === 'asset'), 'nothing drawn meanwhile');
+        two.destroy();      // BCS CLUSTER gone: ours again
+        await until(() => st.quiet === false && svc.vit.layers, 3000, 'ours again');
+        svc.setQuiet({}); svc.quietAt = Date.now() - 7000; await until(() => !svc.quietBy && svc.vit.layers, 3000, 'silent for too long: ours again');
+        assert.ok(hostsNow <= r.ops('host').length);
+        // 1.8.32: BCS CLUSTER says on, but none of its gauges is on the display: ours; it shows: ours off again
+        svc.o.absentMs = 1500;
+        const three = net.connect(F('ctl.sock')); three.on('error', () => {}); three.on('data', () => {});
+        const again = setInterval(() => three.write(JSON.stringify({ cmd: 'cluster', on: true }) + '\n'), 500);
+        r.others = Array(57).fill('hidden');
+        await until(() => st.quiet === true && !svc.vit.layers, 2000, 'quiet at first');
+        await until(() => st.quiet === false && svc.vit.layers, 5000, 'it shows nothing: ours');
+        r.others = Array(57).fill('shown');
+        await until(() => st.quiet === true && !svc.vit.layers, 3000, 'it shows: ours off');
+        // off, but kept loaded: its layers and ours are too many. What shows is whole, the next page is not made ahead
+        r.others = Array(68).fill('hidden'); r.refused = 0; svc.hosting = { state: 'live', reason: '' }; svc.push();   // (the renderer's first connection said so)
+        clearInterval(again); three.destroy();
+        const feed = setInterval(() => say({ cmd: 'vitals', kmh: 40, unit: 'km/h', gear: 'D3', mode: 'COMFORT', right: { page: 'power', hp: 5, rpm: 900 } }), 100);
+        const whole = () => { const l = svc.vit.layers, p = svc.vit.right.pages.power, live = r.live(), ref = (x) => typeof x === 'number' ? x : x.ref; return !!l && !!p && Object.keys(l).every((k) => live.has(ref(l[k]))) && Object.keys(p).every((k) => live.has(ref(p[k]))); };
+        await until(() => r.refused > 0 && svc.vit.lean && whole(), 4000, 'refused, then whole');
+        await sleep(600); const n0 = r.refused; await sleep(1500);
+        assert.ok(whole() && r.refused === n0, 'and it stays: nothing asked again and again');
+        assert.deepStrictEqual(Object.keys(svc.vit.right.pages), ['power']);
+        assert.ok(Object.keys(svc.layers).every((n) => r.live().has(svc.layers[n].ref)), 'the turn cards too');
+        r.others = [];      // it is gone: the next page ahead again
+        await until(() => !svc.vit.lean && Object.keys(svc.vit.right.pages).length === 2 && whole(), 4000, 'room again');
+        // no room even for what shows: asked again only once there is
+        r.others = Array(90).fill('hidden'); svc.vit.free(); svc.o.shortMs = 500; svc.apply();
+        await until(() => svc.short.refs.size, 3000, 'too many'); await sleep(1200); const n1 = r.refused; await sleep(2500); assert.strictEqual(r.refused, n1, 'waits');
+        r.others = []; await until(() => whole() && !svc.short.refs.size, 6000, 'whole once there is room');
+        clearInterval(feed);
+        console.log('ok   service: BCS CLUSTER on but not showing: our gauges; little room in the renderer: what shows is whole');
+        console.log('ok   service: BCS CLUSTER on: our gauges and their memory gone, map and cards stay, back by themselves');
+    }
     // the lock: everything hidden
     say({ cmd: 'set', cluster: 'map', size: 'full' });
     await until(() => r.ops('host').pop().conn === 0 && st.full !== 'off', 2000, 'hosted again');
     say({ cmd: 'lock', on: true });
+    await until(() => !fs.existsSync(F('state/open')), 2000, 'locked at the next start too');
     await until(() => r.ops('unhost').length >= 4, 2000, 'locked: unhosted');
     const hc = r.layer((m) => m.target === 'hud' && m.kind === 'image');
     await until(() => r.lastSet(hc.ref).visible === 0, 2000, 'locked: the HUD card hidden');

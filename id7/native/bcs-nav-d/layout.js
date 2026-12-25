@@ -313,6 +313,30 @@ function hudEta(hud, s, ink) {
     const end = Math.min(right, Math.max(free + ink * k, right + c.hud_x));
     return { x: even(end - HUD_CARD_W * k), y: hudUp(hud, c, hud.h * HUD_ETA_MID - h / 2), w: even(CARD.w * k), h: h, k: k };
 }
+/* 1.8.33: beside BCS CLUSTER's HUD gauges, which stand between y 140 and 326 on 800x480 (smaller HUDs: the whole of it scaled, centred,
+ * as BCS CLUSTER does). The room left is right of BMW's speed under them: x 356 to 670, y 330 to 374. There, in one row, the arrival
+ * time and right of it the turn. A card too high or wide for it (lanes, a road in several lines, an exit's sign) stands in the corner
+ * above the time instead: tall, and BCS CLUSTER takes its coolant away from there. corner: { x, y }, how far left and up that goes, in the
+ * HUD's pixels, as BCS CLUSTER says. The HUD's size setting (hud_pct) makes them smaller still, its place does not count here. */
+const SMALL = { left: 356, right: 670, foot: 374, k: 0.82, row: 46, gap: 18, mid: 353, tallFoot: 345, tallMid: 360, tallK: 0.95, least: 0.72 };
+function hudSmall(hud, s, card, corner) {
+    const z = Math.min(hud.w / 800, hud.h / 480), ox = (hud.w - 800 * z) / 2, R = SMALL, X = (v) => ox + v * z;
+    const m = Math.min(1, (clean(s).hud_pct || HUD_FULL) / HUD_FULL) * z, turn = card.hudTurn, eta = card.hudEta, out = { tall: false, hudCard: null, hudEta: null };
+    // foot: its last row's place; end: the words' right end
+    const put = (pic, h, k, end, foot) => ({ x: even(end - HUD_CARD_W * k), y: even(foot - h * k), w: even(CARD.w * k), h: even(h * k), k: k });
+    const w = turn ? turn.ink * R.k * m : 0, room = X(R.right) - (turn ? w + R.gap * z : 0) - X(R.left);
+    const fits = (px) => Math.min(R.k * m, room / Math.max(1, px));
+    out.tall = !!turn && (card.hudH * R.k * m > R.row * z || w > X(R.right) - X(R.left) || (!!eta && fits(eta.ink) < R.least * m));
+    if (out.tall) {
+        const left = Math.max(X(R.left), corner.x), top = Math.max(0, Math.min(corner.y, (R.tallFoot - 40) * z)), foot = (eta ? R.tallFoot : R.foot) * z;
+        out.hudCard = put(turn, card.hudH, Math.min(R.tallK * m, (X(R.right) - left) / Math.max(1, turn.ink), (foot - top) / card.hudH), X(R.right), foot);
+    } else if (turn) out.hudCard = put(turn, card.hudH, R.k * m, X(R.right), R.foot * z);
+    if (eta) {
+        const k = out.tall ? Math.min(R.tallK * m, (X(R.right) - X(R.left)) / Math.max(1, eta.ink)) : fits(eta.ink);
+        out.hudEta = put(eta, HUD_ETA_H, k, out.tall || !turn ? X(R.right) : X(R.right) - w - R.gap * z, (out.tall ? R.tallMid : R.mid) * z + HUD_ETA_H * k / 2);
+    }
+    return out;
+}
 const HUD_ETA_H = 32;   // its picture's rows: the arrival line's 24 and 4 over and under it
 
 /* 1.8.3: one of them as it is drawn: rows y0 to y1 of the card file's picture, pad rows over and under, in h. dark: over
@@ -368,12 +392,13 @@ function fullCard(rect, where, cardH) {
  *   card     the guidance card {kind, rgba...} while the navigation guides, else null
  *   targets  the renderer's hello targets
  *   conf     layout.json
+ *   beside   1.8.33: BCS CLUSTER's HUD gauges are up: { x, y } (hudSmall), else null
  *   mapLive  false: the phone sends no map (clusterd.js readMap): full size puts nothing on the panel
  * Returns { full: rect|null, host: {rect, part}|null, fullCard: rect|null, hudCard: rect|null,
  *           video: [{target, rect}], wantVideo: bool, why: '' | a reason video is not shown }.
  */
 function plan(input) {
-    const s = clean(input.s), out = { full: null, host: null, ring: null, fullCard: null, fullEta: null, mapCard: null, mapEta: null, hudCard: null, hudEta: null, tube: null, video: [], wantVideo: false, why: '' };
+    const s = clean(input.s), out = { full: null, host: null, ring: null, fullCard: null, fullEta: null, mapCard: null, mapEta: null, hudCard: null, hudEta: null, tube: null, video: [], wantVideo: false, why: '', hudTall: false };
     if (input.locked) return out;
     const hud = hudSize(input.targets);
     const anyVideo = s.cluster === 'video' || s.hud === 'video';
@@ -424,10 +449,11 @@ function plan(input) {
     if (s.hud === 'video' && video) out.video.push({ target: 'hud', rect: fit(input.video.w, input.video.h, hudBox(hud, s)) });
     else if (s.hud !== 'video' && s.hud_card && input.card && (s.hud === 'map' || s.cluster === 'map')) {
         const c = input.card;
+        if (input.beside && (c.hudTurn || c.hudEta)) { const b = hudSmall(hud, s, c, input.beside); out.hudCard = b.hudCard; out.hudEta = b.hudEta; out.hudTall = b.tall; return out; }
         if (c.hudTurn || !c.hudEta) out.hudCard = hudCard(hud, s, c.hudH, c.hudTurn ? c.hudTurn.ink : 0);
         if (c.hudEta) out.hudEta = hudEta(hud, s, c.hudEta.ink);
     }
     return out;
 }
 
-module.exports = { PANEL, MAP, STREAM, FULLVIEW, FULLVIEW_PART, fullviewPart, ACCVIEW, accPart, EDGES, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, ringAlpha, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, hudPicture, HUD_ETA_H, HUD_CARD_W, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };
+module.exports = { PANEL, MAP, STREAM, FULLVIEW, FULLVIEW_PART, fullviewPart, ACCVIEW, accPart, EDGES, FULL, RING, RING_RECT, RING_FS, WINDOWS, ringUniforms, ringAlpha, inRing, VIGNETTE, vignette, CARD, SOURCES, SIZES, CARDS, DEFAULTS, clean, fullRect, mapPart, fit, hudSize, hudBox, hudCard, hudEta, hudSmall, SMALL, hudPicture, HUD_ETA_H, HUD_CARD_W, fullCard, fullEta, plan, HUD_PCT, HUD_MOVE_MAX };

@@ -48,6 +48,8 @@ async function main() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yt8-'));
     const sock = path.join(dir, 'ctl.sock');
     const d = await fakeDaemon(sock);
+    fs.writeFileSync(path.join(dir, 'lock-state'), '0');     // BCS has opened this car (tools/test_lock.js has the lock itself)
+    process.env.BCS_UPDATER_SOCK = path.join(dir, 'no-updater.sock');
     process.env.MGU_YT_SOCKET = sock;
     process.env.MGU_RENDERD_FILE = path.join(dir, 'stream.bin');
     const vfile = process.env.MGU_YT_VIDEO = path.join(dir, 'mgu-video-ridetube');

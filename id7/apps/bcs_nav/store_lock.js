@@ -1,84 +1,140 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 BCS Automotive Solutions
 'use strict';
-/*
- * BCS NAV follows the BCS Store's remote lock: when BCS locks a Store install from the BCS Store Live dashboard,
- * this app on the same car locks too, and unlocks with it.
+/* A BCS app works only beside an activated BCS Store. The same file in every app (kit/tools/test_lock.js).
  *
- * The Store's lock rides the BCS feed, an https source the Store keeps in the updater (bcs_store src/store.js
- * _shownFeed): the feed lists a component "bcs-remote-lock" for an install that should lock. The updater's state is
- * readable by every app (its socket, no secret needed to read), so this app reads the same answer from the same
- * place and keeps it with the Store's own bcs_lock.js (copied as-is: fails open, keeps the last answer between
- * check-ins, and its one-time logo backdoor - 10 taps on the BCS logo - for a technician on the spot).
+ * Both are read from the updater's state (its socket, which every app may read): whether a BCS Store is installed, and BCS's answer for
+ * this car, the feed the Store keeps there as an https source (bcs_store src/store.js _shownFeed): it lists "bcs-remote-lock" for a car
+ * that is locked. Open only with a Store and an answer without it; what was last known holds in between (bcs_lock.js).
  *
- *   const sl = new StoreLock({ dir, log }); sl.on('change', () => ...); sl.start(); sl.locked(); sl.tap();
- */
+ * Light on the car: once it is open, one state is read and the socket closed again, for five minutes.
+ *
+ *   const sl = new StoreLock({ dir, version, log }); sl.on('change', () => ...); sl.start(); sl.locked(); sl.text('BCS NAV'); sl.tap(); */
 const net = require('net');
 const EventEmitter = require('events');
-const { Lock } = require('./bcs_lock.js');
+const { Lock, LOCK_COMPONENT_ID } = require('./bcs_lock.js');
 
 const UPDATER_SOCK = '/dev/shm/mgu-updater/updater.sock';
-// bcs_store src/bcs_config.js FEED_URL (the Store adds it with ?id=...&v=...)
-const FEED_BASE = 'https://bcs-stats.bcs-asia.workers.dev/v1/feed.json';
+const FEED_BASE = 'https://bcs-stats.bcs-asia.workers.dev/v1/feed.json';    // bcs_store src/bcs_config.js FEED_URL (added with ?id=...)
+const STORES = ['bcs_store', 'bcs_store_dev'];
+const STORE_SOURCE = /^bcs-asia\/(app-store|developers)$/i;
+const AGAIN_MS = 5 * 60 * 1000;
+const RETRY_MS = 5000;
+const GONE_MS = 2 * 60 * 1000;      // a Store that updates itself is away for a moment
+const MAX_LINE = 4 * 1024 * 1024;
 
-/* The BCS feed source in the updater's state, the way the Store finds it (an https source whose label is the feed). */
+const list = (v) => (Array.isArray(v) ? v.filter(Boolean) : []);
+
 function feedOf(st) {
-    const srcs = (st && Array.isArray(st.sources)) ? st.sources : [];
-    return srcs.find((s) => s && s.type === 'https' && String(s.label || '').indexOf(FEED_BASE) === 0) || null;
+    return list(st && st.sources).find((s) => s.type === 'https' && String(s.label || '').split('?')[0] === FEED_BASE) || null;
+}
+
+/* true: a BCS Store is on the car; false: none; null: the updater cannot say yet (it lists an app it did not install itself only once
+ * its source is read). */
+function hasStore(st) {
+    const rows = list(st && st.components);
+    if (rows.some((c) => (STORES.indexOf(c.id) >= 0 || STORES.indexOf(c.listedId) >= 0) && c.installed)) return true;
+    if (!rows.length || list(st.sources).some((s) => STORE_SOURCE.test(String(s.label || s.repo || '')) && s.status !== 'ok')) return null;
+    return false;
+}
+
+/* { open, why } or null: this state says nothing new. */
+function verdict(st) {
+    const store = hasStore(st);
+    if (store === false) return { open: false, why: 'nostore' };
+    const feed = feedOf(st);
+    if (!store || !feed || feed.status !== 'ok') return null;
+    const locked = list(st.components).some((c) => c.id === LOCK_COMPONENT_ID && c.source === feed.id);
+    return { open: !locked, why: locked ? 'locked' : '' };
 }
 
 class StoreLock extends EventEmitter {
     constructor(o) {
         super();
-        this.o = o || {};
-        this.path = this.o.socket || UPDATER_SOCK;
-        this.log = this.o.log || { info() {}, warn() {} };
-        this.lock = new Lock({ dir: this.o.dir });
+        this.o = o;
+        this.path = o.socket || UPDATER_SOCK;
+        this.log = o.log || { info() {}, warn() {} };
+        this.againMs = o.againMs === undefined ? AGAIN_MS : o.againMs;
+        this.goneMs = o.goneMs === undefined ? GONE_MS : o.goneMs;
+        this.lock = new Lock({ dir: o.dir, version: o.version });
         this.sock = null;
         this.timer = null;
-        this.was = this.lock.wanted();
-        this.feedSeen = false;
+        this.gone = null;
+        this.was = this._now();
     }
 
     start() { this._connect(); }
 
-    stop() { clearTimeout(this.timer); this.timer = null; if (this.sock) this.sock.destroy(); this.sock = null; this.stopped = true; }
+    stop() {
+        this.stopped = true;
+        clearTimeout(this.timer); clearTimeout(this.gone);
+        if (this.sock) this.sock.destroy();
+        this.sock = null;
+    }
 
     locked() { return this.lock.wanted(); }
 
-    /* one tap on the BCS logo of the lock screen; true once, when the 10th in a row unlocks this install for good */
+    /* The lock page's two lines. */
+    text(app) {
+        const why = this.lock.why();
+        if (why === 'nostore') return ['BCS Store is not installed', app + ' works only with the BCS Store'];
+        if (why === 'wait') return ['Waiting for BCS activation', 'Connect the car to the internet and open the BCS Store'];
+        return ['Locked by BCS', 'Activate this car: contact BCS Automotive Solutions'];
+    }
+
     tap() {
         const done = this.lock.tap();
-        if (done) { this.log.warn('BCS backdoor used: this install is now permanently exempt from the remote lock'); this._changed(); }
+        if (done) { this.log.warn('BCS lock: opened by hand for this version'); this._changed(); }
         return done;
     }
 
-    /* the updater's state: only a feed read that worked ("ok") changes what is kept (bcs_lock.js) */
     onState(st) {
-        const feed = feedOf(st);
-        if (!feed || feed.status !== 'ok') return;
-        this.feedSeen = true;
-        const rows = (st.components || []).filter((c) => c && c.source === feed.id);
-        this.lock.applyFeed(rows);
-        this._changed();
+        const v = verdict(st);
+        if (!v) return;
+        if (v.why === 'nostore' && !this.lock.wanted()) {
+            if (!this.gone) this.gone = setTimeout(() => { this.gone = null; this._take(v); }, this.goneMs);
+            return;
+        }
+        clearTimeout(this.gone); this.gone = null;
+        this._take(v);
+        if (v.open && this.againMs) this._rest();
     }
 
+    _take(v) { this.lock.set(v.open, v.why); this._changed(); }
+
+    _now() { return this.lock.wanted() ? this.lock.why() : 'open'; }
+
     _changed() {
-        const now = this.lock.wanted();
-        if (now !== this.was) { this.was = now; this.log.info('BCS remote lock ' + (now ? 'on' : 'off')); this.emit('change', now); }
+        const now = this._now();
+        if (now === this.was) return;
+        this.was = now;
+        this.log.info('BCS lock: ' + now);
+        this.emit('change', now !== 'open');
+    }
+
+    /* Open: the socket closed, and read again later. */
+    _rest() {
+        const s = this.sock;
+        this.sock = null;
+        if (s) s.destroy();
+        this._later(this.againMs);
+    }
+
+    _later(ms) {
+        clearTimeout(this.timer);
+        if (!this.stopped) this.timer = setTimeout(() => this._connect(), ms);
     }
 
     _connect() {
         if (this.stopped || this.sock) return;
-        const sock = net.connect(this.path);
-        this.sock = sock;
+        const sock = this.sock = net.connect(this.path);
         sock.setEncoding('utf8');
         let buf = '';
         sock.on('data', (d) => {
             buf += d;
-            if (buf.length > 4 * 1024 * 1024) { sock.destroy(); return; }
+            if (buf.length > MAX_LINE) { sock.destroy(); return; }
             let nl;
-            while ((nl = buf.indexOf('\n')) >= 0) {
+            while (this.sock === sock && (nl = buf.indexOf('\n')) >= 0) {
                 const line = buf.slice(0, nl);
                 buf = buf.slice(nl + 1);
                 let m = null;
@@ -87,11 +143,8 @@ class StoreLock extends EventEmitter {
             }
         });
         sock.on('error', () => {});
-        sock.on('close', () => {
-            if (this.sock === sock) this.sock = null;
-            if (!this.stopped) this.timer = setTimeout(() => this._connect(), 5000);
-        });
+        sock.on('close', () => { if (this.sock === sock) { this.sock = null; this._later(RETRY_MS); } });
     }
 }
 
-module.exports = { StoreLock, feedOf, FEED_BASE, UPDATER_SOCK };
+module.exports = { StoreLock, feedOf, hasStore, verdict, FEED_BASE, UPDATER_SOCK };

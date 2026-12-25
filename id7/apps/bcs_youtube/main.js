@@ -78,6 +78,8 @@ const Parked = require('./kit/parked');
 const { Touchpad, TouchMode, MODE: PAD_MODE } = require('./kit/touchpad');
 const { Ctl, Model, clock, SOCKET, FEEDS, SHELF_MAX, followStoreProxy, driveLock } = require('./yt');
 const { spell } = require('./speller');
+const { StoreLock } = require('./store_lock');
+const lockPage = require('./lock_page');
 
 const W = 1600, H = 520;
 const BOX = { x: 12, y: 38, w: 1576, h: 432 };          // the video, in the page's visible part (y 38..520)
@@ -147,6 +149,9 @@ mgu.run({
 
         /* ---------- the daemon ---------- */
         const ctl = new Ctl(process.env.MGU_YT_SOCKET || SOCKET, log);
+        // BCS's lock (store_lock.js): nothing goes to the service but what stops it, and only the lock page is drawn
+        const shut = new StoreLock({ dir: ctx.dataDir, version: APP_VERSION, log: log, socket: process.env.BCS_UPDATER_SOCK });
+        ctl.gate = (m) => !shut.locked() || lockPage.allowed(m);
         const model = new Model((o) => ctl.send(o), JSON.parse(helloSent));
         // yt-dlp updates (the daemon fetches the newest yt-dlp release itself): the setting, told on connect and on a change
         model.ytdlpAuto = settings.get('ytdlp_auto') !== false;
@@ -186,7 +191,7 @@ mgu.run({
             if (backKey[m] && ctx.focus) ctx.focus(backKey[m]);
         }
         let remote = null;   // the phone remote page (cap remote; below, with the other pages)
-        ctl.on('up', () => { model.setConnected(true); changed(); });
+        ctl.on('up', () => { model.setConnected(true); lockNow(); changed(); });
         ctl.on('down', () => { model.setConnected(false); if (remote) remote.down(); changed(); });
         ctl.on('msg', (m) => {
             model.onMsg(m);
@@ -199,6 +204,16 @@ mgu.run({
             if (m.ev === 'auth') { log.info('bcs-youtube-d: account ' + m.state); if (m.state === 'signed_in') { if (mode === 'signin') show('home'); openFeed(); } }
             changed();
         });
+        const lockNow = () => {
+            if (!shut.locked()) return;
+            model.stop();
+            if (shut.lock.why() !== 'wait') { ctl.send({ cmd: 'remote', on: false }); ctl.send({ cmd: 'auto_download', max: 0 }); }
+        };
+        shut.on('change', () => {
+            if (shut.locked()) lockNow(); else if (ctl.up) { model.setConnected(false); model.setConnected(true); }
+            sync(); changed();
+        });
+        shut.start();
         ctl.connect();
 
         /* ---------- hidden channels (a channel page's Hide), members-only videos (a setting) ---------- */
@@ -984,6 +999,7 @@ mgu.run({
         // the controller pushed left in the player: back to the list it came from; pushed left at a channel's
         // edge (the rail): back to Subscriptions (a playlist's: to Playlists). Both put the controller back on the tile it left from
         if (ctx.onBack) ctx.onBack((edge) => {
+            if (shut.locked()) return false;
             if (mode === 'player') { goBack(browse); return true; }
             if (mode === 'channel' && edge) { goBack(chanFrom); return true; }
             if (mode === 'list' && edge) { goBack('pl'); return true; }
@@ -1001,7 +1017,7 @@ mgu.run({
         const gpu = () => (ctx.display && ctx.display.gpu && ctx.display.gpu.native ? ctx.display.gpu : null);
         function sync() {
             const shown = ui.isVisible('VIEW') && (!ui.hasFocus || ui.hasFocus('VIEW'));
-            const want = mode === 'player' && shown && !noVideo();
+            const want = mode === 'player' && shown && !noVideo() && !shut.locked();
             model.setWantVideo(want);
             // the file ytdec writes; a new one (ytdec restarted) is named to the renderer again
             let cur = null;
@@ -2730,6 +2746,16 @@ mgu.run({
             }
         }
         function render() {
+            if (shut.locked()) {
+                if (!last || dirty || Date.now() - lastT > 1000) {
+                    dirty = false; lastT = Date.now(); lastRev = -1;
+                    const cv = ctx.canvas(W, H).clear(C.bg);
+                    inset(cv);
+                    lockPage.draw(cv, { mid: W / 2, top: TOP, bg: C.bg, text: shut.text('BCS TUBE'), tap: () => { shut.tap(); dirty = true; } });
+                    last = cv;
+                }
+                return ui.image('VIEW_GFX', last);
+            }
             prefetchAhead();
             const now = Date.now();
             upNext = autoNext();

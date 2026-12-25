@@ -94,6 +94,8 @@ function loadFonts(file) {
 class Vitals {
     constructor(cr, log, o) {
         this.cr = cr;
+        this.onShow = o && o.onShow;
+        this.first = '';      // 1.8.34: the page made ahead before any values came (the last drive's)
         this.log = log || (() => {});
         this.fonts = null;
         this.refs = null;     // the fonts' refs on cr
@@ -106,6 +108,7 @@ class Vitals {
         this.loaded = false;  // asked for the panel kept loaded (preload)
         this.holdAt = 0;      // the map held back since, while our own pictures go (others_fps)
         this.timer = null;
+        this.lean = false;    // 1.8.32: little room in the renderer: only what shows is kept there
         this.smooth = null;   // how evenly the gauges' pictures went (note)
     }
 
@@ -125,8 +128,8 @@ class Vitals {
     prepare(on, now) {
         if (on && !this.layers && !this.make()) return;
         if (!this.layers) return;
-        if (on) { if (!this.madeAt) this.madeAt = now; this.right.prepare(this.v && this.v.right ? this.v.right.page : 'power'); if (this.right.pages.power) this.gaugeMake(); }
-        if (this.cr.preload && this.loaded !== on) { this.loaded = on; this.cr.set(this.layers.backL, { preload: on ? 1 : 0 }); }
+        if (on) { if (!this.madeAt) this.madeAt = now; if (!this.lean || (this.v && this.v.right)) this.right.prepare(this.v && this.v.right ? this.v.right.page : this.first || 'power'); if (this.right.pages.power) this.gaugeMake(); }
+        if (this.cr.preload && this.loaded !== on) { this.loaded = on; this.cr.set(this.layers.lineL, { preload: on ? 1 : 0 }); }
     }
 
     /* the gauges moved, up to 60 times a second, while one moves and shows */
@@ -216,14 +219,55 @@ class Vitals {
         const text = (r, font, ref, align, color, n) => new Text(this.cr, font, ref,
             { target: 'panel', klass: 'overlay', z: Z, x: r.x, y: r.y, w: r.w, h: r.h, align: align, color: color, maxGlyphs: n, visible: 0 });
         const P = PLACES.left;
-        this.layers = {
-            backL: shade(P.back, vg), backR: shade(Right.SHADE, vr), lineL: line(P.line),
-            speed: text(P.speed, F.digits, digitsRef, 'right', WHITE, 4), unit: text(P.unit, F.text, textRef, 'left', GREY, 4),
-            mode: text(P.mode, F.bold, boldRef, 'center', WHITE, 24),
+        this.maker = {      // 1.8.32: not on every page: with little room made only for the page that has them (keep())
+            backL: () => shade(P.back, vg), backR: () => shade(Right.SHADE, vr),
+            speed: () => text(P.speed, F.digits, digitsRef, 'right', WHITE, 4), unit: () => text(P.unit, F.text, textRef, 'left', GREY, 4),
         };
-        this.layers.unit.set('km/h');
+        this.layers = {};
+        if (!this.lean) Object.keys(this.maker).forEach((k) => { this.layers[k] = this.maker[k](); });
+        this.layers.lineL = line(P.line);
+        this.layers.mode = text(P.mode, F.bold, boldRef, 'center', WHITE, 24);
         if (this.acc) this.placeAll();
         this.log('vitals: drawn over full size (speed, the right side)');
+        return true;
+    }
+
+    /* 1.8.32: these layers there for this page: made if they are not; not of this page: with little room dropped */
+    keep(names, on) {
+        names.forEach((n) => {
+            if (on && !this.layers[n]) { this.layers[n] = this.maker[n](); if (this.acc) this.placeAll(); }
+            else if (!on && this.lean) this.dropLayer(n);
+        });
+    }
+
+    dropLayer(n) {
+        const l = this.layers[n];
+        if (l && typeof l.drop === 'function') l.drop(); else if (l) this.cr.drop(l);
+        delete this.layers[n]; delete this['_v' + n];
+    }
+
+    gaugeDrop() {
+        if (!this.gauge) return;
+        this.right.tone.drop(this.layers.gBar);
+        ['gDark', 'gBar', 'gSpeed', 'gUnit', 'gGear'].forEach((n) => this.dropLayer(n));
+        this.cr.drop(this.gauge.mask);
+        this.gauge = null;
+    }
+
+    setLean(on) { this.lean = this.right.lean = on; }
+
+    /* refused for want of room: true when they are all of the page made ahead: that one is let go, what shows is whole */
+    spare(refs) {
+        const right = this.right, next = Object.keys(right.pages).filter((p) => p !== right.page);
+        if (!this.shown || !right.page || !next.length) return false;
+        const of = new Set((right.page !== 'power' && right.masks) || []);
+        next.forEach((p) => Object.keys(right.pages[p]).forEach((k) => of.add(this.refOf(right.pages[p][k]))));
+        if (!this.gaugeOn && this.gauge) { of.add(this.gauge.mask); ['gDark', 'gBar', 'gSpeed', 'gUnit', 'gGear'].forEach((n) => of.add(this.refOf(this.layers[n]))); }
+        if (!refs.every((r) => of.has(r))) return false;
+        next.forEach((p) => right.free(p));
+        if (!this.gaugeOn) this.gaugeDrop();
+        this.setLean(true);
+        this.log('vitals: no room for the next page ahead: made when it is chosen');
         return true;
     }
 
@@ -236,7 +280,23 @@ class Vitals {
 
     placeAll() {
         const P = this.acc ? PLACES.acc : PLACES.left, at = this.gaugeOn ? { lineL: GAUGE.line, mode: GAUGE.mode } : { backL: P.back, lineL: P.line, speed: P.speed, unit: P.unit, mode: P.mode };
-        Object.keys(at).forEach((k) => this.cr.set(this.refOf(this.layers[k]), { x: at[k].x, y: at[k].y, w: at[k].w, h: at[k].h }));
+        Object.keys(at).filter((k) => this.refOf(this.layers[k])).forEach((k) => this.cr.set(this.refOf(this.layers[k]), { x: at[k].x, y: at[k].y, w: at[k].w, h: at[k].h }));
+    }
+
+    /* 1.8.31: BCS CLUSTER draws the gauges (clusterd.js quiet()): ours not hidden but gone, with their fonts and pictures. All
+     * apps share 16 MB in bcs-nav-render; full, it refuses the other app's (seen on the car: its rev ribbon was missing) */
+    free() {
+        if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+        if (!this.layers) return;
+        const right = this.right;
+        Object.keys(right.pages).forEach((p) => right.free(p));
+        this.gaugeDrop();
+        Object.keys(this.layers).forEach((k) => this.dropLayer(k));
+        [this.refs.textRef, this.refs.digitsRef, this.refs.boldRef].forEach((r) => this.cr.drop(r));
+        right.page = '';
+        this.layers = null; this.gauge = null; this.gaugeOn = false; this.refs = null;
+        this.shown = false; this.madeAt = 0; this.loaded = false; this.holdAt = 0; this.modeShown = ''; this.smooth = null;
+        this.log('vitals: gone from the renderer');
     }
 
     refOf(l) { return typeof l === 'number' ? l : l && l.ref; }
@@ -249,12 +309,13 @@ class Vitals {
         if (on) {
             const v = this.v;
             const page = v.right ? v.right.page : '', gauge = page === 'power' && !this.acc;
-            if (gauge) this.gaugeMake();
+            this.keep(['backL', 'speed', 'unit'], !gauge); this.keep(['backR'], page === 'tyres');
+            if (gauge) this.gaugeMake(); else if (this.lean) this.gaugeDrop();
             if (gauge !== !!this.gaugeOn) { this.gaugeOn = gauge; this.placeAll(); }
             if (gauge) this.gaugeDraw(v, now);
             this.right.tone.to(v.mode, now, page === 'power' && this.shown);
-            this.layers.unit.set(v.unit);
-            this.layers.speed.set(v.kmh === null ? '--' : String(v.kmh));   // (no speed from the car yet: the rest shows all the same)
+            if (this.layers.unit) this.layers.unit.set(v.unit);
+            if (this.layers.speed) this.layers.speed.set(v.kmh === null ? '--' : String(v.kmh));   // (no speed from the car yet: the rest shows all the same)
             this.vis(['lineL'], true);
             this.vis(['backL', 'speed', 'unit'], !gauge);
             if (this.gauge) this.vis(['gDark', 'gBar', 'gSpeed', 'gUnit', 'gGear'], gauge);
@@ -262,7 +323,7 @@ class Vitals {
             this.vis(['mode'], !!v.mode);
             this.vis(['backR'], page === 'tyres');   // (the others darken themselves)
             this.together(() => this.right.draw(v.right, now));
-            if (this.right.pages.power) this.gaugeMake();   // (the next page: made ahead with it)
+            if (this.right.pages.power && (gauge || !this.lean)) this.gaugeMake();   // (the next page: made ahead with it)
             if (this.frame(now)) this.pump();
             // made only now (the map was there first): the map at 15 a second for 2 s, so ours are not kept waiting
             if (!this.madeAt) this.madeAt = now;
@@ -272,6 +333,7 @@ class Vitals {
             this.vis(Object.keys(this.layers), false);
             this.right.draw(null);
         }
+        if (on && !this.shown && this.onShow) this.onShow();
         this.shown = on;
     }
 

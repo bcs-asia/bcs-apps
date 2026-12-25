@@ -64,5 +64,18 @@ function main() {
     }).catch(function (e) { log('no speed: ' + e); process.exit(1); });
 }
 
-if (require.main === module) main();
-module.exports = { kmh: kmh, write: write };
+/* BCS NAV 1.8.34: bcs-nav-d's early.js beside it, as the user the car answers: the cluster's left speed and right side until
+ * the BCS NAV app is there; it ends by itself. A child, not a unit: recmgr minds a unit that ends. */
+var EARLY = process.env.BCS_EARLY || '/var/opt/bcs-nav-d/current/early.js';
+function early() {
+    if (!fs.existsSync(EARLY)) return null;
+    try {
+        var c = require('child_process').fork(EARLY, [], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+        c.on('error', function (e) { log('early: ' + e.message); });
+        c.on('exit', function (code) { log('early ended (' + code + ')'); });
+        return c;
+    } catch (e) { log('early: ' + e.message); return null; }
+}
+
+if (require.main === module) { early(); main(); }
+module.exports = { kmh: kmh, write: write, early: early };
