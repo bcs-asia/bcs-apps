@@ -26,7 +26,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.25';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.26';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-12-17';
@@ -85,7 +85,7 @@ function defaults() {
         warmMs: 600000,      // ... for this long after the app's last command
         infoMaxMs: 1500000,
         leaseFile: '/run/mgu-uplink/lease.json',
-        storeConf: proxy.STORE_CONF,   // the MGU Store's settings: its `proxy` line carries BCS TUBE's traffic too (proxy.js)
+        storeConf: '',   // '': proxy.js finds them; the Store's settings: its `proxy` line carries BCS TUBE's traffic too (proxy.js)
         ytdlpFirstMs: 120000,      // yt-dlp updates (ytfetch.py update): looked for this long after start,
         ytdlpEveryMs: 86400000,    // ... then once a day,
         ytdlpRetryMs: 3600000,     // ... an hour after a failed look, and after a failed play once this long has passed
@@ -312,7 +312,7 @@ function mainappRanges(o) {
     return ranges.length ? { ranges: ranges, own: (Array.isArray(c.mainAppUids) ? c.mainAppUids : []).map(Number).filter(isId) } : null;
 }
 // every uid and gid in use: /etc/passwd and group, OAP apps (oap_<uid> folders, MainApp's registry and
-// uids.txt), other components' uplink drop-ins, mgu-updater's uids.json, MainApp's own; procs: running ones
+// uids.txt), other components' uplink drop-ins, the updaters' uids.json, MainApp's own; procs: running ones
 function takenIds(o, cfg, procs) {
     const ids = {};
     const add = (v) => { const n = Number(v); if (String(v).trim() !== '' && isId(n)) ids[n] = true; };
@@ -325,8 +325,10 @@ function takenIds(o, cfg, procs) {
     const dropins = path.join(o.toolRoot, 'mgu-uplink', 'uids.d');
     list(dropins).filter((n) => n !== SELF && !/^\./.test(n))
         .forEach((n) => lines(path.join(dropins, n)).forEach((l) => l.split('#')[0].split(/[\s,]+/).forEach(add)));
-    const upd = readJson(path.join(o.toolRoot, 'mgu-updater', 'state', 'uids.json')) || {};
-    Object.keys(upd).forEach((k) => add(upd[k]));
+    ['mgu-updater', 'bcs-updater'].forEach((u) => {      // BCS Updater: beside another Store's updater, with uids of its own
+        const upd = readJson(path.join(o.toolRoot, u, 'state', 'uids.json')) || {};
+        Object.keys(upd).forEach((k) => add(upd[k]));
+    });
     (cfg ? cfg.own : []).forEach(add);
     if (procs) {
         list(o.procDir).filter((n) => /^\d+$/.test(n)).forEach((pid) => lines(path.join(o.procDir, pid, 'status')).forEach((l) => {

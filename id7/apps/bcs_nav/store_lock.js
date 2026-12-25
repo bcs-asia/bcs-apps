@@ -7,19 +7,24 @@
  * this car, the feed the Store keeps there as an https source (bcs_store src/store.js _shownFeed): it lists "bcs-remote-lock" for a car
  * that is locked. Open only with a Store and an answer without it; what was last known holds in between (bcs_lock.js).
  *
+ * Which updater: BCS Updater's when it is on the car (it works for BCS Store where another Store keeps its own updater), else the car's.
+ * One that does not answer is left for the other, and asked again later.
+ *
  * Light on the car: once it is open, one state is read and the socket closed again, for five minutes.
  *
  *   const sl = new StoreLock({ dir, version, log }); sl.on('change', () => ...); sl.start(); sl.locked(); sl.text('BCS NAV'); sl.tap(); */
+const fs = require('fs');
 const net = require('net');
 const EventEmitter = require('events');
 const { Lock, LOCK_COMPONENT_ID } = require('./bcs_lock.js');
 
-const UPDATER_SOCK = '/dev/shm/mgu-updater/updater.sock';
+const OWN_SOCK = '/dev/shm/bcs-updater/updater.sock', UPDATER_SOCK = '/dev/shm/mgu-updater/updater.sock';
 const FEED_BASE = 'https://bcs-stats.bcs-asia.workers.dev/v1/feed.json';    // bcs_store src/bcs_config.js FEED_URL (added with ?id=...)
 const STORES = ['bcs_store', 'bcs_store_dev'];
 const STORE_SOURCE = /^bcs-asia\/(app-store|developers)$/i;
 const AGAIN_MS = 5 * 60 * 1000;
 const RETRY_MS = 5000;
+const OWN_AGAIN_MS = 60 * 1000;     // BCS Updater did not answer: the car's updater for so long
 const GONE_MS = 2 * 60 * 1000;      // a Store that updates itself is away for a moment
 const MAX_LINE = 4 * 1024 * 1024;
 
@@ -52,7 +57,10 @@ class StoreLock extends EventEmitter {
     constructor(o) {
         super();
         this.o = o;
-        this.path = o.socket || UPDATER_SOCK;
+        this.own = o.ownSocket || (o.socket ? '' : OWN_SOCK);
+        this.car = o.socket || UPDATER_SOCK;
+        this.ownAfter = 0;
+        this.retryMs = o.retryMs || RETRY_MS;
         this.log = o.log || { info() {}, warn() {} };
         this.againMs = o.againMs === undefined ? AGAIN_MS : o.againMs;
         this.goneMs = o.goneMs === undefined ? GONE_MS : o.goneMs;
@@ -127,7 +135,10 @@ class StoreLock extends EventEmitter {
 
     _connect() {
         if (this.stopped || this.sock) return;
-        const sock = this.sock = net.connect(this.path);
+        const own = !!this.own && Date.now() >= this.ownAfter && fs.existsSync(this.own);
+        const sock = this.sock = net.connect(own ? this.own : this.car);
+        let said = false;
+        const mute = own ? setTimeout(() => sock.destroy(), 4 * this.retryMs) : null;       // connected, but no state
         sock.setEncoding('utf8');
         let buf = '';
         sock.on('data', (d) => {
@@ -139,12 +150,16 @@ class StoreLock extends EventEmitter {
                 buf = buf.slice(nl + 1);
                 let m = null;
                 try { m = JSON.parse(line); } catch (e) { continue; }
-                if (m && m.type === 'state') this.onState(m);
+                if (m && m.type === 'state') { said = true; clearTimeout(mute); this.onState(m); }
             }
         });
         sock.on('error', () => {});
-        sock.on('close', () => { if (this.sock === sock) { this.sock = null; this._later(RETRY_MS); } });
+        sock.on('close', () => {
+            clearTimeout(mute);
+            if (own && !said) this.ownAfter = Date.now() + OWN_AGAIN_MS;
+            if (this.sock === sock) { this.sock = null; this._later(own && !said ? 0 : this.retryMs); }
+        });
     }
 }
 
-module.exports = { StoreLock, feedOf, hasStore, verdict, FEED_BASE, UPDATER_SOCK };
+module.exports = { StoreLock, feedOf, hasStore, verdict, FEED_BASE, UPDATER_SOCK, OWN_SOCK };

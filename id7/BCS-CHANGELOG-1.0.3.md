@@ -170,3 +170,8 @@ BCS TUBE 1.0.20 (iDrive 7), service bcs-youtube-d 0.5.24, 2026-12-23:
 BCS TUBE 1.0.21 (iDrive 7), service bcs-youtube-d 0.5.25, 2026-12-25:
 - BCS Cluster (1.12.2 and later) gets what plays too: title, channel, time and the video's picture, as BCS NAV since 0.5.21, in files of its own.
 - Not tested on a car.
+
+BCS TUBE 1.0.23 (iDrive 7), service bcs-youtube-d 0.5.26, 2026-12-25:
+- Works with BCS Updater, which BCS Store has of its own on a car where another Store stays: the lock, the proxy setting and the free
+  user ids are read from it when it is there, else from the car's updater as before.
+- Not tested on a car.
