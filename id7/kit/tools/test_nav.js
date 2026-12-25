@@ -130,7 +130,7 @@ function fake(sock, hello) {
     const { Canvas } = require(path.join(hu.kitDir, 'canvas')), { play } = require(path.join(hu.kitDir, 'record'));
     // the words of the page as last drawn (the app draws again only on a change, or once a second)
     let drawn = '';
-    const frame = async () => { strs.length = 0; await hu.loopFn(); if (strs.some((x) => /^NAV$|^NAV · (HUD|Gauges)$|Before you start|Locked by BCS/.test(x))) drawn = strs.join(' | '); return drawn; };
+    const frame = async () => { strs.length = 0; await hu.loopFn(); if (strs.some((x) => /^NAV$|^NAV · (HUD|Gauges.*)$|Before you start|Locked by BCS/.test(x))) drawn = strs.join(' | '); return drawn; };
     const shot = (name) => {
         if (!process.env.SHOTS || !hu.lastCv) return;
         const src = hu.lastCv, c = new Canvas(src.w || 1600, (src.h || 520) + ((disp.place && disp.place.extra) || 0));
@@ -218,6 +218,19 @@ function fake(sock, hello) {
     f = await tap('go:gauges');
     assert.ok(/NAV · Gauges/.test(f) && /Speed gauge goes up to \(km\/h\)/.test(f) && /330/.test(f), 'the gauges\' page: ' + f.slice(0, 300));
     shot('5-gauges');
+    // 1.8.39: the colours of CarPlay's cluster map: not with a patchd that cannot; then asked, and shown as it answers
+    assert.ok(/CarPlay map on the cluster \(once/.test(f) && !disp.pageTargets.some((x) => /map_colours/.test(x.key)), 'an older patchd: greyed');
+    ps.carplay_view = { colours: 'night', same_view: 0, dropped: false, supported: true, hooks_why: null, panels_info: 0 };
+    patch.send(ps);
+    for (let i = 0; i < 60 && !disp.pageTargets.some((x) => x.key === 'set:map_colours:auto'); i++) { await sleep(50); f = await frame(); }
+    assert.ok(/CarPlay map on the cluster \|/.test(f) && /Dark/.test(f) && /Light/.test(f), 'the choice: ' + f.slice(0, 300));
+    shot('5b-map-colours');
+    await tap('set:map_colours:auto');
+    await until(() => patch.cmds('carplay-view').length === 1, 2000, 'patchd asked');
+    assert.deepStrictEqual(patch.cmds('carplay-view')[0], { cmd: 'carplay-view', colours: 'auto' });
+    ps.carplay_view = Object.assign({}, ps.carplay_view, { colours: 'auto' });
+    patch.send({ ev: 'carplay-view-reply', ok: true, carplay_view: ps.carplay_view }); await sleep(60);
+    await tap('set:map_colours:auto'); assert.strictEqual(patch.cmds('carplay-view').length, 1, 'chosen already: nothing sent');
     const vit = () => svc.cmds('vitals').pop();
     await tap('set:spd_max:280'); await sleep(400);
     assert.deepStrictEqual([vit().unit, vit().max], ['km/h', 280]);

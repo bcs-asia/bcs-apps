@@ -15,6 +15,8 @@ const CHOICES = {
     spd_max: [120, 160, 180, 200, 220, 240, 280, 300, 330, 360, 400].map((n) => [n, String(n)]),
     spd_unit: [['km/h', 'km/h'], ['mph', 'mph']],
     // 1.8.8: the top of the power page's hp bar; auto: the next hundred over the most this car has made, 400 at least
+    // 1.8.39: CarPlay's cluster map (kept by bcs-nav-map, not here); auto: with the car's own day and night
+    map_colours: [['night', 'Dark'], ['auto', 'Auto'], ['day', 'Light']],
     hp_max: [[0, 'Auto']].concat([300, 400, 500, 600, 700, 800, 900, 1000, 1200].map((n) => [n, n + ' hp'])),
 };
 const DEFAULTS = { cluster: 'map', hud: 'off', size: 'normal', card: 'top', hud_card: true, hud_pct: 85, hud_x: 0, hud_y: 0, ring_inset: 0, sides: false, edge: 'wide', hp_max: 0, spd_max: 330, spd_unit: 'km/h', vitals: true };

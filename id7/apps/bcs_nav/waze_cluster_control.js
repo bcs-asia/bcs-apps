@@ -105,6 +105,7 @@ const ZOOM_STEP = 10;
  * app's button steps through, and how long the example stays. */
 const TURN_CARD_MODES = ['off', 'bottom', 'top'];
 const TURN_CARD_EXAMPLE_MS = 10000;
+const MAP_COLOURS = ['auto', 'day', 'night'];
 /* Why a restart failed, by patchd's code (English keys of src/i18n.js). */
 const RESTART_FAILED = { refused: 'not accepted', stayed: 'the head unit stayed on', error: 'command failed' };
 
@@ -1004,6 +1005,30 @@ class WazeClusterControl extends EventEmitter {
         }, TURN_CARD_EXAMPLE_MS);
     }
 
+    /* ---- the colours of CarPlay's cluster map (BCS NAV 1.8.39) ---- */
+    /* 'auto' (the car's own day and night), 'day' or 'night': the ones asked while patchd has not answered, else
+     * patchd's; null while they cannot be set (an older patchd, or its hooks do not run in carplay) */
+    mapColours() {
+        const v = this.connectedPatch() && this.patchStatus ? this.patchStatus.carplay_view : null;
+        if (!v || v.supported !== true) return null;
+        return this._coloursAsked || (MAP_COLOURS.indexOf(v.colours) >= 0 ? v.colours : null);
+    }
+
+    setMapColours(colours) {
+        const c = this.mapColours();
+        if (c === null || c === colours || MAP_COLOURS.indexOf(colours) < 0) return;
+        this._coloursAsked = colours;
+        this._viewInFlight++;
+        this.patch.send({ cmd: 'carplay-view', colours: colours });
+        this.emit('change');
+    }
+
+    /* for "Send logs" */
+    mapColoursText() {
+        const v = this.patchStatus && this.patchStatus.carplay_view;
+        return 'CarPlay cluster map colours: ' + (v ? v.colours + ', ' + (v.supported === true ? 'on' : v.supported === false ? 'off: ' + v.hooks_why : 'CarPlay has not said') : 'no answer');
+    }
+
     /* ---- BMW's turn box ---- */
     /* Whether BMW's turn box is hidden while the map shows, as the render
      * last said; null while it has not (not connected, or a tool without
@@ -1343,6 +1368,8 @@ class WazeClusterControl extends EventEmitter {
         this.patchStatus = null;     /* the patch daemon's last status while connected */
         this._inEffect = { carplay: false, androidAuto: false };
         this._cardAsked = null;      /* the turn card an aa-card change asked for, while it runs */
+        this._coloursAsked = null;   /* 1.8.39: the map colours asked, while patchd has not answered */
+        this._viewInFlight = 0;
     }
 
     /* From a status outside a change (neither busy nor an error): which
@@ -1435,6 +1462,12 @@ class WazeClusterControl extends EventEmitter {
             if (refused) {
                 this.emit('refused');
             }
+            this.emit('change');
+        } else if (msg.ev === 'carplay-view-reply') {
+            if (!msg.ok) this._log.info(`patchd did not save the map colours: ${msg.reason || 'refused'}`);
+            this._viewInFlight = Math.max(0, this._viewInFlight - 1);
+            if (!this._viewInFlight) this._coloursAsked = null;
+            if (msg.carplay_view && this.patchStatus) this.patchStatus = Object.assign({}, this.patchStatus, { carplay_view: msg.carplay_view });
             this.emit('change');
         } else if (msg.ev === 'reboot-reply') {
             /* A refused or failed request clears the asked flag; the status

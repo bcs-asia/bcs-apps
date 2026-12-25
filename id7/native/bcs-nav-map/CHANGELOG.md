@@ -1,5 +1,19 @@
 # Changelog
 
+## BCS NAV 1.8.39 (bcs-nav-map 0.21.21, bcs-nav-d 0.11.34, bcs-nav-render 0.10.1)
+
+- CarPlay's map on the cluster dark. The iPhone draws that map itself and does not take the centre screen's day or night for it, so it
+  could stay white beside a dark centre screen. BCS NAV now tells the iPhone the cluster's own colours, when it connects and at once
+  when they change: Dark (as set from the start), Auto (with the car's day and night) or Light, on the page "Gauges & map". Needs
+  one restart of the head unit after the update. Where the car's CarPlay library is not recognised nothing is changed and the choice
+  is greyed; "Send logs to BCS" says why. From Robert Nisipeanu's waze-on-cluster 0.17.0 (his "Cluster map colours").
+- The album picture with Android Auto: a car lists many Bluetooth and USB players and only 10 are watched; Android Auto's came after
+  them and could be left out, so its picture was never asked for. It now comes right after CarPlay's, and is asked also while no
+  player says that it plays. A picture the playing player names is not taken away by the media menu's "none".
+- 1.8.36 (waits for BCS CLUSTER's start animation) is in this build too.
+- Not tested on a car. Whether every map app on the iPhone follows the cluster's colours, and whether Android Auto gives the car a
+  picture at all, only the car can tell.
+
 ## BCS NAV 1.8.34 (bcs-nav-map 0.21.20, bcs-nav-d 0.11.31, bcs-nav-render 0.10.1)
 
 - The turn card only while a route runs. After the engine's start the car's route box can hold an instruction with nothing guiding, and the
