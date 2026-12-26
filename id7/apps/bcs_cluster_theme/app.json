@@ -1,0 +1,127 @@
+{
+  "id": "bcs_cluster_theme",
+  "title": "BCS CLUSTER",
+  "description": "BCS CLUSTER by BCS Automotive Solutions: the themes M SPORT, M ROAD, ID7 M, BLACK UNIT 01, POCKET RACER 1989 and PINK RACER ANYA (its figure moves in P, a still picture while driving) on the iDrive 7 instrument cluster, parked and driving, each with its own head-up display (revs, gear, oil and coolant temperature). Look through them, \"Use this theme\" puts one on the cluster and the HUD, STOP gives BMW's own back on both. The BC button steps the left side through the values since factory, BCS NAV's phone map, the album that plays and the G-force. BMW's warning lamps stay (those at the foot return as the parked start or shutdown animation ends). Licensed for six months from the first start, renewed by BCS. Unofficial, not a BMW product.",
+  "version": "1.31.1",
+  "license": "GPL-3.0-or-later",
+  "vendor": "custom",
+  "loggingId": "BCSC",
+  "iconGlyph": "CL",
+  "startType": "autostart",
+  "signals": {
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infotainment.vehicle.CDS": {
+      "_optional": "engine speed, oil and coolant temperature",
+      "statusEngineSpeed2": "rs",
+      "statusEngineTemperature": "rs"
+    },
+    "de.bmw.infotainment.vehicle.CDS2": {
+      "_optional": "G-force; the belts and who sits",
+      "statusLongitudinalAccelerationMassCenter": "rs",
+      "statusLateralAccelerationMassCenter": "rs",
+      "statusBeltContacts2": "rs",
+      "statusSeatOccupancy": "rs"
+    },
+    "de.bmw.infotainment.drivingexcitement.FES": {
+      "_optional": "torque and the driving mode",
+      "statusActualValueTorque2": "rs",
+      "statusFESVehicleDynamicSwitchHMI": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "_optional": "the gear",
+      "statusGearboxDrive": "s",
+      "DataPowerTrain2": "s"
+    },
+    "de.bmw.infotainment.misc.MDrive": {
+      "_optional": "the S and M gear programs",
+      "dataDisplayGearbox": "s"
+    },
+    "de.bmw.infrastructure.analytics.BasicDataSet": {
+      "_optional": "transmission oil temperature",
+      "basicDataSet": "s"
+    },
+    "de.bmw.infotainment.KombiIF": {
+      "_optional": "the BC button (the cluster's selection); the fuel in the tank, range, mileage and average consumption",
+      "statusKombiSelection": "rs",
+      "statusRangeTankStatus": "rs",
+      "statusBordcomputerAverage": "rs",
+      "statusBordcomputerTravelData": "rs",
+      "statusShowTimeDate": "rs"
+    },
+    "de.bmw.infrastructure.EnvironmentalInformation": {
+      "_optional": "outside temperature",
+      "ExteriorTemperature": "s"
+    },
+    "com.harman.infotainment.systeminfrastructure.autotime.autotime.AutoTime": {
+      "_optional": "the car's clock, where the cluster's own is not read",
+      "_instances": "Inst1",
+      "current": "rs"
+    },
+    "de.bmw.infotainment.resetlogic.ResetLogic3": {
+      "_optional": "average consumption and distance since factory",
+      "_instances": "1",
+      "bcDataAll": "rs"
+    },
+    "de.bmw.infotainment.resetlogic.ResetLogic": {
+      "_optional": "the same, older cars",
+      "_instances": "1",
+      "bcDataAll": "rs"
+    },
+    "de.bmw.infrastructure.VehicleCondition": {
+      "_optional": "the car's own state: when the cluster starts up and closes",
+      "VehicleCondition": "s",
+      "vehicleConditionNoCrc": "s"
+    },
+    "de.bmw.infotainment.vehicle.TPMS": {
+      "_optional": "the tyres' pressures, temperatures and targets",
+      "statusTyreTemperature": "rs",
+      "statusTyrePressure": "rs",
+      "statusTargetTyrePressure": "rs"
+    },
+    "de.bmw.body.DoorsWindowsRoofMirrors": {
+      "_optional": "open doors, bonnet and boot",
+      "CentralLockingSystemAndPanelStatus": "s"
+    },
+    "de.bmw.body.Light": {
+      "_optional": "the BC button where the cluster's selection is not read",
+      "IndicatorSteeringColumn": "s"
+    },
+    "de.bmw.infotainment.hmi.hmimediastate.HmiMediaState": {
+      "_optional": "active media title, artist, playback position, and JPEG/PNG album art across CarPlay/Bluetooth/USB/Radio",
+      "_instances": "HMI_CID",
+      "playerMetadata": "rs",
+      "mainMenuMetadata": "rs",
+      "trackProgress": "rs",
+      "coverArt": "rs"
+    },
+    "de.bmw.infotainment.entertainment.mediaplayer.MediaPlayer": {
+      "_optional": "CarPlay, Bluetooth, USB, and Android Auto play/pause state, live metadata/lyrics, cover file path, and playback time",
+      "_instances": "*",
+      "currentItemMetadata": "rs",
+      "currentItemTime": "rs",
+      "playerState": "rs"
+    },
+    "de.bmw.infotainment.lifecycle.lifecycle.Lifecycle": {
+      "_optional": "the head unit's power state in the wake log",
+      "_instances": "Front",
+      "powerStateDetailed": "rs"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle": {
+      "_optional": "the car's units",
+      "statusNewCurrentUnitsStatusExt": "rs"
+    }
+  },
+  "screens": [
+    {
+      "name": "VIEW",
+      "kind": "canvas",
+      "title": "BCS CLUSTER",
+      "hmi": false,
+      "fill": true,
+      "bg": "#0f0f0f"
+    }
+  ],
+  "settings": []
+}

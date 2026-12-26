@@ -1,5 +1,10 @@
 # Changelog
 
+## BCS NAV 1.8.41 (bcs-nav-map 0.21.21, bcs-nav-d 0.11.35, bcs-nav-render 0.10.1)
+
+- The album picture see-through: 60 % of the map shows through it (30 % before), and 45 % behind the title and the time (8 % before,
+  which looked solid). The artist's name lighter, so it still reads. Not tested on a car yet.
+
 ## BCS NAV 1.8.39 (bcs-nav-map 0.21.21, bcs-nav-d 0.11.34, bcs-nav-render 0.10.1)
 
 - CarPlay's map on the cluster dark. The iPhone draws that map itself and does not take the centre screen's day or night for it, so it
