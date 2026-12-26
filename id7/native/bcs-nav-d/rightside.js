@@ -17,7 +17,7 @@
 const { Text } = require('./vendor/cluster_render_text.js');
 
 const Z = 26;
-const WHITE = [0.97, 0.96, 0.98, 1], GREY = [0.66, 0.66, 0.69, 1], RED = [1, 0.27, 0.3, 1], ORANGE = [1, 0.62, 0.16, 1];
+const WHITE = [0.97, 0.96, 0.98, 1], GREY = [0.66, 0.66, 0.69, 1], SOFT = [0.88, 0.88, 0.9, 1], RED = [1, 0.27, 0.3, 1], ORANGE = [1, 0.62, 0.16, 1];
 const L = require('./layout.js');
 const G = require('./gauges.js');
 const Car = require('./car.js');
@@ -30,7 +30,9 @@ const UNIT = { y: 536, w: 80, h: 21 };   // 1.8.13: the bars' units, under their
 // 1.8.2: the album picture fills the dial's inside, cut along the same curve as the full-size map (layout.js
 // ringAlpha), fading into the map on its left; the words at its bottom, which darkens
 const COVER = { x: 1216, y: 88, w: 556, h: 512, iw: 400, ih: 368 };
-const ART_SEEN = 0.7;          // 1.8.34: how much of the picture is seen, the map showing through the rest
+// 1.8.41: how much of the picture is seen, the map showing through the rest (1.8.34: 0.7, and 0.92 behind the words: on
+// the car it looked solid); ART_FOOT: behind the words, as little more as keeps them readable over a light map
+const ART_SEEN = 0.4, ART_FOOT = 0.55;
 const FADE = [1218, 1300], FOOT = [560, 590], DARK = [390, 470];
 const MX = 1290;
 const ICON = 56;
@@ -87,7 +89,7 @@ function coverPixels(art) {
     const cov = (d) => Math.max(0, Math.min(1, 0.5 - d));
     const box = (x, y, x0, y0, x1, y1) => Math.max(x0 - x, x - x1, y0 - y, y - y1);
     for (let y = 0; y < ih; y++) {
-        const py = COVER.y + (y + 0.5) * COVER.h / ih, t = Math.max(0, Math.min(1, (py - DARK[0]) / (DARK[1] - DARK[0]))), dark = t * t * (3 - 2 * t), lit = 0.94 - 0.70 * dark, seen = ART_SEEN + 0.22 * dark;   // (behind the words more: they read over any map)
+        const py = COVER.y + (y + 0.5) * COVER.h / ih, t = Math.max(0, Math.min(1, (py - DARK[0]) / (DARK[1] - DARK[0]))), dark = t * t * (3 - 2 * t), lit = 1 - 0.80 * dark, seen = ART_SEEN + (ART_FOOT - ART_SEEN) * dark;   // (behind the words more: they read over any map)
         const sy = Math.max(0, Math.min(ART - 1.001, off + (y + 0.5) * k - 0.5)), iy = sy | 0, fy = sy - iy;
         for (let x = 0; x < iw; x++) {
             const a = m[y * iw + x], i = (y * iw + x) * 4;
@@ -233,7 +235,7 @@ class RightSide {
     make(page, r) {
         const solid = (c) => Buffer.from(c);
         if (page === 'media') return {
-art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this.text(P.title, WHITE, 'left', 40), artist: this.text(P.artist, GREY, 'left', 40),
+art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this.text(P.title, WHITE, 'left', 40), artist: this.text(P.artist, SOFT, 'left', 40),
             titlePic: this.image(P.titlePic, TITLE.w, TITLE.h, null, 'bilinear'), track: this.image(P.track, 1, 1, solid([150, 152, 160, 130])),
             fill: this.image(P.track, 1, 1, solid([236, 30, 46, 255]), 'nearest', Z + 1), pos: this.text(P.pos, WHITE, 'left', 8), dur: this.text(P.dur, WHITE, 'right', 8),
         };
@@ -454,4 +456,4 @@ art: this.image(COVER, COVER.iw, COVER.ih, null, 'bilinear', Z - 1), title: this
     }
 }
 
-module.exports = { ART_SEEN, GEAR_RE, shade, GEAR, gearLine, GW, ROWS, iconAt, ICON, COVER, coverPixels, RightSide, clean, clock, fit, ART, TITLE, TEXT_W, P, SHADE, G_SHADE, RPM_MAX };
+module.exports = { ART_SEEN, ART_FOOT, GEAR_RE, shade, GEAR, gearLine, GW, ROWS, iconAt, ICON, COVER, coverPixels, RightSide, clean, clock, fit, ART, TITLE, TEXT_W, P, SHADE, G_SHADE, RPM_MAX };

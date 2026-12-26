@@ -113,7 +113,8 @@ v.draw(true, 1500); v.draw(true, 1500);
 assert.strictEqual(px, 1, 'the cover drawn once');
 {
     const c = RS.coverPixels(id), C = RS.COVER, at = (x, y) => c[(Math.floor((y - C.y) * C.ih / C.h) * C.iw + Math.floor((x - C.x) * C.iw / C.w)) * 4 + 3];
-    assert.ok(at(1500, 300) === 179 && at(1690, 300) > 140 && RS.ART_SEEN === 0.7, 'the cover fills the dial, 70 % of it seen');
+    assert.ok(at(1500, 300) === 102 && at(1690, 300) > 80 && RS.ART_SEEN === 0.4, 'the cover fills the dial, 40 % of it seen');
+    assert.ok(at(1500, 500) === 140 && RS.ART_FOOT === 0.55, 'the map shows behind the words too');
     assert.ok(at(1222, 300) < 10 && at(1768, 360) === 0 && at(1760, 120) === 0 && at(1500, 597) < 5, 'faded into the map, off the dial\'s curve and its foot');
 }
 let asked = 0;

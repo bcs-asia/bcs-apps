@@ -1,6 +1,7 @@
-# Builds BCS NAV for iDrive 7 and publishes the GitHub release the BCS Store reads:
+# Builds BCS NAV and BCS CLUSTER for iDrive 7 and publishes the GitHub release the BCS Store reads (one list for both):
 #   https://github.com/bcs-asia/bcs-apps/releases/download/nav/catalog.json
 # Run it from the Actions tab: "Build and release BCS NAV" -> Run workflow (tick publish for cars to get it).
+# from_run: builds nothing, publishes the files an earlier run of this workflow on main made (its number is in the run's address).
 name: Build and release BCS NAV
 
 on:
@@ -11,6 +12,10 @@ on:
       - 'id7/native/bcs-nav-*/**'
       - 'id7/tools/release_nav.py'
       - 'id7/tools/fork_*.py'
+      - 'id7/apps/bcs_cluster_theme/**'
+      - 'id7/kit/tools/test_cluster.js'
+      - 'id7/tools/release_cluster.py'
+      - 'id7/tools/release_join.py'
       - '.github/workflows/release-nav.yml'
   # BCS NAV's test channel before it is merged: a push to this branch builds and publishes the nav release (only
   # cars that added the nav catalog as a source see it; main, BCS TUBE and the Store are not touched)
@@ -22,16 +27,48 @@ on:
         description: Publish to the nav release (cars can install it)
         type: boolean
         default: false
+      from_run:
+        description: Publish the files of this earlier run instead of building (its number)
+        type: string
+        default: ''
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: release-nav
   cancel-in-progress: false
 
 jobs:
+  cluster:
+    if: ${{ !inputs.from_run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: App package, its tests (with the real renderer, and on the car's Node 8), release files
+        working-directory: id7
+        run: |
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          mkdir -p oap-sdk
+          echo "module.exports = {}; // placeholder" > oap-sdk/index.js
+          echo '{"name":"oap-sdk","version":"0.0.0-placeholder"}' > oap-sdk/package.json
+          python3 kit/tools/build.py bcs_cluster_theme
+          make -C native/bcs-nav-render -j2 build/host/host_service
+          node kit/tools/test_cluster.js
+          npm pack --silent node-linux-x64@8.16.2 --pack-destination "$RUNNER_TEMP" && mkdir -p "$RUNNER_TEMP/n8" && tar xzf "$RUNNER_TEMP"/node-linux-x64-8.16.2.tgz -C "$RUNNER_TEMP/n8"
+          "$RUNNER_TEMP/n8/package/bin/node" kit/tools/test_cluster.js   # the car's Node
+          python3 tools/release_cluster.py --base "https://github.com/$GITHUB_REPOSITORY/releases/download/nav/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-cluster
+          path: id7/dist/release-cluster/
+
   nav:
+    if: ${{ !inputs.from_run }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -87,13 +124,42 @@ jobs:
         run: python3 tools/release_nav.py
       - uses: actions/upload-artifact@v4
         with:
-          name: bcs-nav-id7
+          name: part-nav
           path: id7/dist/release-nav/
+
+  release:
+    needs: [nav, cluster]
+    if: ${{ !cancelled() && (inputs.from_run || (needs.nav.result == 'success' && needs.cluster.result == 'success')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FROM_RUN: ${{ inputs.from_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: ${{ !inputs.from_run }}
+        uses: actions/download-artifact@v4
+        with: { pattern: 'part-*' }
+      - name: One list of both, every file checked against it
+        if: ${{ !inputs.from_run }}
+        run: python3 id7/tools/release_join.py out part-nav part-cluster
+      - name: The files of the earlier run, checked again
+        if: inputs.from_run
+        run: |
+          case "$FROM_RUN" in *[!0-9]*) echo "from_run is a number"; exit 1;; esac
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FROM_RUN" --jq '[.path, .head_branch, .conclusion, .head_repository.full_name] | join(" ")')" \
+            = ".github/workflows/release-nav.yml main success $GITHUB_REPOSITORY"
+          gh run download "$FROM_RUN" -R "$GITHUB_REPOSITORY" -n bcs-nav-id7 -D earlier
+          python3 id7/tools/release_join.py out earlier
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bcs-nav-id7
+          path: out/
+          retention-days: 30
       - name: Publish release nav
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           gh release view nav >/dev/null 2>&1 || gh release create nav --title "BCS NAV for iDrive 7" \
             --notes "BCS Store catalog for BCS NAV (iDrive 7): https://github.com/${{ github.repository }}/releases/download/nav/catalog.json"
-          gh release upload nav id7/dist/release-nav/* --clobber
+          find out -type f ! -name catalog.json -print0 | xargs -0 gh release upload nav --clobber
+          gh release upload nav out/catalog.json --clobber     # last: what it names is there
