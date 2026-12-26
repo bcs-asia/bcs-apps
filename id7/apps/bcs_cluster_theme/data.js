@@ -159,12 +159,32 @@ function pressureOf(raw) {
     const v = raw * 0.1; return v >= 0.4 && v < 6.6 ? { v: v, unit: 'bar' } : v >= 6.6 && v < 65 ? { v: v, unit: 'psi' } : v >= 65 && v <= 600 ? { v: v, unit: 'kPa' } : null;
 }
 /* more than 10 % under the car's own target; without one: under 2.0 bar */
-const tyreLow = (p, g) => !!p && p.v / (g && g.unit === p.unit ? g.v : { bar: 2.22, psi: 32.2, kPa: 222 }[p.unit]) + 1e-6 < 0.9;
+const tyrePart = (p, g) => p.v / (g && g.unit === p.unit ? g.v : { bar: 2.22, psi: 32.2, kPa: 222 }[p.unit]) + 1e-6, tyreLow = (p, g) => !!p && tyrePart(p, g) < 0.9;
+/* as BCS NAV's (right.js): 0 not known, 1 fine, 2 low, 3 very low: over 20 % under the car's own target, without one under 1.7 bar */
+const tyreLevel = (p, g) => (!p ? 0 : !tyreLow(p, g) ? 1 : tyrePart(p, g) < (g && g.unit === p.unit ? 0.8 : 0.766) ? 3 : 2);
+/* Is the car braking? (1.34.0.) No signal of the pedal or of the lamps is known on these cars, so nothing is said of the pedal: it is measured, from the speed the car says many times a
+ * second (0.016 km/h fine): slowing down more than a lifted throttle does. Standing, in any gear, they are lit: in D or R somebody, or the car itself, holds it; in P by the owner's word (1.35.0). The speed or the
+ * gear not known: null */
+const BRAKE = { on: 1.15, off: 0.55, soft: 0.22, stale: 700 };         // m/s2 of slowing down, from and to; the filter, s; ms without a new speed: it is not slowing any more
+class Braking {
+    constructor() { this.last = null; this.at = 0; this.slow = 0; this.lit = false; }
+    speed(kmh, t) {
+        if (this.last === null || t - this.at > 2 * BRAKE.stale || t < this.at) { this.last = kmh; this.at = t; this.slow = 0; this.lit = false; return; }
+        const dt = (t - this.at) / 1000; if (dt < 0.05) return;
+        this.slow += ((this.last - kmh) / 3.6 / dt - this.slow) * (1 - Math.exp(-dt / BRAKE.soft)); this.last = kmh; this.at = t;
+        this.lit = this.slow > (this.lit ? BRAKE.off : BRAKE.on);
+    }
+    now(stage, fresh, t) {
+        if (!fresh || this.last === null) return null;
+        if (this.last < 0.8) return stage ? true : null;
+        return this.lit && t - this.at < BRAKE.stale;
+    }
+}
 class CarData {
     /* o: onSpeed(), onRpm(), onG(), onBc(why), onHeard(name, value): each signal as it comes (the wake log) */
     constructor(o) {
         this.o = o || {};
-        this.kmh = null; this.kmhAt = 0;
+        this.kmh = null; this.kmhAt = 0; this.braking = new Braking();
         this.rpm = null; this.rpmAt = 0;
         this.nm = null; this.nmAt = 0;
         this.gLat = 0; this.gLong = 0; this.gAt = 0; this.peak = 0; this.kwPeak = 0; this.nmPeak = 0;
@@ -276,7 +296,7 @@ class CarData {
     speed(raw) {
         const k = speedOf(raw);
         if (k === null) return;
-        this.kmh = k; this.kmhAt = Date.now();
+        this.kmh = k; this.kmhAt = Date.now(); this.braking.speed(k, this.kmhAt);
         this.fire('onSpeed');
     }
 
@@ -318,6 +338,8 @@ class CarData {
     /* the speed is known and fresh: only then is BMW's own covered */
     speedFresh(t) { return this.kmh !== null && aged(this.kmhAt, t) <= (this.kmh > 3 ? SPEED_STALE_MOVING : SPEED_STALE); }
 
+    brake(t) { return this.braking.now(this.stage, this.speedFresh(t), t); }
+
     gear() { return gearText(this.stage, this.gearNo, this.program); }
 
     /* u: { speed, temp: 'auto' or a unit; power; tank: its litres } */
@@ -337,8 +359,8 @@ class CarData {
             gear: this.gear(), known: this.stage !== undefined && this.mode !== null, mode: this.mode, modeName: this.modeName, rpm: rpm,
             doors: this.doors && ((x) => (u.lhd ? [x[1], x[0], x[3], x[2]] : [x[0], x[1], x[2], x[3]]).concat(x.slice(4)))(this.doors),
             belts: ((b) => b && (u.lhd ? [b[1], b[0], b[3], b[2]] : b))(beltsOf(this.beltsRaw, this.seatsRaw, !!u.lhd)),
-            // the four tyres, front left first: [pressure in the car's unit, temperature in degrees, low?], each null or '' when the car does not say it
-            tyres: WHEELS.map((c) => { const p = pressureOf(this.press[c]), t = tyreOf(this.tyres[c], this.carUnits.temp === 'f'); return [p ? (p.unit === 'bar' ? p.v.toFixed(1) : String(Math.round(p.v))) : null, t === null ? '' : String(Math.round(u.temp === 'f' ? t * 1.8 + 32 : t)) + '\u00b0', tyreLow(p, pressureOf(this.target[c]))]; }),
+            // the four tyres, front left first: [pressure in the car's unit, temperature in degrees, low?, tyreLevel], each null or '' when the car does not say it
+            tyres: WHEELS.map((c) => { const p = pressureOf(this.press[c]), t = tyreOf(this.tyres[c], this.carUnits.temp === 'f'); return [p ? (p.unit === 'bar' ? p.v.toFixed(1) : String(Math.round(p.v))) : null, t === null ? '' : String(Math.round(u.temp === 'f' ? t * 1.8 + 32 : t)) + '\u00b0', tyreLow(p, pressureOf(this.target[c])), tyreLevel(p, pressureOf(this.target[c]))]; }),
             tyreUnit: (WHEELS.map((c) => pressureOf(this.press[c])).filter(Boolean)[0] || {}).unit || '',
             tyreC: ((l) => (l.length ? Math.round(l.reduce((a, b) => a + b, 0) / l.length) : null))(Object.keys(this.tyres).map((c) => tyreOf(this.tyres[c], this.carUnits.temp === 'f')).filter((v) => v !== null)),
             oilC: this.oil, coolantC: this.coolant, gearboxC: this.gearbox, kw: kw, nm: nm,
@@ -350,12 +372,12 @@ class CarData {
             outside: this.outside === null ? null : ((x) => (x < 0 ? '-' : '+') + Math.abs(x).toFixed(tu === 'f' ? 0 : 1))(tu === 'f' ? this.outside * 9 / 5 + 32 : this.outside),
             // as the car keeps them since factory; a car that does not say: the on-board computer's average and this trip
             factory: !!this.factory, use: this.factory ? this.factory.use : this.use, trip: UNITS.way(this.factory ? this.factory.km : this.way, su, !!this.factory),
-            // this trip alone, whole km as the car counts it. brake: no signal of it is proven on these cars, so none is guessed (pocket.js)
-            way: UNITS.way(this.way, su, false), brake: null,
+            // this trip alone, whole km as the car counts it. brake: true, false, or null: not known (Braking; pocket.js)
+            way: UNITS.way(this.way, su, false), brake: this.brake(t),
             range: UNITS.far(this.range, su), odo: UNITS.far(this.odo, su), farUnit: su === 'mph' ? 'mi' : 'km',
             gLat: this.gLat, gLong: this.gLong, gOk: this.gAt > 0 && t - this.gAt < 10000, peak: this.peak,
         };
     }
 }
 
-module.exports = { CarData, beltsOf, doorsOf, modeNameOf, clockOf, outsideOf, factoryOf, consumptionOf, litresOf, speedOf, rpmOf, torqueOf, tempOf, gOf, dashSpeed, gearOf, stageOf, selectionOf, gearText, driveModeOf, UNITS, UNIT_TEXT, SPEED_STALE_MOVING, SPEED_STALE };
+module.exports = { CarData, Braking, BRAKE, beltsOf, doorsOf, modeNameOf, clockOf, outsideOf, factoryOf, consumptionOf, litresOf, speedOf, rpmOf, torqueOf, tempOf, gOf, dashSpeed, gearOf, stageOf, selectionOf, gearText, driveModeOf, UNITS, UNIT_TEXT, SPEED_STALE_MOVING, SPEED_STALE };

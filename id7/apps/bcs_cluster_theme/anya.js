@@ -8,9 +8,9 @@
  * No name stands anywhere on the display, neither the character's nor the app's: the owner's word. The marks on her clothes and headphones are part of the artwork.
  *
  * The figure is the owner's locked picture (animation package, 2026-12-26), whole and uncut, its colours never changed: character.js "still". Since 1.22.0 (the owner's comments) it moves by a net:
- * a breath of 6 pixels through the whole upper body alike, the hair swaying, the head turning by a degree at most. Her eyes and mouth stay as drawn: there is no approved eyelid layer. Apart from her: the owner's three pieces of light (headset, sweep, spark), as strong
+ * a breath of 10 pixels through the whole upper body alike, the hair swaying, the head turning by a degree at most. Her eyes and mouth stay as drawn: there is no approved eyelid layer. Apart from her: the owner's three pieces of light (headset, sweep, spark), as strong
  * as the owner's controller says (anya_controller.js). She moves standing and driving (1.31.0, the owner's order), and when the revs
- * fall pink sparkles light up in the whole background (AURA). For a warning, no gear or no speed scene.js _gate() takes her off at once, without an animation, and the gauges stand alone.
+ * fall fireflies rise in the whole background and go out (AURA, 1.32.0; a few with high revs). For a warning, no gear or no speed scene.js _gate() takes her off at once, without an animation, and the gauges stand alone.
  * The gauges are never smoothed by an animation. Nothing is run up (STEADY) but once: both rails in the start in P, the owner's order; the figures say what the car says then too.
  *
  * Other than the picture, on purpose: MDM is BMW's to say, its chip has the driving mode; the pink band beside BMW's sign and lamps leaves them free. On the panel it stands at
@@ -19,11 +19,12 @@
 const zlib = require('zlib');
 const MS = require('./msport'), MR = require('./mroad'), PT = require('./parts'), CH = require('./character'), CARS = require('./car'), CT = require('./anya_controller');
 const SIGN = MS.SIGN, LAMPS = MS.LAMPS, GEAR = MS.GEAR, LINE = MS.LINE, f1 = MR.f1;
+const SHIFTS = require('./shiftfx');
 const K = 0.84, CAR = PT.CAR, ONE = [1, 0, 1, 0], FACET = 256, SLANT = 0.24;
-const OF = [[/^(frameL|dash|spd_unit|speed|unit|fuel|f_all|figs|ghost|b_nums|b_units|b_pump)$/, 'L'], [/^(frameR|tach|marks|gear|box|box_t|oil|o_all|ou|rev_unit|n\d+|b_temp|b_deg)$/, 'R'], [/^(frameC|b_mode)$/, 'C'], [/^(aura|sparks|sweep|outline)$/, 'E']];
+const OF = [[/^(frameL|dash|spd_unit|speed|unit|fuel|f_all|figs|ghost|b_nums|b_units|b_pump)$/, 'L'], [/^(frameR|tach|marks|gear|box|box_t|oil|o_all|ou|rev_unit|n\d+|b_temp|b_deg)$/, 'R'], [/^(frameC|b_mode)$/, 'C'], [/^(aura|sweep|outline)$/, 'E']];
 let whole = false;             // the PC's test picture (o.bench): 1920 x 720 as designed, 1 to 1
 const groupOf = (name) => { const q = OF.find((o) => o[0].test(name)); return q ? (whole ? ONE : CAR[q[1]]) : null; };
-const place = (name, r) => { if (name === 'pips') { const q = MR.place(name, r); q.y -= 26; return q; } const g = groupOf(name); return g ? MR.fit(r, g) : name === 'mask' || name === 'art' ? MR.fit(r) : MR.place(name, r); };
+const place = (name, r) => { if (name === 'shift') return Object.assign({ u: [r.x, r.y, r.w, r.h] }, r); if (name === 'pips') { const q = MR.place(name, r); q.y -= 26; return q; } const g = groupOf(name); return g ? MR.fit(r, g) : name === 'mask' || name === 'art' ? MR.fit(r) : MR.place(name, r); };
 const scaleOf = (name) => { const g = groupOf(name); return g ? g[2] : MR.scaleOf(name); };
 const FIT = { k: 1, x: 0, y: 0 }, SOFT = 0.8, FONTS = ['mrnum', 'mstext', 'text'];
 const SHEET = { art: { x: 96, y: 100, w: 1728, h: 552 } };
@@ -133,7 +134,7 @@ const BAKED = {
 };
 
 /* a rail's light up to the value, a bright mark there: the glass lit from inside, whiter at the mark. u_side 0: the speed, 1: the revs, with the zone past the redline.
- * Past the shift point all of it hotter: steady, it does not flash */
+ * Past the shift point all of it hotter; the lights at the head flash (shiftfx.js) */
 const FILL = HEAD + EDGE + `uniform float u_rpm;
 uniform float u_side;
 uniform float u_shift;
@@ -195,34 +196,24 @@ uniform float u_page;
 uniform float u_time;
 uniform float u_ease;
 float rnd(vec2 i) { return fract(sin(dot(i, vec2(12.9898, 78.233))) * 43758.5453); }
-float star(vec2 q, float size, float seed) {
-    vec2 z = q / size, i = mod(floor(z), 251.0), f = fract(z); float r = rnd(i + seed), w = rnd(i + seed + 41.0), s = 0.5 + 0.5 * sin(u_time * (2.4 + 2.2 * w) + 6.283 * r), l = smoothstep(1.02 - 0.72 * u_ease, 1.10 - 0.72 * u_ease, w) * (0.25 + 0.75 * s * s);
-    vec2 c = abs(f - vec2(0.25 + 0.5 * rnd(i + seed + 7.0), 0.25 + 0.5 * rnd(i + seed + 3.0))) * size;
-    return l * (1.3 * exp(-(c.x * 0.17 + c.y * 0.85)) + 1.3 * exp(-(c.y * 0.17 + c.x * 0.85)) + 0.9 * exp(-dot(c, c) / 40.0) + 0.35 * exp(-dot(c, c) / 220.0));
+/* fireflies (1.32.0, as in the owner's commercial): soft round lights in columns; each column rises at its own pace, each light sways, pulses, goes out at its own height. many: how many are out */
+float fly(vec2 p, float w, float seed, float many) {
+    float c = floor(p.x / w), v = 58.0 + 74.0 * rnd(vec2(c, seed)), y = p.y + u_time * v + 700.0 * rnd(vec2(c, seed + 1.0)), h = w * 1.7; vec2 i = vec2(c, mod(floor(y / h), 251.0) + seed);
+    float a = rnd(i), b = rnd(i + 17.0), on = smoothstep(1.02 - many, 1.14 - many, a); if (on <= 0.0) return 0.0;
+    vec2 d = vec2(p.x - (c + 0.36 + 0.28 * b) * w - 9.0 * sin(u_time * 1.6 + 6.283 * a), mod(y, h) - h * (0.3 + 0.4 * rnd(i + 5.0))); float q = dot(d, d), r = 2.2 + 3.4 * b, s = 0.35 + 0.65 * abs(sin(u_time * 2.0 + 9.0 * b));
+    return on * s * (smoothstep(r + 1.0, r - 1.0, sqrt(q)) + 0.55 * exp(-q / (r * r * 9.0))) * smoothstep(80.0 + 190.0 * b, 200.0 + 190.0 * b, p.y);
 }
 void main() {
     if (u_page <= 0.0) { gl_FragColor = vec4(0.0); return; }
     ${P}    vec2 q = p - vec2(980.0, 330.0); float g = u_pulse.y, m = 0.0, w = 0.0;
     if (abs(p.x - 960.0) < 400.0) { m = 0.62 * g * g * exp(-length(q / vec2(1.35, 1.0)) / (120.0 + 130.0 * g)) + 0.42 * g * exp(-(626.0 - p.y) / (46.0 + 60.0 * g)); m *= smoothstep(400.0, 250.0, abs(p.x - 960.0)) * smoothstep(60.0, 150.0, p.y); }
     m = min(m, 1.0);
-    if (u_ease >= 0.01) {
-        q = vec2(p.x, p.y + u_time * 14.0); float a = star(q, 78.0, 0.0) + 0.8 * star(q + vec2(31.0, u_time * 9.0), 47.0, 90.0);
-        w = sat(1.4 * a - 0.8); a = sat(a) * smoothstep(62.0, 110.0, p.y) * smoothstep(622.0, 570.0, p.y) * smoothstep(100.0, 190.0, p.x) * smoothstep(1820.0, 1730.0, p.x) * sat(u_ease * 2.5); m = a + m * (1.0 - a);
+    float many = max(u_ease, 0.62 * u_pulse.z);
+    if (many >= 0.02) {
+        float a = fly(p, 86.0, 3.0, many) + fly(p + vec2(43.0, 0.0), 118.0, 90.0, many) + 0.8 * fly(p + vec2(20.0, 0.0), 64.0, 170.0, many * 0.8);
+        w = sat(1.1 * a - 0.75) * 0.75; a = sat(a) * smoothstep(624.0, 585.0, p.y) * smoothstep(100.0, 190.0, p.x) * smoothstep(1820.0, 1730.0, p.x); m = a + m * (1.0 - a);
     }
-    out4(mix(vec3(1.0, 0.110, 0.580), vec3(1.0, 0.880, 0.960), w), m * u_page);
-}`;
-/* the owner's spark, rising behind her: more of them and brighter with the energy, never faster, so nothing jumps */
-const SPARKS = { x: 590, y: 70, w: 760, h: 550 };
-const SPARKS_FS = HEAD + TEX + `uniform float u_time;
-uniform vec3 u_pulse;
-uniform float u_page;
-float rnd(vec2 i) { return fract(sin(dot(i, vec2(12.9898, 78.233))) * 43758.5453); }
-void main() {
-    float e = u_pulse.z; if (u_page <= 0.0 || e < 0.01) { gl_FragColor = vec4(0.0); return; }
-    ${P}    vec2 z = vec2(p.x + 9.0 * sin(p.y * 0.017 + u_time * 0.7), p.y + u_time * 46.0) / 84.0, i = mod(floor(z), 289.0), f = fract(z); float r = rnd(i), s = 0.16 + 0.20 * rnd(i + 5.0);
-    vec2 c = vec2(0.2 + 0.6 * rnd(i + 7.0), 0.2 + 0.6 * rnd(i + 3.0)), v = (f - c) / s + 0.5; if (v.x < 0.0 || v.y < 0.0 || v.x > 1.0 || v.y > 1.0) { gl_FragColor = vec4(0.0); return; }
-    float a = texture2D(u_tex, u_src.xy + v * u_src.zw).r, w = texture2D(u_tex, u_src2.xy + v * u_src2.zw).r, on = smoothstep(r - 0.10, r + 0.10, e * 0.95) * smoothstep(0.0, 0.12, p.y / 550.0 - 0.13) * smoothstep(620.0, 540.0, p.y) * smoothstep(380.0, 300.0, abs(p.x - 970.0));
-    out4(mix(vec3(1.0, 0.125, 0.60), vec3(1.0), w), a * on * e * u_page);
+    out4(mix(vec3(1.0, 0.110, 0.580), vec3(1.0, 0.800, 0.920), w), m * u_page);
 }`;
 /* the owner's sweep of light over the glass: once at the start, then a faint one every twelve seconds. Behind her and under the figures */
 const SWEEP = { x: 100, y: 119, w: 1720, h: 480 };
@@ -286,7 +277,7 @@ void main() {        // (there before the gauges, so not: if (u_rev <= 0.0))
     out4(mix(vec3(1.0, 0.070, 0.520), vec3(1.0, 0.300, 0.680), e), (0.35 * e + 0.62 * e * e) * (1.0 - 0.72 * smoothstep(0.70, 0.95, g)) * k);        // (inside her little: she fades in her own colours)
 }`;
 
-const calm = CT.calm, controller = () => CT.make(), PARKED = ['character', 'ghost', 'sparks', 'aura', 'sweep', 'outline'], STAYS = { is: CT.stays, what: ['character', 'ghost', 'sparks', 'aura', 'sweep'] };        // (STAYS: hers while driving too)
+const calm = CT.calm, controller = () => CT.make(), PARKED = ['character', 'ghost', 'aura', 'sweep', 'outline'], STAYS = { is: CT.stays, what: ['character', 'ghost', 'aura', 'sweep'] };        // (STAYS: hers while driving too)
 
 const c3 = (r, g, b) => [r, g, b].map((v) => Math.round(v / 255 * 1000) / 1000);
 const WHITE = c3(255, 252, 254), ROSE = c3(255, 128, 196), PALE = c3(250, 226, 240), SKY = c3(255, 62, 164), INK = { sky: SKY, text: WHITE, foot: WHITE, unit: WHITE, temp: WHITE, at: 1745, own: true, card: true };
@@ -315,12 +306,13 @@ function build(s, S, fx, text) {
             s.char = new CH.Character(s, c, PT.stand(c, g, c.place, Math.floor(g[3] + FOOT * g[2])), 51, 'empty'); s.later('', lit, () => zlib.inflateSync(Buffer.from(L.px, 'base64')));
             const pulse = (ref) => cr.link(ref, 'u_pulse', s.V.pulse.ref), tex = (ref) => { cr.bind(ref, 'u_tex', lit); return ref; };
             pulse(fx('aura', AURA, 1, AURA_FS, {}, ['page'], 'empty', 30)); cr.link(s.L.aura.ref, 'u_ease', s.V.ease.ref); tex(fx('ghost', GHOST, 2, GHOST_FS, { u_src: src('ghost'), u_at: [0.62, 0] }, ['page', 'none'])); tex(fx('outline', OUTLINE, 10, OUTLINE_FS, { u_src: src('outline') }, ['start', 'end'], 'her'));
-            pulse(tex(fx('sparks', SPARKS, 1, SPARKS_FS, { u_src: src('spark'), u_src2: src('spark_w') }, ['page'], 'empty', 30))); pulse(tex(fx('sweep', SWEEP, 2, SWEEP_FS, { u_src: src('sweep'), u_src2: src('sweep_w') }, ['page', 'start'], 'empty', 30)));
+            pulse(tex(fx('sweep', SWEEP, 2, SWEEP_FS, { u_src: src('sweep'), u_src2: src('sweep_w') }, ['page', 'start'], 'empty', 30)));
         }
     } catch (e) { s.char = null; s.log.warn('the character: ' + (e && e.message || e)); }
     fx('fuel', { x: 326, y: 456, w: 104, h: 126 }, 3, LEVEL, { u_fill: -1, u_a: [331, 0.61, 20], u_y: [461, 577] }); fx('oil', { x: 1505, y: 456, w: 104, h: 126 }, 3, LEVEL, { u_fill: -1, u_a: [1580, -0.575, 21], u_y: [461, 577] });
     fx('marks', { x: 1660, y: 116, w: 176, h: 480 }, 4, MARKS, { u_red: red, u_n: n });
     fx('tach', { x: 1500, y: 112, w: 350, h: 492 }, 3, FILL, { u_side: 1, u_shift: 0, u_red: red }, ['rpm']); cr.link(fx('dash', { x: 94, y: 112, w: 350, h: 492 }, 3, FILL, { u_side: 0, u_shift: 0, u_red: 2 }), 'u_rpm', s.V.spd.ref);
+    if (!bench) SHIFTS.add(s, fx, 'shift', SHIFTS.LINE, 4, SHIFTS.LINE_FS);
     const w = MR.writing(s, text), put = (nm, font, sample, x0, x1, y, cap, al, wd, col, o) => { const sl = o && o.straight ? 0 : SLANT, e = sl * cap / 2; w.put(nm, font, sample, x0 + e, x1 - e, y, cap, al, wd, col, Object.assign({ slant: sl || 0.0001 }, o)); };
     const cap = (v, f) => Math.round(v * MR.FONT[f].line / MR.FONT[f].cap * 100) / 100, many = (o) => Object.assign({ n: 40, wide: 0.92, own: true, slant: SLANT }, o);
     s.speedUnit = s.d ? s.d.speedUnit : 'km/h';

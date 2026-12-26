@@ -2,7 +2,7 @@
   "id": "bcs_cluster_theme",
   "title": "BCS CLUSTER",
   "description": "BCS CLUSTER by BCS Automotive Solutions: the themes M SPORT, M ROAD, ID7 M, BLACK UNIT 01, POCKET RACER 1989 and PINK RACER ANYA (its figure moves in P, a still picture while driving) on the iDrive 7 instrument cluster, parked and driving, each with its own head-up display (revs, gear, oil and coolant temperature). Look through them, \"Use this theme\" puts one on the cluster and the HUD, STOP gives BMW's own back on both. The BC button steps the left side through the values since factory, BCS NAV's phone map, the album that plays and the G-force. BMW's warning lamps stay (those at the foot return as the parked start or shutdown animation ends). Licensed for six months from the first start, renewed by BCS. Unofficial, not a BMW product.",
-  "version": "1.31.1",
+  "version": "1.36.0",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "BCSC",

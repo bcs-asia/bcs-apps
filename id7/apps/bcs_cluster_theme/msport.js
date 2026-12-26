@@ -496,6 +496,7 @@ const BAKED = {
     mark: { r: EMBLEM, fs: MARK_FS },
 };
 
+const TY = require('./tyres');
 const FONT = { msnum: { line: 96, cap: 70 }, mstext: { line: 44, cap: 26.2 } };
 const deg = (c, unit) => unit === '\u00b0F' ? Math.round(c * 9 / 5 + 32) : c;
 const part = (v, a, b) => v === null || v === undefined ? -1 : Math.round(Math.max(0, Math.min(1, (v - a) / (b - a))) * 200) / 200;
@@ -567,8 +568,7 @@ function build(s, S, fx, text) {
     s.etaAsset = cr.asset({ target: 'panel', w: s.CARD.w, h: s.CARD.etaH, sampling: 'bilinear' });
     s.later('nav', s.etaAsset, () => Buffer.alloc(s.CARD.w * s.CARD.etaH * 4));
     cr.bind(fx('n_eta', { x: 219, y: 210, w: 365, h: 31 }, 3, S.PICTURE, { u_dark: 0.62 }, ['page'], 'nav'), 'u_tex', s.etaAsset);
-    text('n_msg', 'mstext', [200, 300, 440, 36], WHITE.concat(1), 'center', { page: 'nav', n: 40, size: 32 });
-    text('n_sub', 'mstext', [200, 342, 440, 28], dim.concat(1), 'center', { page: 'nav', n: 60, size: 22 });
+    s.group('n_text', 'mstext', [200, 298, 440, 80], WHITE.concat(1), { n_msg: [220, 20, 'center'], n_sub: [220, 58, 'center'] }, { page: 'nav', n: 40, size: 27 });       // (one layer, as M ROAD's)
     // the music: the album over the whole facet, title, artist and time on its dark foot (as BCS NAV's page)
     s.artAsset = cr.asset({ target: 'panel', w: s.ART.w, h: s.ART.h, sampling: 'bilinear' });
     s.later('media', s.artAsset, () => Buffer.alloc(s.ART.w * s.ART.h * 4));
@@ -580,8 +580,7 @@ function build(s, S, fx, text) {
     s.later('media', s.titleAsset, () => Buffer.alloc(s.TITLE.w * s.TITLE.h * 4));
     cr.bind(fx('m_pic', { x: 222, y: 424, w: 372, h: 58 }, 3, S.PICTURE, { u_dark: 0 }, ['page'], 'media'), 'u_tex', s.titleAsset);
     fx('m_line', { x: 222, y: 490, w: 372, h: 14 }, 3, S.STRIPS, { u_kind: 0, u_fill: [0, 0, 0, 0], u_accent: cyan }, ['page'], 'media');
-    put('m_pos', 'msnum', 222, 517, 16, 1.05, 130, 'left', WHITE, { page: 'media', n: 8 });
-    put('m_dur', 'msnum', 594, 517, 16, 1.05, 130, 'right', WHITE, { page: 'media', n: 8 });
+    s.group('m_times', 'msnum', [222, 503, 372, 28], WHITE.concat(1), { m_pos: [0, 14, 'left'], m_dur: [372 / 1.05, 14, 'right'] }, { page: 'media', n: 40, size: Math.round(16 * FONT.msnum.line / FONT.msnum.cap * 100) / 100, wide: 1.05 });       // (one layer: the renderer has 64 an app)
     // the G-force
     fx('g_meter', { x: 196, y: 204, w: 268, h: 268 }, 2, S.GMETER, { u_peak: 0, u_accent: cyan, u_hot: hot }, ['g', 'page'], 'g');
     fx('l_bars', HEX, 2, BARS, { u_fill: [-1, -1, -1, -1], u_c: [0, 0, 0, 0], u_cold: [0, 0, 0, 0], u_hot: [2, 2, 2, 2], u_at: POWER_AT, u_icon: 0 }, ['page'], 'power temps');
@@ -592,10 +591,11 @@ function build(s, S, fx, text) {
         s.group('t_units', 'mstext', [590, 190, 34, 260], [0.86, 0.92, 1, 0.85], units, { page: 'temps', n: 12, size: cap(15, 'mstext') });
     }
     const at = [226, 292, 358, 424], T = s.L.unit.font, size = 15 * FONT.mstext.line / FONT.mstext.cap, names = s._lines(T, size, ['Total', 'Side', 'Ahead', 'Peak'].map((t, i) => [498, at[i], t, 'left']));
-    text('g_names', 'mstext', [names.r.x, names.r.y, 230, names.r.h], dim.concat(1), 'left', { page: 'g power tyres', n: 40, size: Math.round(size * 100) / 100 });
+    text('g_names', 'mstext', [names.r.x, names.r.y, 230, names.r.h], dim.concat(1), 'left', { page: 'g power', n: 40, size: Math.round(size * 100) / 100 });
     // (three of the four values in one layer: the renderer has 64 an app; the highest has a colour of its own)
-    s.group('g_vals', 'msnum', [498, at[0], 130, 184], WHITE.concat(1), { g_now: [0, 26, 'left'], g_lat: [0, 92, 'left'], g_long: [0, 158, 'left'] }, { page: 'g power tyres', n: 40, size: Math.round(21 * FONT.msnum.line / FONT.msnum.cap * 100) / 100, wide: 1.05 });
-    put('g_peak', 'msnum', 498, at[3] + 26, 21, 1.05, 130, 'left', WHITE, { page: 'g power tyres', n: 12 });
+    s.group('g_vals', 'msnum', [498, at[0], 130, 184], WHITE.concat(1), { g_now: [0, 26, 'left'], g_lat: [0, 92, 'left'], g_long: [0, 158, 'left'] }, { page: 'g power', n: 40, size: Math.round(21 * FONT.msnum.line / FONT.msnum.cap * 100) / 100, wide: 1.05 });
+    put('g_peak', 'msnum', 498, at[3] + 26, 21, 1.05, 130, 'left', WHITE, { page: 'g power', n: 12 });
+    if (s.pages.indexOf('tyres') >= 0) TY.build(s, fx, { x: 392, y: 372, k: 1.18, num: ['msnum', 70 / 96], txt: ['mstext', 26.2 / 44], ink: WHITE });
 }
 
 const TITLES = { nav: '', media: '', g: 'G-force', trip: 'Trip computer', power: 'Power', temps: '', tyres: 'Tyre pressure', empty: '' }, ROWS = { x: 498, y: [226, 292, 358, 424] }, FACTORY = 'Values since factory';
@@ -627,7 +627,7 @@ function draw(s, d) {
     s._uni('art', 'u_nav', s.page === 'nav' ? 1 : 0);
     s._uni('pips', 'u_at', s.pages.indexOf(s.page)); 
     s._want('pips', s.page === 'g' || s.page === 'power');            // (the temperatures as in the owner's photo; the map and the album fill their place; on 'trip' the distances stand there, as in the picture)
-    if (s.page === 'g') { s.names(ROWS, ['Total', 'Side', 'Ahead', 'Peak']); s._uni('g_peak', 'u_color', [0.98, 0.25, 0.32, 1]); s._drawG(d); } else if (s.page === 'temps') temps(s, d); else if (s.page === 'tyres') { s._drawTyres(d, ROWS); s._uni('g_peak', 'u_color', WHITE.concat(1)); } else if (s.page === 'power') { s._drawList(d, ROWS, WHITE); s._uni('l_bars', 'u_cold', [0, 0, 0, 0]); s._uni('l_bars', 'u_hot', [2, 2, 2, 2]); s._uni('l_bars', 'u_at', POWER_AT); s._uni('l_bars', 'u_icon', 0); } else if (s.page === 'media') s._drawMedia(); else if (s.page === 'nav') s._drawNav();
+    if (s.page === 'g') { s.names(ROWS, ['Total', 'Side', 'Ahead', 'Peak']); s._uni('g_peak', 'u_color', [0.98, 0.25, 0.32, 1]); s._drawG(d); } else if (s.page === 'temps') temps(s, d); else if (s.page === 'tyres') TY.draw(s, d); else if (s.page === 'power') { s._drawList(d, ROWS, WHITE); s._uni('l_bars', 'u_cold', [0, 0, 0, 0]); s._uni('l_bars', 'u_hot', [2, 2, 2, 2]); s._uni('l_bars', 'u_at', POWER_AT); s._uni('l_bars', 'u_icon', 0); } else if (s.page === 'media') s._drawMedia(); else if (s.page === 'nav') s._drawNav();
     else if (s.page === 'trip') {
         const far = (v) => v === null || v === undefined ? '--' : v + ' ' + d.farUnit;
         s._say('x_use', d.use ? d.use[0] : '--'); s._say('x_unit', d.use ? d.use[1] : ''); s._uni('x_bar', 'u_fill', d.use ? part(d.use[2], 0, 1) : 0);

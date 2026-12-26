@@ -33,6 +33,7 @@ const OF = [[/^(dash|spd_unit|speed|unit|fuel|railL|s\d+)$/, 'L'], [/^(tach|mark
 const groupOf = (name) => { const q = name === 'm_art' ? ['', 'panels'] : OF.find((o) => o[0].test(name)); return GROUPS[q ? q[1] : 'none']; };
 const FIT = { k: 1, x: 0, y: 0 }, SOFT = 0.72;                 // (SOFT: the picture's edges are 1.4 px soft)
 const scaleOf = (name) => groupOf(name)[2];
+const TY = require('./tyres');
 const FONTS = ['mrnum', 'mstext', 'text'];
 const SIGN = MS.SIGN, LAMPS = MS.LAMPS, GEAR = MS.GEAR, LINE = MS.LINE;
 const ASIDE = 56;                                              // the range's unit stands on BMW's lamps in the picture
@@ -502,8 +503,9 @@ function pages(s, S, fx, text, w, ink) {
     s.group('m_times', 'mrnum', [mx, 524 + my + (ink.card ? 0 : 6), mw, 24], WHITE.concat(1), { m_pos: [0, 12, 'left'], m_dur: [mw / 0.9, 12, 'right'] }, { page: 'media', n: 40, size: mr(17), wide: 0.9 });
     fx('g_meter', { x: 716, y: 190, w: 268, h: 268 }, 3, S.GMETER, { u_peak: 0, u_accent: ink.sky, u_hot: hot }, ['g', 'page'], 'g');
     cr.link(fx('l_bars', BAR, 3, GAUGES, { u_row: LIST.power.row, u_mark: [-1, -1, -1], u_cold: [0, 0, 0], u_hot: [1, 1, 1], u_half: LIST.power.half }, ['page'], 'power temps'), 'u_lv', s.V.lv.ref);
-    text('g_names', 'mstext', ROWS.names, dim.concat(1), 'left', { page: 'g power temps tyres', n: 40, size: ROWS.size });
-    s.group('g_vals', 'mrnum', ROWS.vals, WHITE.concat(1), { g_now: [0, 0, 'left'], g_lat: [0, 0, 'left'], g_long: [0, 0, 'left'], g_peak: [0, 0, 'left'] }, { page: 'g power temps tyres', n: 40, size: mr(22), wide: 0.9 });
+    text('g_names', 'mstext', ROWS.names, dim.concat(1), 'left', { page: 'g power temps', n: 40, size: ROWS.size });
+    s.group('g_vals', 'mrnum', ROWS.vals, WHITE.concat(1), { g_now: [0, 0, 'left'], g_lat: [0, 0, 'left'], g_long: [0, 0, 'left'], g_peak: [0, 0, 'left'] }, { page: 'g power temps', n: 40, size: mr(22), wide: 0.9 });
+    if (s.pages.indexOf('tyres') >= 0) TY.build(s, fx, { x: 960, y: 372, k: 1.22, num: ['mrnum', 70 / 96], txt: ['mstext', 26.2 / 44], ink: WHITE, unit: true, lend: { p: 'm_times', s: 'n_text', car: 'm_pic', tex: s.titleAsset } });
 }
 
 /* made by scene.js _build(): s the scene, fx and text its makers. s.o.bench: the PC's test picture (never set by the app): all in the picture's
@@ -557,7 +559,6 @@ const ROWS = { x: 1040, y: [212, 280, 348, 416], names: [1032, 170, 230, 320], v
 const LIST = {
     power: { x: 776, y: [176, 336, 268, 428], names: [768, 150, 230, 320], vals: [1080, 150, 170, 320], cap: 27, row: [82, 242, 2000], half: 17 },
     temps: { x: 776, y: [170, 262, 354, 448], names: [768, 150, 230, 320], vals: [1080, 150, 170, 320], cap: 25, row: [66, 158, 250], half: 12 },
-    tyres: { x: 776, y: [176, 262, 348, 434], names: [768, 150, 230, 320], vals: [1080, 150, 170, 320], cap: 27, row: [2000, 2000, 2000], half: 12 },
 };
 /* a page of rows comes up: its writing's places and size. What it says is said anew */
 function rows(s, page) {
@@ -599,9 +600,10 @@ function drawFoot(s, d) {
     { const t = CARS.draw(s, d) || d.modeName || ''; s._say('b_mode', t); s._want('b_mode', !!t); }
 }
 function drawPages(s, d) {
+    TY.turn(s);
     s._uni('pips', 'u_at', s.pages.indexOf(s.page)); s._want('pips', s.page !== 'nav' && s.page !== 'empty');
     if (s.page === 'g' || LIST[s.page]) rows(s, s.page);
-    if (s.page === 'g') { s.names(ROWS, ['Total', 'Side', 'Ahead', 'Peak']); s._drawG(d); } else if (s.page === 'tyres') { s._drawTyres(d, LIST.tyres); s._uni('g_vals', 'u_color', WHITE.concat(1)); } else if (LIST[s.page]) gauges(s, d); else if (s.page === 'media') s._drawMedia(); else if (s.page === 'nav') s._drawNav();
+    if (s.page === 'g') { s.names(ROWS, ['Total', 'Side', 'Ahead', 'Peak']); s._drawG(d); } else if (s.page === 'tyres') TY.draw(s, d); else if (LIST[s.page]) gauges(s, d); else if (s.page === 'media') s._drawMedia(); else if (s.page === 'nav') s._drawNav();
     else if (s.page === 'trip') {
         const far = (v) => (v === null || v === undefined ? '--' : v + ' ' + d.farUnit);
         s._say('x_head', d.factory ? 'Values since factory' : 'Trip computer'); s._say('x_use', d.use ? d.use[0] : '--'); s._say('x_unit', d.use ? d.use[1] : '');

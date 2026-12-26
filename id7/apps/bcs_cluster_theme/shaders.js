@@ -35,7 +35,7 @@ uniform float u_k;
 uniform float u_at;
 uniform float u_page;
 uniform vec4 u_color;
-uniform vec4 u_g[${n}];
+uniform vec4 u_g[${n}];${n === 40 ? '\nuniform vec4 u_warn;' : ''}
 ${slant ? 'uniform vec2 u_slant;' : ''}
 void main() {
     if (u_rev <= 0.0) { gl_FragColor = vec4(0.0); return; }
@@ -51,7 +51,8 @@ void main() {
         if (in_ > best && q.y >= 0.0 && q.y < b.y) { best = in_; uv = o + q; }
     }
     float s = texture2D(u_atlas, max(uv, vec2(0.0)) / u_size).r * step(0.0, uv.x);
-    out4(mix(u_color.rgb, vec3(1.0), near), u_color.a * sat((s - ${slant ? '(0.5 + u_slant.y)' : '0.5'}) * u_k * grow + 0.5) * u_page * smoothstep(u_at, u_at + 0.16, u_rev));
+    vec3 ink = u_color.rgb;${n === 40 ? '        // (tyres.js: each quarter of the layer a tyre\'s: 2 low, orange, 3 very low, red)\n    { vec2 h = step(vec2(0.5), v_uv); float w = mix(mix(u_warn.x, u_warn.y, h.x), mix(u_warn.z, u_warn.w, h.x), h.y); ink = mix(ink, w > 2.5 ? vec3(1.0, 0.188, 0.204) : vec3(1.0, 0.588, 0.094), step(1.5, w)); }' : ''}
+    out4(mix(ink, vec3(1.0), near), u_color.a * sat((s - ${slant ? '(0.5 + u_slant.y)' : '0.5'}) * u_k * grow + 0.5) * u_page * smoothstep(u_at, u_at + 0.16, u_rev));
 }`;
 
 /* G-force: rings at 0.5 and 1 g, the dot (u_g: right, down, in g; full scale 1.25), the peak's ring */

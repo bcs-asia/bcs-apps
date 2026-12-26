@@ -119,6 +119,8 @@ FS.anya = (s) => HEAD() + `void main() {
     out4(vec3(0.0), a);
 }`;
 const endOf = (theme) => ENDS[theme] || END;
+/* from when on nothing of the gauges is seen any more, seconds */
+const COVERS = { msport: 0.88, mroad: 0.86, black_unit_01: 0.95, pocket_racer: 0.62, id7_m: 1.0, anya: 1.0 }, coverOf = (theme) => COVERS[theme] || END;
 /* its layer, made by scene.js _build(); not there until the theme has stood for a moment (scene.js _ready) */
 function build(s, fx, theme) {
     fx('end', SMALL, 9, FS[theme](s), { u_bottom: (s.o.bottom || 652) + 9, u_sign: s.o.sign ? 1 : 0, u_line: [0, 0, 0] }, ['end']);
@@ -126,4 +128,4 @@ function build(s, fx, theme) {
 }
 /* over the whole panel, or small again */
 function size(s, full) { const q = full ? FULL : SMALL; s.cr.uniform(s.L.end.ref, 'u_rect', [q.x, q.y, q.w, q.h]); s.cr.set(s.L.end.ref, { x: q.x, y: q.y, w: q.w, h: q.h }); }
-module.exports = { build, size, FS, END, endOf, SMALL, FULL };
+module.exports = { build, size, FS, END, endOf, coverOf, SMALL, FULL };

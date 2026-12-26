@@ -102,7 +102,7 @@ function geometry(c) {
 
 /* ---------- the shaders ---------- */
 /* a still picture: the breath lifts it, more the higher, all of it alike above the axis; layers of light are added to it, nothing else touches its colours */
-const JUMP = 19;        // how high a jump is (u_jump 1), in the canvas's pixels: 12 of the panel's
+const JUMP = 22;        // how high a hop is (u_jump 1), in the canvas's pixels: 14 of the panel's picture. u_jump: the hips, the upper body, the head, the hair
 const VS = (c) => `precision highp float;
 attribute vec3 a_position;
 attribute vec3 a_normal;
@@ -114,11 +114,12 @@ uniform vec3 u_pulse;
 varying vec2 v_t;
 varying float v_l;
 varying float v_y;
-${c.net ? 'uniform vec3 u_move;\nuniform float u_jump;\n' : ''}void main() {
+${c.net ? 'uniform vec3 u_move;\nuniform vec4 u_jump;\n' : ''}void main() {
     vec2 p = a_position.xy; ${c.net ? `float g = a_normal.z, s = sin(g), k = cos(g);
     p += a_color.x * vec2(${c.net.sway[0].toFixed(2)} * (u_move.y * k - u_move.z * s), ${c.net.sway[1].toFixed(2)} * (u_move.z * k + u_move.y * s) - ${c.net.lift.toFixed(2)} * u_pulse.y);
     float a = ${c.net.turn.toFixed(5)} * u_move.x; vec2 q = a_position.xy - vec2(${c.net.neck.map((v) => v.toFixed(1))}); p += a_color.w * vec2(-q.y * a, q.x * a);
-    p.y -= ${JUMP.toFixed(2)} * u_jump * (1.0 - smoothstep(${(c.canvas[1] * 0.55).toFixed(1)}, ${(c.canvas[1] * 0.99).toFixed(1)}, a_position.y));        // (a jump: all of her but the waist, which stays on the frame's line)
+    float w = a_position.x / u_view.z, y = a_position.y / u_view.w, up = mix(u_jump.y, u_jump.x, smoothstep(0.66, 0.96, y)); up = mix(mix(up, u_jump.z, a_color.w), u_jump.w, a_color.x);
+    p.y -= ${JUMP.toFixed(2)} * up * (1.0 - smoothstep(0.86, 0.96, y) * max(1.0 - smoothstep(0.05, 0.20, w), smoothstep(0.72, 0.84, w)));        // (all of her; but at the frame's slanted corners she is cut along it: there she stays)
     ` : ''}p += a_color.yz * u_pulse.x; v_y = a_position.y / u_view.w; v_t = a_texcoord; v_l = a_normal.y > 0.5 ? u_pulse.y : -1.0;
     gl_Position = u_mvp * vec4(p.x - u_view.z * 0.5 + u_view.x, u_view.w * 0.5 - p.y + u_view.y, 0.0, 1.0);
 }`, FS = `precision highp float;
