@@ -17,7 +17,7 @@
  *
  * Its scenery moves unless switched off on the Theme page (model.js racer_motion). The scenery also stops
  * at once for anything urgent (alert()) and while BMW shows something of its own on the panel.
- * The brake lights: u_brake, from data.js now().brake. No brake signal is proven on these cars yet, so it is null there and they stay as the picture has them: never guessed.
+ * The brake lights: u_brake, from data.js now().brake. Since 1.34.0 it is measured from the speed (data.js Braking); where that cannot tell, they stay as the picture has them.
  */
 const zlib = require('zlib');
 const S = require('./shaders'), MS = require('./msport');
@@ -234,6 +234,7 @@ const REV_FS = (q, A) => { const h = A.at.hatch; return HEAD(q, 'rev') + SHEET(A
 uniform float u_red;
 uniform float u_n;
 uniform float u_shift;
+uniform float u_flash;
 void main() {
     SCREEN_PX
     float al = 0.0;
@@ -243,14 +244,13 @@ void main() {
         if (i >= 0.0 && i < ${f1(REV.n)} && x >= 0.0 && x < w && y >= 0.0 && y < ${f1(REV.y1 - REV.y0)}) {
             float lvl = u_rpm * ${f1(REV.per)} - i, mid = (b.x + j * b.y + ${f1(REV.w / 2 - REV.at[0])}) / ${f1(REV.at[1] - REV.at[0])};
             float edge = min(min(x, w - x), min(y, ${f1(REV.y1 - REV.y0)} - y));
-            al = max(step(edge, 6.0), step(floor(x / 6.5) * 6.5, lvl * w - 0.5) * step(0.001, lvl));
+            al = max(step(edge, 6.0), step(floor(x / 6.5) * 6.5, lvl * w - 0.5) * step(0.001, lvl) * (1.0 - u_shift * step(u_flash, 0.5)));        // (past the shift point they blink)
             if (mid >= u_red && al < 0.5) { vec2 z = vec2(${f1(h[0])}, ${f1(h[1])}) + vec2(x, y) * Z; al = step(shade(z), 1.5); }
         }
     } else {
         float t = (m.x - ${f1(REV.at[0])}) / ${f1(REV.at[1] - REV.at[0])} * u_n, k = abs(fract(t + 0.5) - 0.5) / u_n * ${f1(REV.at[1] - REV.at[0])};
         al = step(${f1(REV.line[0])}, m.x) * step(m.x, ${f1(REV.line[1])}) * max(step(137.7, m.y) * step(m.y, 146.2), step(119.0, m.y) * step(m.y, 140.0) * step(k, 4.5));
     }
-    al *= 1.0 + 0.0 * u_shift;
     out4(DARK * lcd(a, 1.0), al * on_(a));
 }`; };
 
@@ -366,6 +366,18 @@ class Ride {
     living() { for (let i = 0; i < this.puffs.length; i += 4) if (this.puffs[i + 3] > 0 && this.t - this.puffs[i + 2] < LIFE) return true; return false; }
 }
 
+/* the page tyres: the car from above and its four tyres, as BCS NAV's, in the display's own greens and coarse pixels (its picture would be mush at this size); u_low: a low tyre solid dark, the others green */
+const TYRES = { x: 290, y: 289, w: 75, h: 165 };
+const TYRES_FS = (q) => HEAD(q, 'left') + `uniform vec4 u_low;
+uniform float u_page;
+void main() {
+    SCREEN_PX
+    vec2 g = floor(v_uv * vec2(15.0, 33.0)); float x = abs(g.x - 7.0), y = g.y, a_ = 0.0; vec3 k = DARK;
+    float cut = y < 2.0 || y > 30.0 ? 3.0 : y < 3.0 || y > 29.0 ? 4.0 : 5.0;
+    if (x <= cut && y >= 1.0 && y <= 31.0) { a_ = 1.0; k = x >= cut || y == 1.0 || y == 31.0 ? DARK : (y > 9.5 && y < 13.5 && x < 4.0) || (y > 23.5 && y < 26.5 && x < 4.0) ? DARK : vec3(0.780, 0.957, 0.224); if (x == 4.0 && y > 14.0 && y < 23.0) k = vec3(0.330, 0.520, 0.070); }
+    else if (x >= 6.0 && ((y > 4.5 && y < 11.5) || (y > 21.5 && y < 28.5))) { vec2 l = y < 16.0 ? u_low.xy : u_low.zw; a_ = 1.0; k = mix(vec3(0.400, 0.600, 0.070), DARK, g.x < 7.0 ? l.x : l.y); }
+    out4(k * lcd(a, 1.0), a_ * u_page * on_(a));
+}`;
 /* ---------- made by scene.js _build() ---------- */
 const screenOf = (s) => (s.o.bench ? s.o.bench.screen : SCREEN), artOf = (s) => (s.o.bench ? s.o.bench.art : FILES.art());
 /* what the theme cannot be without: one of these not drawn, and BMW's own cluster comes back (scene.js broken()) */
@@ -388,7 +400,8 @@ function build(s, S_, fx, text) {
     { const r = box(CAR.x - CAR.dx, CAR.y - CAR.dy, 304 + 2 * CAR.dx, 200 + 2 * CAR.dy); r.h = Math.min(r.h, Y(ROAD.y1) - r.y); road(sheet(fx('car', r, 3, CAR_FS(q, A), { u_brake: 0 }))); }
     cr.link(fx('smoke', box(CLOUD.x, CLOUD.y, CLOUD.w, CLOUD.h), 4, SMOKE_FS(q), {}), 'u_clock', s.V.clock.ref); cr.uniform(s.L.smoke.ref, 'u_s', new Array(PUFFS * 4).fill(0), { type: 'vec4' }); s.L.smoke.off = true;
     const n = s.max / 1000, red = Math.round(s.o.redline / s.max * 10000) / 10000;
-    sheet(fx('tach', box(56, 8, 1944, 140, 'rev'), 3, REV_FS(q, A), { u_red: red, u_n: n, u_shift: 0 }, ['rpm']));
+    sheet(fx('tach', box(56, 8, 1944, 140, 'rev'), 3, REV_FS(q, A), { u_red: red, u_n: n, u_shift: 0 }, ['rpm'])); cr.link(s.L.tach.ref, 'u_flash', s.V.flash.ref);
+    if (!bench) { const F = require('./shiftfx'); F.add(s, fx, 'shift', F.POCKET, 4, F.POCKET_FS); }
     sheet(fx('fuel', box(70, 216, 442, 146, 'left'), 3, FUEL_FS(q, A), { u_fill: -1 }, ['page'], 'empty'));
     // the writing: each where the picture has it. (x: its left, its middle, or its right end)
     const F = fonts(s), line = (name, font, x, y, w, align, color, g, o) => { const { X, Y, z } = at(g), f = F[font], h = f.lineHeight, gap = Math.round({ pkbig: 19, pkgear: 13, pkfoot: 11, pkbar: 11, pkrange: 6, pkunit: 6, pkslim: 7 }[font] * z), W = Math.round(w * z), x0 = align === 'left' ? X(x) : align === 'right' ? X(x) - W + gap : X(x) - Math.round((W - gap) / 2);
@@ -397,7 +410,11 @@ function build(s, S_, fx, text) {
         s.group('figs', 'pkrev', r, ink, parts, { n: 12, at: 0.45, size: f.lineHeight }); for (let i = 0; i <= n; i++) s._say('n' + i, i); }
     line('speed', 'pkbig', 1224, 206, 600, 'right', ink, 'num', { n: 4 }); line('unit', 'pkunit', 1262, 324, 200, 'left', ink, 'num', { n: 4 });
     line('range', 'pkrange', 370, 318, 300, 'center', ink, 'left', { page: 'empty' });
-    line('p_a', 'pkfoot', 290, 244, 440, 'center', ink, 'left', { page: 'trip power temps tyres g' }); line('p_b', 'pkfoot', 290, 318, 440, 'center', ink, 'left', { page: 'trip power temps tyres g' });
+    line('p_a', 'pkfoot', 290, 244, 440, 'center', ink, 'left', { page: 'trip power temps g' }); line('p_b', 'pkfoot', 290, 318, 440, 'center', ink, 'left', { page: 'trip power temps g' });
+    if (s.pages.indexOf('tyres') >= 0) {
+        fx('ty_car', box(TYRES.x - TYRES.w / 2, TYRES.y - TYRES.h / 2, TYRES.w, TYRES.h, 'left'), 3, TYRES_FS(q), { u_low: [0, 0, 0, 0] }, ['page'], 'tyres');
+        [0, 1, 2, 3].forEach((i) => line('ty' + i, 'pkfoot', TYRES.x + (i % 2 ? 118 : -118), i > 1 ? 318 : 244, 180, 'center', ink, 'left', { page: 'tyres' }));
+    }
     line('gear', 'pkgear', 1799.6, 219, 340, 'center', ink, 'right', { n: 4 }); line('mode', 'pkfoot', 1803, 341, 300, 'center', lime, 'right'); line('mode2', 'pkslim', 1803, 341, 300, 'center', lime, 'right');
     // (at the foot: the trip between BMW's lamps and its gear window; clock and temperature a little in from the edges)
     { const e = bench ? 0 : 60; line('clock', 'pkbar', 49.5 + e, 714, 260, 'left', lime); line('trip', 'pkbar', 1025.5, 714, bench ? 760 : 548, 'center', lime); line('temp', 'pkbar', 2001 - e, 714, 300, 'right', lime); }
@@ -414,7 +431,6 @@ const whole = (v) => (no(v) ? '--' : String(Math.round(v)));
 function pageText(page, d) {
     if (page === 'power') return [whole(d.power) + ' ' + String(d.powerUnit || '').toUpperCase(), whole(d.nm) + ' NM'];
     if (page === 'temps') return ['OIL ' + whole(d.oil) + (d.tempUnit || ''), 'H2O ' + whole(d.coolant) + (d.tempUnit || '')];
-    if (page === 'tyres') { const l = d.tyres || [], p = (i) => (l[i] && l[i][0]) || '--', low = l.some((t) => t && t[2]) ? ' LOW' : ''; return ['F ' + p(0) + ' ' + p(1) + (l[0] && (l[0][2] || l[1][2]) ? low : ''), 'R ' + p(2) + ' ' + p(3) + (l[2] && (l[2][2] || l[3][2]) ? low : '')]; }
     if (page === 'g') return ['LAT ' + (d.gOk ? Math.abs(d.gLat).toFixed(2) : '--'), 'LON ' + (d.gOk ? Math.abs(d.gLong).toFixed(2) : '--')];
     return [d.use ? d.use[0] + ' ' + String(d.use[1]).replace(/ ?km$/, '').toUpperCase() : 'AVG --', whole(d.trip) + ' ' + (d.farUnit || 'km')];
 }
@@ -424,11 +440,14 @@ const openText = (d) => { const o = d.doors || []; return o[0] || o[1] || o[2] |
 function draw(s, d) {
     s._say('speed', no(d.speed) ? '--' : d.speed); s._say('unit', d.speedUnit); s._say('gear', d.gear || '-'); { const m = modeText(d), slim = m.length > 5; s._say('mode', slim ? '' : m); s._say('mode2', slim ? m : ''); }
     s._uni('fuel', 'u_fill', no(d.fuel) ? -1 : Math.round(clamp(d.fuel, 0, 1) * FUEL.n)); s._say('range', whole(d.range) + (d.range >= 1000 ? '' : ' ') + (d.farUnit || 'km'));
-    if (s.page !== 'empty') { const t = pageText(s.page, d); s._say('p_a', t[0]); s._say('p_b', t[1]); }
-    s._say('clock', d.clock || '--:--'); s._say('trip', openText(d) || 'TRIP  \u00a0' + (no(d.way) ? '--' : d.way) + ' ' + (d.farUnit || 'km')); s._say('temp', tempText(d));
-    s._uni('car', 'u_brake', d.brake === true ? 1 : 0);
+    if (s.page === 'tyres') { const l = d.tyres || []; s._uni('ty_car', 'u_low', [0, 1, 2, 3].map((i) => (l[i] && l[i][2] ? 1 : 0))); [0, 1, 2, 3].forEach((i) => s._say('ty' + i, (l[i] && l[i][0]) || '--')); }
+    else if (s.page !== 'empty') { const t = pageText(s.page, d); s._say('p_a', t[0]); s._say('p_b', t[1]); }
+    s._say('clock', d.clock || '--:--'); s._say('trip', openText(d) || (s.page === 'tyres' && (d.tyres || []).some((q) => q && q[2]) ? 'TYRE LOW' : '') || 'TRIP  \u00a0' + (no(d.way) ? '--' : d.way) + ' ' + (d.farUnit || 'km')); s._say('temp', tempText(d));
+    brake(s, d.brake);
     s._uni('end', 'u_line', [1, 1, 1]);        // (its shutdown: the bar at the foot goes dark with the rest)
     s.ride.poke();
 }
+/* the brake lights, in the moment the speed says so (main.js onSpeed) */
+function brake(s, on) { s._uni('car', 'u_brake', on === true ? 1 : 0); }
 const AFTER = { gone: [1.9, 2.0], slow: 1 };
-module.exports = { START, AFTER, PAGES, NEED, build, draw, place, fit: (r) => r, left: () => ({ x: 880, y: 300, w: 160, h: 96 }), FIT, SOFT, FONTS, fonts, SCREEN, SIGN: MS.SIGN, LAMPS: MS.LAMPS, GEAR: MS.GEAR, LINE: MS.LINE, Ride, alert, pace, revKmh, modeText, tempText, pageText, PUFFS, LIFE, LAP, REV, FUEL };
+module.exports = { START, AFTER, PAGES, NEED, build, draw, brake, place, fit: (r) => r, left: () => ({ x: 880, y: 300, w: 160, h: 96 }), FIT, SOFT, FONTS, fonts, SCREEN, SIGN: MS.SIGN, LAMPS: MS.LAMPS, GEAR: MS.GEAR, LINE: MS.LINE, Ride, alert, pace, revKmh, modeText, tempText, pageText, PUFFS, LIFE, LAP, REV, FUEL };

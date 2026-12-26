@@ -14,6 +14,8 @@ const FILE = process.env.BCS_SOMEIP_DB || '/etc/oap/someip/someip-interfaces.jso
 const BEST = /beltcontact|seatbeltreminder/i, BELT = /belt|buckle|gurt|anschnall|sitzbeleg|seat_?occup|occupying/i, NOT = /conveyor|timing_?belt|heat|massage|lordos/i;
 /* and the turbo's pressure (1.13.2), for M SPORT's page of gauges: no signal of it is known either */
 const BOOST = /boost|ladedruck|ladeluft|charge_?(air|pressure)|chargingpressure|turbo|aufladung/i;
+/* and the brake's pedal or lamps (1.34.0), for POCKET RACER's brake lights: which signal it is, is not known */
+const BRAKE = /brak(e|ing)|brems|stop_?(lamp|light)|pedal/i;
 const POLL_MS = 1000, WAIT_MS = 4000, IFACES = 8, FIELDS = 6, CUT = 230;
 
 /* the catalogue -> [{ iface, cfg, inst, fields: [names], best }], the likeliest first */
@@ -55,7 +57,8 @@ class BeltsLive {
     constructor(o) { this.o = o; this.log = o.log; this.rows = []; this.say = ''; this.on = false; this.open = []; this.run = 0; this.timer = null; }
     _changed() { if (this.o.changed) this.o.changed(); }
 
-    start() {
+    /* what: 'brake', or left out: belts and turbo */
+    start(what) {
         this.stop();
         const run = ++this.run; this.on = true; this.rows = []; this.say = 'Reading the list of signals...';
         let someip = this.o.someip; if (!someip) try { someip = require('someip'); } catch (e) { someip = null; }
@@ -64,10 +67,10 @@ class BeltsLive {
             if (e || st.size > MAX) { end('the list of signals cannot be read: ' + (e ? e.code : st.size)); return; }
             fs.readFile(file, 'utf8', (e2, t) => {
                 if (run !== this.run) return;
-                let l; try { const db = JSON.parse(t), b = choose(db), have = b.map((q) => q.iface); l = b.concat(choose(db, BOOST).filter((q) => have.indexOf(q.iface) < 0).slice(0, 3)); } catch (x) { end('the list of signals is not understood: ' + (x && x.message)); return; }
-                if (!l.length) { end('no signal of this car has a belt or a turbo in it'); return; }
+                let l; try { const db = JSON.parse(t), b = what === 'brake' ? choose(db, BRAKE) : choose(db), have = b.map((q) => q.iface); l = what === 'brake' ? b : b.concat(choose(db, BOOST).filter((q) => have.indexOf(q.iface) < 0).slice(0, 3)); } catch (x) { end('the list of signals is not understood: ' + (x && x.message)); return; }
+                if (!l.length) { end(what === 'brake' ? 'no signal of this car has a brake or a pedal in it' : 'no signal of this car has a belt or a turbo in it'); return; }
                 if (!someip) { end('the car\'s signals cannot be reached from here'); return; }
-                end(l.reduce((n, q) => n + q.fields.length, 0) + ' signals of belts and turbo. Open and close the belt: what changes moves to the top');
+                end(l.reduce((n, q) => n + q.fields.length, 0) + (what === 'brake' ? ' signals of brakes and pedals. Standing: press and release the brake three times: what changes moves to the top' : ' signals of belts and turbo. Open and close the belt: what changes moves to the top'));
                 this._all(run, someip, l);
             });
         });
@@ -120,4 +123,4 @@ class BeltsLive {
     _shut(x) { try { const p = x.shutdown && x.shutdown(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* gone */ } }
     stop() { this.run++; this.on = false; clearInterval(this.timer); this.timer = null; this.open.forEach((o) => this._shut(o.x)); this.open = []; }
 }
-module.exports = { BeltsLive, BOOST, choose, words };
+module.exports = { BeltsLive, BOOST, BRAKE, choose, words };

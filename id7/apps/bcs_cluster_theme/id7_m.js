@@ -18,7 +18,7 @@
  * The words: English or Chinese (WORDS), by the car's own language or as set.
  */
 const zlib = require('zlib');
-const S = require('./shaders'), MS = require('./msport');
+const S = require('./shaders'), MS = require('./msport'), SF = require('./shiftfx');
 const SIGN = MS.SIGN, LAMPS = MS.LAMPS, GEAR = MS.GEAR, LINE = MS.LINE;
 const W = 1983, H = 793, K = 1, FIT = { k: K, x: (1920 - W * K) / 2, y: 2 }, SOFT = 0.9, FOOT = 22;       // (FOOT: the line at the foot, so much lower still: where BMW's own stood)
 let whole = false;             // the PC's test picture (o.bench): 1983 x 793, pixel for pixel
@@ -153,6 +153,29 @@ void main() {
     ov(c, a, mix(vec3(0.985, 0.015, 0.045), vec3(1.0, 0.20, 0.17), u_shift), aa(max(in_, max(top - y, y - low))));
     float s = smoothstep(0.55, 0.85, u_rev); out4(c * s, a * s);
 }`;
+/* the shift point (1.36.0, the owner's word: "the 2 gauges in the middle will glow and shine"): each rail lights up from its foot to the needle, the brighter the nearer, light blue, blue, red, arrows running up inside it, its
+ * two edges as neon and light round it; from the shift point on (u_to) all of it red, beating with u_flash, and a white shine runs up it again and again (u_shine, shift()). Over the needle's box, under the marks and figures */
+const SHINE = HEAD + `uniform float u_side;
+uniform float u_rpm;
+uniform float u_from;
+uniform float u_to;
+uniform float u_flash;
+uniform float u_shine;
+void main() {
+    if (u_rpm < u_from) { gl_FragColor = vec4(0.0); return; }
+    ${P}    ${FLIP}    float dT = ${at('thin')}, dI = ${at('inn')}, y = p.y, in_ = max(max(-dT, dI), max(122.0 - y, y - 589.0)); if (in_ > 60.0) { gl_FragColor = vec4(0.0); return; }
+    float full = step(u_to, u_rpm), lvl = sat((u_rpm - u_from) / max(u_to - u_from, 0.001)), h = sat((589.0 - y) / 467.0), wide = sat(dT / max(dT - dI, 1.0));
+    float t = u_rpm, at_ = ${Y.slice(1).reduceRight((s, c) => '(' + f1(c) + ' + t * ' + s + ')', '0.0').replace(/^/, f1(Y[0]) + ' + t * ')}, lit = mix(smoothstep(-5.0, 3.0, y - at_) * smoothstep(0.0, 0.22, lvl) * mix(0.55, 1.0, lvl), 1.0, full), beat = mix(1.0, mix(0.50, 1.0, u_flash), full), run = full * exp(-pow((h - (u_shine * 1.5 - 0.25)) / 0.085, 2.0)), tip = (1.0 - full) * exp(-abs(y - at_) / 13.0) * lvl;
+    vec3 k = mix(mix(vec3(0.24, 0.70, 1.0), vec3(0.06, 0.26, 1.0), sat(h * 2.4)), vec3(1.0, 0.04, 0.10), smoothstep(0.42, 0.80, h)); k = mix(k, vec3(1.0, 0.03, 0.05), full);
+    // the arrows inside: up in the middle, moving with the revs and with the shine
+    float v = fract((y + 30.0 * (0.5 - abs(wide - 0.5)) + 300.0 * lvl + 90.0 * u_shine) / 30.0), bar = smoothstep(0.10, 0.20, v) * smoothstep(0.62, 0.50, v), body = aa(in_);
+    float e = min(abs(dT - 1.0), abs(dI + 1.0)) + max(0.0, max(122.0 - y, y - 589.0)), neon = exp(-max(e - 1.4, 0.0) / 3.2), out_ = (1.0 - body) * exp(-max(in_, 0.0) / mix(9.0, 15.0, full)) * sat((60.0 - in_) / 20.0);
+    float glow = body * (0.20 + 0.48 * bar + 0.30 * neon) + (1.0 - body) * out_ * mix(0.42, 0.72, full); c = k * glow * beat * lit; a = body * (0.20 + 0.45 * bar) * lit * beat + (1.0 - body) * 0.2 * out_ * lit;
+    c += mix(k, vec3(1.0), 0.72) * neon * (0.55 * body + 0.35 * out_) * beat * lit;                       // (the neon edges)
+    c += (vec3(1.0, 0.86, 0.80) * (0.55 * body + 0.45 * neon * body) + vec3(1.0, 0.30, 0.22) * out_ * 0.8) * run + mix(k, vec3(1.0), 0.6) * (0.7 * body + 0.35 * out_) * tip;
+    c = min(c, vec3(1.0)); vec2 m = min(v_uv, 1.0 - v_uv) * u_rect.zw; float up = smoothstep(0.6, 0.9, u_rev) * smoothstep(0.0, 34.0, min(m.x, m.y)); out4(c * up, max(a, 0.0) * up);
+}`;
+const SHINE_AT = { L: { x: 480, y: 60, w: 312, h: 582 }, R: { x: 1191, y: 60, w: 313, h: 582 } }, SHINE_MS = 480;
 const NEEDLE_AT = { L: { x: 552, y: 100, w: 172, h: 492 }, R: { x: 1258, y: 100, w: 174, h: 492 } };
 
 /* ---------- the two small gauges ---------- */
@@ -370,6 +393,7 @@ const WORDS = {
 const wordsOf = (lang) => WORDS[/^zh/i.test(String(lang || '')) ? 'zh' : 'en'];
 
 /* ---------- made by scene.js _build() ---------- */
+const TY = require('./tyres');
 const FONT = { idbig: { line: 96, cap: 70 } }, FONTS = ['idbig', 'idnum', 'idtext', 'text'];
 const WHITE = [1, 1, 1], PALE = [0.90, 0.89, 0.90], DIM = [0.80, 0.79, 0.80], ASH = [0.62, 0.61, 0.62];
 /* where a glyph's ink begins and ends in its place in the font's picture: left, right, top, bottom, to a part of a pixel */
@@ -419,6 +443,7 @@ function build(s, S_, fx, text) {
     ['L', 'R'].forEach((k, i) => {
         cr.uniform(fx('rail' + k, RAIL_AT[k], 5, RAIL, { u_side: i, u_red: zone[0], u_yel: zone[1], u_shift: 0 }), 'u_t', marks, { type: 'vec4' });
         fx(i ? 'tachR' : 'tach', NEEDLE_AT[k], 4, NEEDLE, { u_side: i, u_shift: 0 }, ['rpm']);
+        if (!bench) { const nm = i ? 'shiftR' : 'shift'; SF.add(s, fx, nm, SHINE_AT[k], 4, SHINE); s._uni(nm, 'u_side', i); cr.link(s.L[nm].ref, 'u_shine', s.V.shine.ref); }
         const parts = {}, box = (x, y) => ['8', x - 17.2, x + 17.2, y - 14.2, y + 14.2, 'center'];
         for (let v = 0; v <= n; v += 2) { const f = v / n * 4; parts['n' + k + v] = box(along(FIG[k], f), along(FIG.y, f)); }
         w('num' + k, 'idbig', i ? { L: 0, R: [1216, 96, 140, 512] }.R : [626, 96, 142, 512], WHITE, parts, { at: 0.55 });
@@ -466,6 +491,7 @@ function pages(s, S_, fx, text, w) {
     s.xUnit = w('x_units', 'idtext', [1540, 242, 240, 234], PALE, { x_u0: ['km', 1623.5, 1660.2, 251.2, 274.7], x_u1: ['km', 1702.3, 1739.3, 395.8, 419.4], x_u2: ['km/h', 1670.5, 1732.6, 441.9, 465.5] }, { page: LIST, n: 40 });
     fx('x_ic', { x: 1534, y: 400, w: 42, h: 72 }, 5, SIGN_FS, { u_kind: 3, u_mark: 1, u_at: [0, 0] }, ['page'], 'trip');
     fx('g_meter', { x: 1460, y: 316, w: 136, h: 136 }, 5, S_.GMETER, { u_peak: 0, u_accent: [0.93, 0.93, 0.95], u_hot: [0.985, 0.05, 0.10] }, ['g', 'page'], 'g');
+    if (s.pages.indexOf('tyres') >= 0) TY.build(s, fx, { x: 1592, y: 426, k: 1, num: ['idnum', 70 / 96], txt: ['idtext', 26.2 / 44], ink: WHITE, o: { slant: 0.0001, own: true } });
     // BCS NAV's phone map in the side, its turn card and arrival time at the head
     fx('mask', { x: POD.x - 4, y: POD.y - 4, w: POD.w + 8, h: POD.h + 8 }, 1, MASK, {}, ['none'], 'nav');
     s.cardAsset = cr.asset({ target: 'panel', w: s.CARD.w, h: s.CARD.h, sampling: 'bilinear' }); s.later('nav', s.cardAsset, () => Buffer.alloc(s.CARD.w * s.CARD.h * 4));
@@ -518,8 +544,8 @@ function draw(s, d) {
         to('x_u0', end('x_total', 1528.9) + 10.2); to('x_u1', end('x_trip', 1601.5) + 10.8); to('x_u2', end('x_avg', 1599.6) + 8.6);
         return;
     }
-    const q = L[s.page], v = (x) => (no(x) ? '--' : String(typeof x === 'number' ? Math.round(x) : x)), G = s.page === 'g', tyres = s.page === 'tyres' ? d.tyres || [[], [], [], []] : null, row = (i) => q[i + 1] + (tyres ? (tyres[i][2] ? '  LOW' : tyres[i][1] ? '  ' + tyres[i][1] : '') : ''), num = (x) => (d.gOk ? Math.abs(x).toFixed(2) : '--');
-    const vals = G ? [num(Math.hypot(d.gLat, d.gLong)), num(d.gLat), num(d.gLong), d.peak ? d.peak.toFixed(2) : '--'] : s.page === 'power' ? [d.power, d.nm, d.powerPeak, d.nmPeak].map(v) : s.page === 'tyres' ? tyres.map((t) => t[0] || '--') : [v(d.oil), v(d.coolant), v(d.gearbox), no(d.outside) ? '--' : d.outside];
+    const q = L[s.page], v = (x) => (no(x) ? '--' : String(typeof x === 'number' ? Math.round(x) : x)), G = s.page === 'g', tyres = s.page === 'tyres', row = (i) => (tyres ? '' : q[i + 1]), num = (x) => (d.gOk ? Math.abs(x).toFixed(2) : '--');
+    const vals = G ? [num(Math.hypot(d.gLat, d.gLong)), num(d.gLat), num(d.gLong), d.peak ? d.peak.toFixed(2) : '--'] : s.page === 'power' ? [d.power, d.nm, d.powerPeak, d.nmPeak].map(v) : tyres ? ['', '', '', ''] : [v(d.oil), v(d.coolant), v(d.gearbox), no(d.outside) ? '--' : d.outside];
     s._uni('g_meter', 'u_peak', Math.round((d.peak || 0) * 100) / 100);
     // (beside the G-force's dial the names stand further right, their figures too)
     if (s.rowsAt !== G) {
@@ -527,9 +553,13 @@ function draw(s, d) {
         ['r0', 'r1', 'r2', 'r3'].forEach((k) => { s.G[k].parts[k][0] = r3(((G ? 1605 : 1490) - 1456) / n.wide); }); ['g_now', 'g_lat', 'g_long', 'g_peak'].forEach((k) => { s.G[k].parts[k][0] = r3(s.xRight + (G ? 18 : 0) / f.wide); }); s._sayAll(s.G.r0); s._sayAll(s.G.g_now);
     }
     say({ x_tl: q[0] + (s.page === 'temps' ? ' ' + d.tempUnit : s.page === 'power' ? ' ' + d.powerUnit + ' / Nm' : tyres && d.tyreUnit ? ' ' + d.tyreUnit : ''), g_now: vals[0], g_lat: vals[1], g_long: vals[2], g_peak: vals[3] , r0: row(0), r1: row(1), r2: row(2), r3: row(3) });
+    if (tyres) TY.draw(s, d);
 }
-/* the shift point: the zone and both needles brighter, steady: nothing flashes. (scene.js does the left needle itself) */
-const shift = (s, on) => ['tachR', 'railL', 'railR'].forEach((k) => s._uni(k, 'u_shift', on ? 1 : 0));
+/* the shift point: the zone and both needles brighter, the rails glow, and the shine runs up them again and again. (scene.js does the left needle itself) */
+function shift(s, on) {
+    ['tachR', 'railL', 'railR'].forEach((k) => s._uni(k, 'u_shift', on ? 1 : 0)); clearInterval(s.shiner); s.timers.delete(s.shiner); s.shiner = null; if (!on || !s.V.shine) return;
+    const run = () => { if (s.state === 'shown') s._play(s.V.shine, '0:0 ' + (SHINE_MS - 40) + ':1', 'linear'); }; run(); s.shiner = setInterval(run, SHINE_MS); s.timers.add(s.shiner);
+}
 /* for stop.js, between its own HEAD and FOOT: dark comes down both rails behind a white and red edge, in from the sides to the middle; the line under the gear is left, draws together and goes out */
 const STOP_FS = `void main() {
     if (u_end <= 0.0) { gl_FragColor = vec4(0.0); return; }
@@ -544,4 +574,4 @@ const NEED = ['ground', 'art', 'railL', 'railR', 'tach', 'tachR', 'numL', 'numR'
 const AFTER = { gone: [7.40, 7.70], slow: 1 };
 /* the M start animation, black instead of blue (start.js) */
 const START = require('./start').DARK;
-module.exports = { START, AFTER, NEED, STOP_FS, FADES: true, build, draw, shift, place, left, scaleOf, FIT, SOFT, FONTS, FONT, BAKED, TEX, SHEET, FACET, HEAD, WORDS, wordsOf, POD, EDGE, AXIS, edge, yAt, atY, levelAt, inkOf, SIGN, LINE, GEAR, LAMPS, FOOT, W, H, ALBUM, part };
+module.exports = { START, AFTER, NEED, VALUES: ['shine'], SHINE, SHINE_MS, STOP_FS, FADES: true, build, draw, shift, place, left, scaleOf, FIT, SOFT, FONTS, FONT, BAKED, TEX, SHEET, FACET, HEAD, WORDS, wordsOf, POD, EDGE, AXIS, edge, yAt, atY, levelAt, inkOf, SIGN, LINE, GEAR, LAMPS, FOOT, W, H, ALBUM, part };

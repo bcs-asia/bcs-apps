@@ -26,7 +26,7 @@ const { StoreLock } = require('./store_lock');
 const { License, CONTACT } = require('./license');
 const QR = require('./kit/qr');
 const W8 = require('./welcome');
-const { BeltsLive } = require('./belts_live');
+const { BeltsLive } = require('./belts_live'), { RevTest } = require('./rev_test');
 const DOOR_NAMES = require('./car').NAMES;
 const path = require('path');
 
@@ -35,7 +35,7 @@ const APP_VERSION = String(mgu.SPEC.version).split('-')[0];
 const LOGO_PID = 2, SHOT_PID = 10, HUD_PID = 11;
 const LIT = { literal: true }, LITB = { literal: true, font: 'bold' };
 const C = { bg: '#0f0f0f', box: '#1b1b1b', pill: '#262626', text: '#f1f1f1', dim: '#9a9a9a', faint: '#6a6a6a', red: '#d54527', blue: '#136bad', amber: '#ffb020', green: '#39d353' };
-const TICK_MS = 200, WAKE_HOLD_MS = 500, ASK_MS = 400, ASK_FOR_MS = 15000, RPM_EVERY = 16, G_EVERY = 40, HUD_WAIT_MS = 8000, STOP = require('./stop'), FIRST_MAX_MS = 15000, DARK_MS = 8000, AGAIN_MS = 25000, ENGINE_MS = 6000, LICENSE_MS = 10000, WARM_MS = 400, DRAWN_MS = 90;      // DARK_MS: black over BMW's own closing at most
+const TICK_MS = 200, WAKE_HOLD_MS = 500, ASK_MS = 400, ASK_FOR_MS = 15000, RPM_EVERY = 16, G_EVERY = 40, HUD_WAIT_MS = 8000, STOP = require('./stop'), FIRST_MAX_MS = 15000, DARK_MS = 8000, AGAIN_MS = 25000, ENGINE_MS = 6000, DOWN_MS = 600000, LICENSE_MS = 10000, WARM_MS = 400, DRAWN_MS = 90;      // DARK_MS: black over BMW's own closing at most
 
 process.on('uncaughtException', (e) => { try { mgu.log.error('uncaught', e); } catch (x) { /* nothing left */ } });
 
@@ -65,7 +65,8 @@ mgu.run({
         const guard = (fn) => (a) => { try { fn(a); } catch (e) { log.error('cluster', e); } };
         /* waking (welcome.js): hi: shown before the speed is read (model.js welcome()) */
         const wake = new W8.Wake(), diary = new W8.Diary(path.join(ctx.dataDir, 'wakes.json'), log), power = new W8.Power(path.join(ctx.dataDir, 'power.json'), log), presses = new W8.Presses();
-        let hi = false, holdTill = 0, askAt = 0, tried = false, bcStop = false, off = false, offAt = 0, firstAt = 0;      // off: BMW's cluster shuts down, or is dark; firstAt: since when the start waits for the gear
+        let still_ = false;        // still_: switched off, shown until BMW's cluster closes
+        let hi = false, holdTill = 0, askAt = 0, tried = false, bcStop = false, off = false, offAt = 0, down = false, firstAt = 0;      // off: BMW's cluster shuts down, or is dark; firstAt: since when the start waits for the gear
         const wakeHead = (what) => new Date(Date.now() + (car.ahead || 0)).toISOString().slice(11, 16) + ' ' + what;
         const NAMES = { statusCarSpeed2: 'SPEED', statusGearboxDrive: 'gear', powerStateDetailed: 'power state', statusEngineSpeed2: 'rpm', statusFESVehicleDynamicSwitchHMI: 'mode', statusKombiSelection: 'BC' };
         const EACH = ['powerStateDetailed', 'statusGearboxDrive', 'statusKombiSelection'];
@@ -76,6 +77,10 @@ mgu.run({
             tried = on; settings.set('welcome_try', on ? (Number(settings.get('welcome_try')) || 0) + 1 : 0);
         }
         if (s.welcome && Number(settings.get('welcome_try')) >= M.WELCOME_TRIES) noWelcome('it did not get to the gauges ' + M.WELCOME_TRIES + ' times');
+        /* PRESS TO REV (rev_test.js): only what our gauges draw. d stays the car's own for every decision */
+        const revs = (v) => { if (scene) scene.rpm(v); if (hud) hud.rpm(v); };
+        const rev = new RevTest({ now: () => [car.now(units()), !!scene && scene.state === 'shown'], redline: () => s.redline, put: revs, done: () => { revs(car.now(units()).rpm); touch(); } });
+        const drawn = (d) => (rev.on ? Object.assign({}, d, { rpm: Math.round(rev.v) }) : d);
         car = new CarData({
             onHeard: (k, v) => { if (k === 'powerStateDetailed') powered(v); if (diary.open) diary.note(NAMES[k] || k.replace(/^status/, ''), k === 'statusGearboxDrive' && v ? v.statusActualStageDrive : v, EACH.indexOf(k) >= 0); },
             onCondition: guard((v) => condition(v)),
@@ -84,18 +89,18 @@ mgu.run({
                 if (!scene) return;
                 // a theme for standing only goes the moment the car says it rolls, not at the next tick
                 if (car.kmh >= 0.8 && dec.show && (T.THEMES[scene.o.theme] || {}).parked) { tick(); return; }
-                const n = car.now(units()); scene.speed(n.speed, n.speedNow);
+                const n = car.now(units()); scene.speed(n.speed, n.speedNow, n.brake);
             }),
             onRpm: guard(() => {
-                if (!(scene || hud) || rpmTimer) return;
-                const go = () => { rpmTimer = null; rpmAt = Date.now(); if (scene) scene.rpm(car.rpm); if (hud) hud.rpm(car.rpm); };
+                if (!(scene || hud) || rpmTimer || rev.on) return;
+                const go = () => { rpmTimer = null; rpmAt = Date.now(); if (rev.on) return; if (scene) scene.rpm(car.rpm); if (hud) hud.rpm(car.rpm); };
                 const wait = RPM_EVERY - (Date.now() - rpmAt);
                 if (wait <= 0) go(); else rpmTimer = setTimeout(guard(go), wait);
             }),
             // the gear the moment it changes, not at the next tick
             onGear: guard(() => { if (scene && ['shown', 'start', 'intro', 'arming'].indexOf(scene.state) >= 0) tick(); }),
             // a door the moment it opens
-            onDoors: guard(() => { log.info('doors: ' + JSON.stringify(car.doorsRaw).slice(0, 600)); if (scene && ['shown', 'intro'].indexOf(scene.state) >= 0) tick(); if (tab === 'seats') kick(); }),
+            onDoors: guard(() => { leaves(); log.info('doors: ' + JSON.stringify(car.doorsRaw).slice(0, 600)); if (scene && ['shown', 'intro'].indexOf(scene.state) >= 0) tick(); if (tab === 'seats') kick(); }),
             onBelts: guard(() => { log.info('belts: ' + JSON.stringify(car.beltsRaw).slice(0, 700) + ' seats: ' + JSON.stringify(car.seatsRaw).slice(0, 700)); if (scene && ['shown', 'intro'].indexOf(scene.state) >= 0) tick(); if (tab === 'seats') kick(); }),
             // the dot goes where the body is pushed: braking forward (up), a left bend to the right
             onG: guard(() => { const t = Date.now(); if (!scene || t - gAt < G_EVERY) return; gAt = t; scene.g(s.g_flip ? -car.gLat : car.gLat, car.gLong); }),
@@ -113,13 +118,18 @@ mgu.run({
         let cond = null, startedAt = -1e9;
         const heardAs = (v) => { const d = car.now(units()); power.hear(v, new Date(Date.now() + (car.ahead || 0)).toISOString().slice(5, 19).replace('T', ' '), (d.gear || 'gear ?') + (d.rpm > 0 ? ', engine on' : '') + (d.fresh ? '' : ', no speed')); };
         const powered = (v) => heardAs(v);
+        /* BMW's cluster closes now: ours with it, with its shutdown animation */
+        const closed = (why) => { log.info('BMW\'s cluster closes: ' + why); off = true; offAt = W8.run(); down = false; setTimeout(tick, 0); };
+        const leaves = () => { if (down && car.doors && car.doors[0]) closed('the driver\'s door'); };
         function condition(v) {
             const n = W8.conditionOf(v), was = cond; if (n === null || n === was) return;
             cond = n; heardAs('car=' + W8.short(v.statusConditionVehicle));
             const what = W8.kombi(was, n), d = car.now(units());
-            if (what === 'close' && !(d.fresh && d.moving)) { off = true; offAt = W8.run(); }
+            // (1.35.0, the owner's word: BMW's cluster stays on with the engine off, until the driver's door opens; so does ours. Nobody in it any more: the same. No door ever heard: at once, as before)
+            if (what === 'close' && !(d.fresh && d.moving)) { offAt = W8.run(); if (n > 3 && car.doors) down = true; else closed(n > 3 ? 'switched off' : 'nobody in it'); }
+            else if (down && n <= 3) closed('nobody in it');
             if (what === 'open' || what === 'enter') {
-                off = false;
+                off = down = false;
                 const up = scene && ['start', 'intro', 'shown', 'arming'].indexOf(scene.state) >= 0;
                 if (!up) startDue = true; else if (s.start_anim && scene.state === 'shown' && W8.run() - startedAt > AGAIN_MS && d.gear === 'P' && !d.moving) scene.replay();
             }
@@ -148,7 +158,7 @@ mgu.run({
         function tickHud(d, t) {
             const was = hdec.why + hdec.show;
             const outMs = ends(d) && scene && (scene.state === 'shown' || scene.shutting) ? STOP.endOf(scene.o.theme) * 1000 : 0;
-            hdec = M.decideHud({ off: off, first: firstAt > 0, welcome: hi, s: s, agreed: agreed(), locked: shut(), fresh: d.fresh, moving: d.moving, still: d.still && t - rollAt >= M.STOOD_MS, gear: d.gear, broken: brokenNow(), nav: hudOn && !navLink.beside });
+            hdec = M.decideHud({ off: off, first: firstAt > 0, welcome: hi || still_, s: s, agreed: agreed(), locked: shut(), fresh: d.fresh, moving: d.moving, still: d.still && t - rollAt >= M.STOOD_MS, gear: d.gear, broken: brokenNow(), nav: hudOn && !navLink.beside });
             if (was !== hdec.why + hdec.show) { log.info('hud wanted: ' + (hdec.show ? 'yes' : 'no, ' + hdec.why)); touch(); }
             const keep = s.on && s.hud && agreed() && !shut();
             if (keep && !navLink.beside && t - hudAt >= 1000) { hudAt = t; hudFeed.poll((on) => { hudOn = on; }); }
@@ -173,7 +183,7 @@ mgu.run({
             if (!waits) hudWaits = 0; else if (!hudWaits) hudWaits = t;
             hud.hold(waits && ((scene && scene.state === 'start') || t - hudWaits < HUD_WAIT_MS));
             hud.beside(navLink.tall);
-            hud.update(d);
+            hud.update(drawn(d));
             { const held = W8.run() < holdTill; hud.show(hdec.show && !held, hdec.now || held, outMs); }
         }
         // a theme without one of the parts it needs is no instrument: BMW's own back, until the theme or a setting is chosen anew
@@ -193,6 +203,9 @@ mgu.run({
             hi = !d.fresh && M.welcome(s, { sinceWake: wake.whole ? wake.since() : Infinity, sinceUp: wake.up(), said: car.gearAt !== null && car.gearAt >= wake.from(), slow: d.slow, gear: d.gear, rpm: d.rpm });
             d.welcome = hi;             // (parked for certain though the speed is not read yet: anya.js calm)
             if (off && (slept || (d.fresh && d.moving) || (d.rpm > 400 && W8.run() - offAt > ENGINE_MS))) off = false;
+            if (down && (slept || (d.fresh && d.moving) || (d.rpm > 400 && W8.run() - offAt > ENGINE_MS))) down = false; leaves(); if (down && W8.run() - offAt > DOWN_MS) closed('left on for long');
+            // (switched off, the speed is no longer said: he stood, and is still there)
+            const kept = down && !d.fresh && d.slow === true; if (kept) d.welcome = true;
             if (tried && wake.since() >= M.WELCOME_MS) triedOne(false);
             if (d.fresh && wake.speed()) startDue = true;
             if (t - licAt >= LICENSE_MS || licAt > t || held !== !lic.ok()) {
@@ -204,7 +217,7 @@ mgu.run({
             const waits = s.on && s.start_anim && startDue && !d.gear && !(d.fresh && d.moving) && !(scene && ['shown', 'intro', 'start', 'closing'].indexOf(scene.state) >= 0);
             if (!waits) firstAt = 0; else if (!firstAt) firstAt = W8.run(); else if (firstAt > 0 && W8.run() - firstAt > M.KNOW_MS) firstAt = -1;
             const was = dec.why + dec.show;
-            dec = M.decide({ off: off, first: firstAt > 0, welcome: hi, s: s, agreed: agreed(), locked: shut(), fresh: d.fresh, moving: d.moving, still: d.still && t - rollAt >= M.STOOD_MS, gear: d.gear, broken: brokenNow() });
+            still_ = kept; dec = M.decide({ off: off, first: firstAt > 0, welcome: hi || kept, s: s, agreed: agreed(), locked: shut(), fresh: d.fresh, moving: d.moving, still: d.still && t - rollAt >= M.STOOD_MS, gear: d.gear, broken: brokenNow() });
             if (was !== dec.why + dec.show) { log.info('cluster wanted: ' + (dec.show ? 'yes' : 'no, ' + dec.why)); touch(); }
             diary.note('->', dec.show ? hi ? 'wanted (parked, speed not read yet)' : 'wanted' : dec.why, true);
             // loaded ahead only where it can be wanted; off, locked or not agreed: nothing of ours in the cluster's memory
@@ -230,7 +243,7 @@ mgu.run({
             const page = scene.page, up = scene.state === 'shown' || scene.state === 'start' || scene.state === 'intro' || scene.state === 'arming';
             media.active(page === 'media');             // (before it is seen too: the album is ready when the start plays)
             if (up && page === 'nav' && t - navAt >= 1000) { navAt = t; nav.poll((o) => { navOut = o; }); }
-            scene.update(d, page === 'media' ? media.now() : null, navOut);
+            scene.update(drawn(d), page === 'media' ? media.now() : null, navOut);
             if (scene.panel) diary.note('display', scene.panel, true);
             { const held = W8.run() < holdTill; scene.show(dec.show && !held, dec.now || held, ends(d), off ? DARK_MS : 0); }
         });
@@ -255,7 +268,8 @@ mgu.run({
             if (s.theme !== id) { settings.set('theme', id); log.info('theme ' + id); }
             if (!s.on) settings.set('on', true);
             s = M.clean((k) => settings.get(k));
-            kick(); setTimeout(tick, DRAWN_MS);
+            // (its code, fonts and pictures are read before the old one goes, so that BMW's own is seen as short as can be between the two)
+            kick(); setTimeout(() => { try { warm(id); } catch (e) { log.warn('warm: ' + e.message); } tick(); }, DRAWN_MS);
         }
         /* a tap on a theme: with ours on the cluster it is switched to at once (1.31.0, the owner's word); stopped, it is only looked at, until "Use this theme".
          * One looked at while standing: its code and fonts are read now, so that it is there sooner when it is used */
@@ -390,7 +404,12 @@ mgu.run({
             cv.text(live ? 'IN USE' : 'USE THIS THEME', rx + rw / 2, y + 44, 36, f ? '#0f0f0f' : '#ffffff', { literal: true, font: 'bold', align: 'center' });
             cv.text(live ? 'Tap another theme to switch to it' : 'Puts ' + nameOf(id) + ' on the cluster and the HUD', rx + rw / 2, y + 71, 21, f ? '#0f0f0f' : '#ffffff', { literal: true, align: 'center' });
             if (!live) cv.target(rx, y, rw, bh, () => { use(id); kick(); }, 'act:use', 26);
-            button(cv, rx, y + 94, rw, 54, 'STOP: BMW\'s own cluster back', 'act:start', startStop, true, !s.on);
+            { const b = Math.floor((rw - 16) / 2), no = rev.may(), on_ = rev.held; button(cv, rx, y + 94, b, 54, 'STOP: BMW\'s own back', 'act:start', startStop, true, !s.on);
+                // (held down: the revs climb on our gauges; let go: back to the car's own. While it cannot be: why)
+                const x = rx + b + 16, foc = focused('act:rev') && !no; cv.roundRect(x, y + 94, b, 54, 27, foc ? '#ffffff' : no ? C.box : on_ ? C.green : C.blue);
+                cv.text(fit(cv, no ? 'PRESS TO REV: ' + no.toLowerCase() : on_ ? 'REVVING...' : 'PRESS TO REV', no ? 22 : 26, b - 24, LITB), x + b / 2, y + 94 + 36, no ? 22 : 26, foc || on_ ? '#0f0f0f' : no ? C.faint : '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                // (where a press cannot be held, a tap on the touchpad: a few seconds of it)
+                if (!no) cv.target(x, y + 94, b, 54, () => { rev.press(); setTimeout(() => { rev.release(); kick(); }, 4500); kick(); }, 'act:rev', 27, null, (d_) => { if (d_) rev.press(); else rev.release(); kick(); }); }
             // (two of the themes have something of their own beside the HUD's switch: BLACK UNIT 01 its art still and the end of its speed's scale, POCKET RACER 1989 its road, ID7 M its words' language)
             const bu = id === 'black_unit_01', racer = id === 'pocket_racer', id7m = id === 'id7_m', half = Math.floor((rw - 40) / 2), r2 = rx + half + 40, oy = y + 162;
             toggle(cv, 'hud', rx, oy, bu || racer || id7m ? half : rw, bu || racer || id7m ? 'Gauges on the HUD' : 'Gauges on the head-up display', s.hud, () => set('hud', !s.hud));
@@ -474,8 +493,9 @@ mgu.run({
             const colW = 640, rx = x0 + colW + 60, rw = W - 40 - rx, y = top + 70, off = String(settings.get('welcome_off') || '');
             toggle(cv, 'welcome', x0, y, colW, 'Our theme when the car wakes (in P)', s.welcome, () => set('welcome', !s.welcome));
             toggle(cv, 'start_anim', x0, y + 58, colW, 'M start and shutdown animation (in P)', s.start_anim, () => set('start_anim', !s.start_anim));
-            button(cv, x0, y + 116, 260, 50, 'Play the start', 'act:replay', () => { if (scene) scene.replay(); }, false, !(scene && scene.state === 'shown'));
-            button(cv, x0 + 280, y + 116, 300, 50, 'Find wake signals', 'act:wakes', () => { seats = ['Reading...']; tab = 'seats'; seatsOf = 'wake'; const F = require('./find_signals'); F.run((l) => { seats = l; log.info('wake signals: ' + l.join(' | ').slice(0, 6000)); kick(); }, F.WAKE); });
+            button(cv, x0, y + 116, 200, 50, 'Play the start', 'act:replay', () => { if (scene) scene.replay(); }, false, !(scene && scene.state === 'shown'));
+            button(cv, x0 + 430, y + 116, 210, 50, 'Find brake signal', 'act:brakes', () => { seats = []; tab = 'seats'; seatsOf = 'brake'; live.start('brake'); });
+            button(cv, x0 + 210, y + 116, 210, 50, 'Find wake signals', 'act:wakes', () => { seats = ['Reading...']; tab = 'seats'; seatsOf = 'wake'; const F = require('./find_signals'); F.run((l) => { seats = l; log.info('wake signals: ' + l.join(' | ').slice(0, 6000)); kick(); }, F.WAKE); });
             button(cv, rx, y, rw, 66, s.on ? 'STOP: BMW\'s own back' : 'START', 'act:stop', startStop, s.on);
             ['BMW\'s own also comes back:', 'press the BC button ' + W8.STOP_PRESSES + ' times within ' + W8.STOP_MS / 1000 + ' s', 'by itself, if the app or the head unit stops'].forEach((l, i) => cv.text(fit(cv, l, 22, rw, LIT), rx, y + 98 + i * 30, 22, i ? C.text : C.dim, LIT));
             cv.text('The last wakes (seconds after waking)', x0, y + 204, 22, C.dim, LIT);
@@ -488,15 +508,16 @@ mgu.run({
         /* DEV: what this car calls its belts and seats, for a photo */
         let seats = [], seatsOf = 'belts';
         const live = new BeltsLive({ log: log, changed: () => { if (tab === 'seats') kick(); } });
-        const liveOff = () => { if (live.on && (tab !== 'seats' || seatsOf !== 'belts' || mode !== 'main')) live.stop(); };
+        const liveOff = () => { if (live.on && (tab !== 'seats' || seatsOf === 'wake' || mode !== 'main')) live.stop(); };
         function drawSeats(cv, x0, top, bottom) {
-            cv.text(seatsOf === 'belts' ? 'Please send two photos of this page: driver\'s belt open, and closed' : 'This car\'s signals: please send a photo of this page', x0, top + 92, 24, C.amber, LIT);
+            cv.text(seatsOf === 'brake' ? 'Standing, engine on: press and release the brake three times, then send a photo of this page' : seatsOf === 'belts' ? 'Please send two photos of this page: driver\'s belt open, and closed' : 'This car\'s signals: please send a photo of this page', x0, top + 92, 24, C.amber, LIT);
             const belts = seatsOf === 'belts';
             if (belts) toggle(cv, 'lhd', W - 40 - 420, top + 62, 420, 'Driver sits on the left', s.lhd, () => set('lhd', !s.lhd));
             const ls = [], D = car.doors ? (car.now(units()).doors || []).map((q, i) => (q ? DOOR_NAMES[i] : '')).filter(Boolean).join(', ') || 'all closed' : 'nothing heard yet';
             const raw = (v) => (v ? JSON.stringify(v).replace(/["{}]/g, '').replace(/,/g, ', ').slice(0, 420) : 'nothing heard yet'), now_ = car.now(units()).belts;
             if (belts) ['Belts now: ' + (now_ ? now_.map((v, i) => DOOR_NAMES[i].replace(' DOOR', '').toLowerCase() + ' ' + (v === 1 ? 'fastened' : v === 2 ? 'OPEN' : v === 0 ? 'empty' : '?')).join(', ') : 'not known'), 'CDS2 belts:  ' + raw(car.beltsRaw), 'CDS2 seats:  ' + raw(car.seatsRaw), 'Doors now: ' + D + (car.doorsRaw ? '   ' + raw(car.doorsRaw) : '')].forEach((t) => wrap(cv, t, 21, W - 40 - x0, '    ').forEach((q) => ls.push(q)));
-            if (belts) live.lines().forEach((l) => wrap(cv, l, 21, W - 40 - x0, '    ').forEach((q) => ls.push(q)));
+            if (seatsOf === 'brake') ls.push('Brake lights now (measured from the speed): ' + ((b) => (b === true ? 'ON' : b === false ? 'off' : 'not known'))(car.brake(Date.now())));
+            if (seatsOf !== 'wake') live.lines().forEach((l) => wrap(cv, l, 21, W - 40 - x0, '    ').forEach((q) => ls.push(q)));
             seats.forEach((l) => wrap(cv, l, 21, W - 40 - x0, '    ').forEach((q) => ls.push(q)));
             const room = Math.floor((bottom - 44 - (top + 128)) / 27);
             ls.slice(0, room).forEach((l, i) => cv.text(l, x0, top + 128 + i * 27, 21, C.text, LIT));

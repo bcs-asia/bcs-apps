@@ -49,6 +49,7 @@ const MAP_IN = 0.75, MAP_MOVE_MS = 450;        // when the phone's map is asked 
 const PAGES = ['nav', 'media', 'g'];               // (and those of model.js pagesFor)
 const PAGE_NAME = { nav: 'BCS NAV', media: 'MUSIC', g: 'G-FORCE', trip: 'TRIP COMPUTER', power: 'POWER', temps: 'TEMPERATURES', tyres: 'TYRES', empty: 'EMPTY' };
 const WARM_MS = 700;                           // the shutdown animation's shader is made ready so long after the theme shows
+const REST_MS = 1500, REST_EACH_MS = 150, WAITS = ['media', 'nav', 'tyres'];      // the pictures of the pages that are not up: from when on, how far apart
 const FLASH_MS = 90;                           // the shift lights past the shift point: so long on, so long off
 const WHITE = [0.97, 0.98, 1, 1];
 const ART = { w: 512, h: 286, y: 113 }, CARD = { w: 360, h: 56, maxH: 160, etaH: 30 }, TITLE = { w: 360, h: 56 };
@@ -212,7 +213,7 @@ class ClusterScene extends EventEmitter {
         this.V = { live: val(1), rev: val(0), rpm: val(0), page: val(1), g: val([0, 0, 0], 'vec3'), none: val(1), flash: val(1), start: val(0), end: val(0), art: val(0), lv: val([0, 0, 0], 'vec3') };
         if (this.skin.speedPart) this.V.spd = val(0);         // (a theme with the speed on a scale)
         (this.skin.VALUES || []).forEach((k) => { this.V[k] = val(0); });        // (what a theme moves by itself)
-        if (this.skin.calm) { this.V.chr = val(0); this.V.pulse = val([0, 0, 0], 'vec3'); this.V.move = val([0, 0, 0], 'vec3'); this.V.ease = val(0); this.V.jump = val(0); }        // (a figure there before the gauges, only while it is certain that the car stands in P: breath, glow, energy; how she moves)
+        if (this.skin.calm) { this.V.chr = val(0); this.V.pulse = val([0, 0, 0], 'vec3'); this.V.move = val([0, 0, 0], 'vec3'); this.V.ease = val(0); this.V.jump = val([0, 0, 0, 0], 'vec4'); }        // (a figure there before the gauges, only while it is certain that the car stands in P: breath, glow, energy; how she moves)
         const V = this.V;
         this.glide = new Glide(cr);
         const link = (ref, names) => names.forEach((n) => cr.link(ref, n === 'none' ? 'u_none' : 'u_' + n, V[n].ref));
@@ -221,24 +222,26 @@ class ClusterScene extends EventEmitter {
         const fx = (name, r, z, fs, uniforms, links, page, fps) => {
             // (nothing of the gauges shows before their own start: they cost nothing under the M start animation)
             if (name !== 'ground' && name !== 'start' && name !== 'end' && fs.indexOf('if (u_rev <= 0.0)') < 0) fs = fs.replace(/void main\(\) *\{/, 'void main() {\n    if (u_rev <= 0.0) { gl_FragColor = vec4(0.0); return; }');
-            const q = name === 'start' || name === 'end' || name === 'car' ? Object.assign({ u: [r.x, r.y, r.w, r.h] }, r) : place(name, r);        // (start.js, stop.js and car.js are drawn in the panel's own)
+            const q = name === 'start' || name === 'end' || name === 'car' || /^ty_/.test(name) ? Object.assign({ u: [r.x, r.y, r.w, r.h] }, r) : place(name, r);        // (start.js, stop.js, car.js and tyres.js are drawn in the panel's own)
             const ref = cr.effect({ target: 'panel', klass: 'overlay', z: Z + z, x: q.x, y: q.y, w: q.w, h: q.h, fs: fs, blend: 'premultiplied', visible: 0, time_fps: fps });
             cr.uniform(ref, 'u_rect', q.u);
             Object.keys(uniforms || {}).forEach((k) => cr.uniform(ref, k, [].concat(uniforms[k])));
             link(ref, ['live', 'rev'].concat(links || []));
-            this.L[name] = { ref: ref, page: page || '' };
+            this.L[name] = { ref: ref, page: page || '', at: [q.x, q.y, q.w, q.h], rect: q.u };
             return ref;
         };
         const text = (name, font, r, color, align, o) => {
             o = o || {};
             const f = F[font], size = o.size || Math.round(r[3]), n = SIZES.find((x) => x >= (o.n || 12)) || SIZES[SIZES.length - 1];
             const ref = fx(name, { x: Math.round(r[0]), y: Math.round(r[1]), w: Math.round(r[2]), h: Math.round(r[3]) }, o.z || 6, S.LABEL(n, !!o.figure, o.grow, o.near, o.slant ? (o.own ? 'glyph' : 'line') : ''),
-                { u_size: [f.w, f.h], u_s: size / f.lineHeight, u_k: 2 * f.sdf * size / f.lineHeight * (this.skin.scaleOf ? this.skin.scaleOf(name) : this.skin.FIT.k) * (this.skin.SOFT || 1), u_at: o.at === undefined ? 0.7 : o.at, u_color: color },
+                { u_size: [f.w, f.h], u_s: size / f.lineHeight, u_k: 2 * f.sdf * size / f.lineHeight * (/^ty_/.test(name) ? 1 : this.skin.scaleOf ? this.skin.scaleOf(name) : this.skin.FIT.k) * (this.skin.SOFT || 1), u_at: o.at === undefined ? 0.7 : o.at, u_color: color },
                 (o.page || o.paged ? ['page'] : []).concat(o.figure && !o.near ? ['rpm'] : []), o.page);
             // wide: the writing that much wider than its font (the shader's own pixels, the layer keeps its place)
             if (o.wide) { r = [r[0], r[1], r[2] / o.wide, r[3]]; cr.uniform(ref, 'u_rect', [r[0], r[1], r3(r[2]), r[3]]); }
+            this.L[name].geo = { at: this.L[name].at, rect: o.wide ? [r[0], r[1], r3(r[2]), r[3]] : this.L[name].rect, k: 2 * f.sdf * size / f.lineHeight * (/^ty_/.test(name) ? 1 : this.skin.scaleOf ? this.skin.scaleOf(name) : this.skin.FIT.k) * (this.skin.SOFT || 1), color: color };
             if (o.slant) cr.uniform(ref, 'u_slant', [r3(o.slant / (o.wide || 1)), -(o.bold || 0)]);
             if (o.figure) cr.uniform(ref, 'u_own', o.figure);
+            if (n === 40) cr.uniform(ref, 'u_warn', [0, 0, 0, 0]);
             if (!o.page && !o.paged) cr.uniform(ref, 'u_page', [1]);
             cr.bind(ref, 'u_atlas', fr[font]);
             Object.assign(this.L[name], { font: f, r: r, size: size, align: align || 'left', n: n, fine: o.fine, down: o.down });
@@ -260,17 +263,20 @@ class ClusterScene extends EventEmitter {
         if (this.o.end) STOP.build(this, fx, this.o.theme in STOP.FS ? this.o.theme : T.ORDER[0]);
         this._preparing();
     }
-    /* a picture only one page needs: sent after all the others, still before anything is seen */
+    /* a picture only one page needs. Up to 1.35.0 all of them went over before anything was seen: half of a theme's pictures (1.5 of 3 MB: the album, its writing, the map's cards), for pages that may never
+     * be opened. Since 1.36.0 only the page's that is up; the others one by one once the theme has stood for REST_MS (_rest_), or as their page is asked for (page_) */
     later(page, ref, make) { this.waiting.push([page, ref, make]); }
-    _sendFor(page) {
+    _sendFor(page, one) {
         if (!this.waiting || !this.waiting.length) return;
-        const now = this.waiting.filter((q) => !page || q[0] === page);
-        this.waiting = this.waiting.filter((q) => page && q[0] !== page);
+        const mine = (q) => WAITS.indexOf(q[0]) < 0 || q[0] === page || (q[0] === 'media' && page === 'nav');       // (the map's words may be in the album's font: ID7 M)
+        const now = one ? this.waiting.slice(0, 1) : this.waiting.filter(mine);
+        this.waiting = this.waiting.filter((q) => now.indexOf(q) < 0);
         now.forEach((q) => this.cr.pixels(q[1], null, q[2]()));
     }
+    _others() { this.after(REST_EACH_MS, () => { if (this.state !== 'shown' || !this.waiting.length) return; if (!this.paging && Date.now() > (this.quietTo || 0)) this._sendFor('', true); this._others(); }); }
     _preparing() {
         this._set('preparing');
-        this._sendFor('');
+        this._sendFor(this.page);
         this._ahead();
         if (this.direct) { this._arm(); return; }
         // where the cluster cannot load ahead (no 'loaded'), go on once the pictures had time to go over
@@ -448,6 +454,7 @@ class ClusterScene extends EventEmitter {
             this._over(); if (this.V.chr) { this._her(false); this._rest(this.V.chr, 1); }
             this._beat('shown');
             this.after(WARM_MS, () => { if (this.state === 'shown') this._ready(); });
+            this.after(REST_MS, () => this._others());
             this._step();
         });
     }
@@ -473,6 +480,8 @@ class ClusterScene extends EventEmitter {
         STOP.size(this, true);
         this._play(this.V.end, '0:0.001 ' + END * 1000 + ':' + END, 'linear');
         if (this.V.chr && this.L.character) { const is = this._on('character') ? 1 : 0; this._her(true); this._play(this.V.chr, (is ? '0:1' : '0:0 100:0 900:1') + ' 1550:1 2350:0', 'linear'); }       // (she stays until the gauges are gone)
+        // (once the dark is closed over them, the gauges are off: the rest of the animation is all the cluster has to draw)
+        this.after(STOP.coverOf(this.o.theme) * 1000 + 60, () => { if (!this.shutting) return; const stays = ['ground', 'end'].concat(this.V.chr ? this.skin.HER || [] : []); Object.keys(this.L).forEach((k) => { if (stays.indexOf(k) < 0) this._vis(k, false); }); });
         this.after(END * 1000 + 20, () => { if (!this.dark || this.want) { this._hideNow(); return; } this.black = true; this._rest(this.V.end, END); this.after(this.dark, () => this._hideNow()); });
         return true;
     }
@@ -507,9 +516,9 @@ class ClusterScene extends EventEmitter {
     }
 
     page_(p) {
-        if (this.paging) { this.paging = p; return; }   // (a burst of presses: the last one counts)
+        if (this.paging) { this.paging = p; this._sendFor(p); return; }   // (a burst of presses: the last one counts)
         if (p === this.page) return;
-        this.paging = p;
+        this.paging = p; this._sendFor(p);
         this.quietTo = Date.now() + PAGE_OUT + 60 + PAGE_IN;         // (no big picture goes over while a page moves)
         this._play(this.V.page, '0:1 ' + PAGE_OUT + ':0');
         this.after(PAGE_OUT + 20, () => {
@@ -567,11 +576,12 @@ class ClusterScene extends EventEmitter {
 
     /* the speed alone, the moment the car sends it */
     /* num: the same not rounded, for a theme with a scale of it */
-    speed(text, num) {
+    speed(text, num, brake) {
         if (!this.built) return;
         if (this.d) { this.d.speed = text; this.d.speedNow = num; if (this.skin.calm) { if (num > 0) this.d.still = false; this._gate(); if (this.state === 'start') this._step(); } }
         if (this._up()) this._say('speed', text === null ? '--' : text);
         if (this.ride) this.ride.poke();
+        if (this.skin.brake && brake !== undefined) this.skin.brake(this, brake);
         if (!this.V.spd || this.state !== 'shown') return;
         const to = this._spdPart(), from = this.spdTo;
         if (Math.abs(to - from) < 0.0008 && !this.glide.moving(this.V.spd)) return;
@@ -594,8 +604,8 @@ class ClusterScene extends EventEmitter {
     }
     /* a figure's breath and light (character.js): the theme's own controller, 30 times a second, and only while the figure is seen: one message */
     _alive() {
-        const C = require('./character'), c = this.skin.controller(); let was = Date.now(), sent = '', eased = 0, jumped = 0; const jump = (v) => { if (v !== jumped && this.cr) { jumped = v; this.cr.setValue(this.V.jump.ref, v); } };
-        this.charTimer = setInterval(() => { const l = this.L && this.L.character, t = Date.now(), dt = (t - was) / 1000; was = t; if (!this.cr || !this.d || !l || !l.vis || this.black || ['start', 'intro', 'shown', 'closing'].indexOf(this.state) < 0) { c.off(); sent = ''; jump(0); if (eased && this.cr) { eased = 0; this.cr.setValue(this.V.ease.ref, 0); } return; } const at = (v) => (v.is ? Number(v.is[0]) || 0 : 0); const q = c.next(this.d, this.o.redline, dt, this.state === 'start' || this.state === 'intro' ? at(this.V.start) : 0, this.shutting), j = q.pulse + ';' + q.move + ';' + q.ease + ';' + q.jump; if (j === sent) return; sent = j; jump(q.jump || 0); if (q.ease !== eased) { eased = q.ease; this.cr.setValue(this.V.ease.ref, q.ease || 0); } this.cr.setValue(this.V.pulse.ref, q.pulse); this.cr.setValue(this.V.move.ref, q.move); }, 1000 / C.FPS);
+        const C = require('./character'), c = this.skin.controller(); let was = Date.now(), sent = '', eased = 0, jumped = '0,0,0,0'; const jump = (v) => { const j = v.join(); if (j !== jumped && this.cr) { jumped = j; this.cr.setValue(this.V.jump.ref, v.slice()); } };
+        this.charTimer = setInterval(() => { const l = this.L && this.L.character, t = Date.now(), dt = (t - was) / 1000; was = t; if (!this.cr || !this.d || !l || !l.vis || this.black || ['start', 'intro', 'shown', 'closing'].indexOf(this.state) < 0) { c.off(); sent = ''; jump([0, 0, 0, 0]); if (eased && this.cr) { eased = 0; this.cr.setValue(this.V.ease.ref, 0); } return; } const at = (v) => (v.is ? Number(v.is[0]) || 0 : 0); const q = c.next(this.d, this.o.redline, dt, this.state === 'start' || this.state === 'intro' ? at(this.V.start) : 0, this.shutting), j = q.pulse + ';' + q.move + ';' + q.ease + ';' + q.jump; if (j === sent) return; sent = j; jump(q.jump || [0, 0, 0, 0]); if (q.ease !== eased) { eased = q.ease; this.cr.setValue(this.V.ease.ref, q.ease || 0); } this.cr.setValue(this.V.pulse.ref, q.pulse); this.cr.setValue(this.V.move.ref, q.move); }, 1000 / C.FPS);
     }
     _shift(on) {
         if (this.shifting === on) return;
@@ -654,13 +664,6 @@ class ClusterScene extends EventEmitter {
         }
         this.names(at, names); ['g_now', 'g_lat', 'g_long', 'g_peak'].forEach((k, i) => this._say(k, says[i]));
         this._uni('g_peak', 'u_color', ink.concat(1)); this._uni('l_bars', 'u_fill', v); this._uni('l_bars', 'u_c', c);
-    }
-
-    /* the page tyres in four rows: each wheel with its temperature (or LOW), its pressure (names: 40 letters in all) */
-    _drawTyres(d, at) {
-        const l = d.tyres || [];
-        this.names(at, ['Front L', 'Front R', 'Rear L', 'Rear R'].map((t, i) => t + (l[i] && (l[i][2] ? '  LOW' : l[i][1] ? '  ' + l[i][1] : ''))));
-        ['g_now', 'g_lat', 'g_long', 'g_peak'].forEach((k, i) => this._say(k, (l[i] && l[i][0]) || '--'));
     }
 
     _drawG(d) {
@@ -726,6 +729,7 @@ class ClusterScene extends EventEmitter {
 }
 
 /* a theme's code and fonts read before it is wanted (main.js lookAt) */
-function warm(id) { if (!SKIN[id]) return; const k = SKIN[id](); (k.FONTS || ['msnum', 'mstext']).forEach((n) => FONTS[n]); }
+function warm(id) { if (!SKIN[id]) return; const k = SKIN[id](); (k.FONTS || ['msnum', 'mstext']).forEach((n) => { if (n !== 'text') FONTS[n]; }); if (k.fonts) k.fonts({ o: {} }); (PICTURES[id] || []).forEach((n) => require(n)); }
+const PICTURES = { msport: ['./art_msport'], mroad: ['./art_mroad'], id7_m: ['./art_id7_m'], black_unit_01: ['./mesh_black_unit_01'], pocket_racer: ['./art_pocket'], anya: ['./art_anya', './art_anya_light', './character_anya'] };
 
 module.exports = { SIZES, FIRST, ClusterScene, warm, PAGES, PAGE_NAME, fonts, fit, clock, mapPart, layOut, linesOf, fontOf, HOLD_MS, GONE_MS, INTRO_MS, INTRO_MOVING_MS, SETTLE_MS, OUTRO_MS, ART, CARD, TITLE };

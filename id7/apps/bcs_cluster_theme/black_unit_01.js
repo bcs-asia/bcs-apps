@@ -13,16 +13,19 @@
  * picture, its scale is live: even, to the top speed set for the car (o.speed_top) and to the redline as set. Against the master: its speed scale was uneven, its red arc
  * stood still (here it is the speed), "x1000" stood under the raw figure (here at the scale).
  *
+ * In layers since 1.33.0 (the owner's word): behind, two sheets of the plates' own smoke drift for themselves (SMOKE); before them he alone, cut out (tools/black_unit/layers.py), and
+ * he rises out of it with the revs (RISE); embers go up, more with the revs, in a burst while he changes (SPARK, FIRE). "Moving art" off: the one plate, still, as before.
+ *
  * BMW's: belt and airbag lamps, gear window, speed limit sign stay free (msport.js COVER), so the strip is in three pieces and the master's marks at x 593 are left out. The
  * arrows light only from d.turn, the car's own lamps [left, right]; no signal of them is known yet (data.js), so they are not there. A value not given is "--" or not there.
  */
-const fs = require('fs'), path = require('path');
-const S = require('./shaders'), MS = require('./msport'), MR = require('./mroad'), PT = require('./parts'), CARS = require('./car');
+const fs = require('fs'), path = require('path'), zlib = require('zlib');
+const S = require('./shaders'), MS = require('./msport'), MR = require('./mroad'), SF = require('./shiftfx'), PT = require('./parts'), CARS = require('./car');
 const SIGN = MS.SIGN, LAMPS = MS.LAMPS, GEAR = MS.GEAR, LINE = MS.LINE, f1 = MR.f1;
 const BRAKE = { x0: 1840, x1: 1908, y0: 203, y1: 272 };        // where BMW draws its parking brake lamp, over ours, on a black box that stays when the lamp is out (the owner's photo, 2026-12-26)
 const L = [310, 325], R = [1610, 325], RADIUS = 222, STRIP = 650, ART_H = 648, DIAL = 452;        // (DIAL: what of its 456 pixels the panel's edge leaves)
 const FIT = { k: 1, x: 0, y: 0 }, SOFT = 1, FONTS = ['bunum', 'mrnum', 'mstext', 'text'], FONT = { bunum: { line: 88, cap: 66 } };
-const MINE = /^(art|dial[LR]|scale[LR]|fig[LR]|tach|speed|unit|rev|rev_unit|x1000|clock|marks|turn|foot[LMR]|b_.*|title)$/;
+const MINE = /^(art|smoke|spark|dial[LR]|scale[LR]|fig[LR]|tach|speed|unit|rev|rev_unit|x1000|clock|marks|turn|foot[LMR]|b_.*|title|shift|shiftL)$/;
 const place = (name, r) => (MINE.test(name) ? Object.assign({ u: [r.x, r.y, r.w, r.h] }, r) : MR.place(name, r));
 const scaleOf = (name) => (MINE.test(name) ? 1 : MR.scaleOf(name));
 /* where BCS NAV's phone map goes: between the dials, over BMW's speed limit sign */
@@ -36,9 +39,10 @@ const speedPart = (v, unit, speedTop) => (v === null || v === undefined || isNaN
 const at = (c, t, r) => { const a = (-135 + 270 * t) * Math.PI / 180; return [c[0] + r * Math.sin(a), c[1] - r * Math.cos(a)]; };
 
 /* ---------- the revs to the pose (pure, tested without a car) ---------- */
-/* 0: the plate of 900 rpm (head down), 1: of 4000 (head up, the chest lit), 2: of 7500 (full power). Idle to 1000 still, to 3000 a slow wake, to 4000 up, to 5000 held, to
- * 6500 braced, from there full power */
-const POSE = [[1000, 0], [3000, 0.42], [3900, 1], [5000, 1], [6500, 1.44], [7400, 2]];
+/* 0: the plate of 900 rpm (head down), 1: of 4000 (head up, the chest lit), 2: of 7500 (full power). Idle to 970 still; from there he
+ * rises at once (1.33.0, the owner's word: to be seen between 1000 and 2000), up at 2600, held to 3600, braced, full power from 6600 */
+const POSE = [[970, 0], [1420, 0.34], [1560, 0.72], [2000, 0.88], [2600, 1], [3600, 1], [4700, 1.34], [4900, 1.72], [6600, 2]];       // (steep where one plate goes over into the next, PART: nobody drives long at half of two capes)
+const RISE = 34;        // how much lower he stands at idle, in the smoke, than on the plates
 function poseAt(rpm) {
     if (!(rpm > POSE[0][0])) return 0;
     for (let i = 1; i < POSE.length; i++) if (rpm < POSE[i][0]) { const a = POSE[i - 1], b = POSE[i]; return a[1] + (b[1] - a[1]) * (rpm - a[0]) / (b[0] - a[0]); }
@@ -46,7 +50,7 @@ function poseAt(rpm) {
 }
 /* the owner's numbers (2026-12-26). soft: the revs' filter, ms; band: they must turn round by twice this before the art does (so it stands still however they tremble);
  * second: the pose's own filter, ms; up, down: poses a second at most. All by the time that has passed, so the same at 30, 60 or 120 pictures a second */
-const MOVE = { soft: 170, band: 60, second: 95, up: 1.8, down: 1.55 };
+const MOVE = { soft: 110, band: 60, second: 80, up: 2.6, down: 1.7, over: 1.25 };      // (soft 170, second 95, up 1.8, down 1.55 before 1.33.0). over: while one plate goes over into the next, so that it is a movement, no switch
 class Motion {
     constructor() { this.reset(); }
     reset() { this.f = null; this.x = 0; this.held = 0; this.pose = 0; this.t = null; this.rest = true; }
@@ -54,11 +58,15 @@ class Motion {
     aim(rpm) { this.x = rpm > 0 ? rpm : 0; if (this.f === null) { this.f = this.x; this.held = this.x; } this.rest = false; }
     /* on to t, ms; true: at rest */
     step(t) {
-        const dt = this.t === null ? 16 : Math.max(0, Math.min(100, t - this.t)); this.t = t; if (this.f === null) return (this.rest = true);
-        this.f += (this.x - this.f) * (1 - Math.exp(-dt / MOVE.soft)); if (Math.abs(this.x - this.f) < 2) this.f = this.x;
-        this.held = Math.max(this.f - MOVE.band, Math.min(this.f + MOVE.band, this.held));
-        const to = poseAt(this.held), d = to - this.pose; if (Math.abs(d) < 0.0008) this.pose = to;
-        else this.pose += Math.max(-MOVE.down * dt / 1000, Math.min(MOVE.up * dt / 1000, d * (1 - Math.exp(-dt / MOVE.second))));
+        const all = this.t === null ? 16 : Math.max(0, Math.min(100, t - this.t)); this.t = t; if (this.f === null) return (this.rest = true);
+        // (in small steps: the change from plate to plate, where he is slower, begins and ends at the same place at every picture rate)
+        let to = this.pose; const n = Math.max(1, Math.ceil(all / 4.2)), dt = all / n;
+        for (let i = 0; i < n; i++) {
+            this.f += (this.x - this.f) * (1 - Math.exp(-dt / MOVE.soft)); if (Math.abs(this.x - this.f) < 2) this.f = this.x;
+            this.held = Math.max(this.f - MOVE.band, Math.min(this.f + MOVE.band, this.held));
+            to = poseAt(this.held); const d = to - this.pose; if (Math.abs(d) < 0.0008) { this.pose = to; continue; }
+            const w = this.pose % 1, slow = w > 0.28 && w < 0.76; this.pose += Math.max(-(slow ? MOVE.over : MOVE.down) * dt / 1000, Math.min((slow ? MOVE.over : MOVE.up) * dt / 1000, d * (1 - Math.exp(-dt / MOVE.second))));
+        }
         return (this.rest = this.pose === to && this.f === this.x);
     }
 }
@@ -93,49 +101,101 @@ varying vec2 v_p;
 void main() {
     // where the point stands on the three plates: normal, position, texcoord; position.z: how much of the armour it is
     vec2 a = a_normal.xy, b = a_position.xy, c = a_texcoord, p = u_pose < 1.0 ? mix(a, b, u_pose) : mix(b, c, u_pose - 1.0);
-    p += vec2(-5.0, 3.0) * u_kick * a_position.z; v_p = p; v_a = a / vec2(1920.0, 720.0); v_b = b / vec2(1920.0, 720.0); v_c = c / vec2(1920.0, 720.0);
+    p += vec2(-5.0, 3.0) * u_kick * a_position.z; p.y += ${f1(RISE)} * (1.0 - smoothstep(0.0, 1.0, u_pose)) * a_position.z; v_p = p; v_a = a / vec2(1920.0, 720.0); v_b = b / vec2(1920.0, 720.0); v_c = c / vec2(1920.0, 720.0);
     gl_Position = u_mvp * vec4(p.x - 960.0, ${f1(ART_H / 2)} - p.y, 0.0, 1.0);
 }`;
 /* the part of the way between two poses in which one plate goes over into the other */
-const PART = [0.30, 0.70];
+const PART = [0.30, 0.74];
 const MAPS = left({ sign: false });
-const FS = (moves) => `precision highp float;
-${moves ? 'uniform sampler2D u_ta;\nuniform sampler2D u_tc;\nuniform float u_pose;' : ''}
-uniform sampler2D u_tb;
-uniform float u_live;
-uniform float u_rev;
-uniform float u_none;
+/* what the art and the smoke have in common: the page's dark, BMW's places, the phone's map open. c, a: the colour (already times a) and how solid */
+const OPEN = `uniform float u_none;
 uniform float u_nav;
 uniform float u_dim;
 uniform float u_sign;
 uniform float u_foot;
-varying vec2 v_a;
-varying vec2 v_b;
-varying vec2 v_c;
-varying vec2 v_p;
-/* from one plate to the next, t the way between their poses (PART). It spreads from the chest's core outwards as a soft front, a little ragged: each spot goes over in a short
- * piece of the way, the cape after the head, so nowhere do two capes lie over each other for long */
-vec3 over(vec3 a, vec3 b, float t) {
-    float s = smoothstep(${f1(PART[0])}, ${f1(PART[1])}, t), o = length((v_p - vec2(770.0, 430.0)) * vec2(1.0, 1.25)) / 1150.0 + 0.035 * sin(v_p.x * 0.017 + 2.0 * sin(v_p.y * 0.013)) + 0.035 * sin(v_p.y * 0.023 + v_p.x * 0.007);
-    return mix(a, b, smoothstep(0.0, 1.0, clamp(s * 3.4 - 2.4 * clamp(o, 0.0, 1.0), 0.0, 1.0)));
-}
-void main() {
-    if (u_rev <= 0.0) { gl_FragColor = vec4(0.0); return; }
-    vec3 c; vec2 p = v_p;
-    ${moves ? `if (u_pose <= ${f1(PART[0])}) c = texture2D(u_ta, v_a).rgb;
-    else if (u_pose < ${f1(PART[1])}) c = over(texture2D(u_ta, v_a).rgb, texture2D(u_tb, v_b).rgb, u_pose);
-    else if (u_pose <= ${f1(1 + PART[0])}) c = texture2D(u_tb, v_b).rgb;
-    else if (u_pose < ${f1(1 + PART[1])}) c = over(texture2D(u_tb, v_b).rgb, texture2D(u_tc, v_c).rgb, u_pose - 1.0);
-    else c = texture2D(u_tc, v_c).rgb;` : 'c = texture2D(u_tb, v_b).rgb;'}
+void open(vec2 p, inout vec3 c, inout float a) {
     // (a page of the BC button stands on it: darker behind that; the phone's map: open over it)
     float in_ = smoothstep(560.0, 700.0, p.x) * smoothstep(1360.0, 1220.0, p.x) * smoothstep(90.0, 170.0, p.y); c *= 1.0 - 0.80 * u_dim * in_;
     c *= 1.0 - 0.45 * smoothstep(585.0, 648.0, p.y);
     // (the picture goes over into black round BMW's box for the parking brake lamp, and on the left alike: so no box is seen, lamp on or off)
     { vec2 b = max(abs(vec2(abs(p.x - 960.0) - ${f1((BRAKE.x0 + BRAKE.x1) / 2 - 960)}, p.y - ${f1((BRAKE.y0 + BRAKE.y1) / 2)})) - vec2(${f1((BRAKE.x1 - BRAKE.x0) / 2)}, ${f1((BRAKE.y1 - BRAKE.y0) / 2)}), 0.0); c *= smoothstep(6.0, 120.0, length(b)); }
-    vec2 m = min(p - vec2(${f1(MAPS.x)}, ${f1(MAPS.y)}), vec2(${f1(MAPS.x + MAPS.w)}, u_foot) - p); float a = 1.0 - u_nav * (1.0 - u_none) * smoothstep(0.0, 26.0, min(m.x, m.y));
-    float r = length(p - vec2(${f1(SIGN.x)}, ${f1(SIGN.y)})) - ${f1(SIGN.r)}; c *= mix(1.0, smoothstep(0.0, 26.0, r), u_sign); a *= mix(1.0, clamp(r + 0.5, 0.0, 1.0), u_sign);
-    a *= u_live * smoothstep(0.0, 0.2, u_rev); c *= smoothstep(0.1, 0.9, u_rev); gl_FragColor = vec4(c * a, a);
+    vec2 m = min(p - vec2(${f1(MAPS.x)}, ${f1(MAPS.y)}), vec2(${f1(MAPS.x + MAPS.w)}, u_foot) - p); float k = 1.0 - u_nav * (1.0 - u_none) * smoothstep(0.0, 26.0, min(m.x, m.y));
+    float r = length(p - vec2(${f1(SIGN.x)}, ${f1(SIGN.y)})) - ${f1(SIGN.r)}; c *= mix(1.0, smoothstep(0.0, 26.0, r), u_sign); k *= mix(1.0, clamp(r + 0.5, 0.0, 1.0), u_sign);
+    k *= u_live * smoothstep(0.0, 0.2, u_rev); c *= smoothstep(0.1, 0.9, u_rev); c *= k; a *= k;
+}
+`;
+const FS = (moves) => `precision highp float;
+${moves ? 'uniform sampler2D u_ta;\nuniform sampler2D u_tc;\nuniform sampler2D u_tm;\nuniform float u_pose;' : ''}
+uniform sampler2D u_tb;
+uniform float u_shift;
+uniform float u_live;
+uniform float u_rev;
+varying vec2 v_a;
+varying vec2 v_b;
+varying vec2 v_c;
+varying vec2 v_p;
+${OPEN}/* from one plate to the next, t the way between their poses (PART). It spreads from the chest's core outwards as a soft front, a little ragged: each spot goes over in a short
+ * piece of the way, the cape after the head, so nowhere do two capes lie over each other for long */
+float over(float t) {
+    float s = smoothstep(${f1(PART[0])}, ${f1(PART[1])}, t), o = length((v_p - vec2(770.0, 430.0)) * vec2(1.0, 1.25)) / 1150.0 + 0.035 * sin(v_p.x * 0.017 + 2.0 * sin(v_p.y * 0.013)) + 0.035 * sin(v_p.y * 0.023 + v_p.x * 0.007);
+    return smoothstep(0.0, 1.0, clamp(s * 3.4 - 2.4 * clamp(o, 0.0, 1.0), 0.0, 1.0));
+}
+void main() {
+    if (u_rev <= 0.0) { gl_FragColor = vec4(0.0); return; }
+    vec3 c; vec2 p = v_p; float a = 1.0;
+    ${moves ? `// the plate of 4000 rpm and, k of it, the one before or after; each with where he is on it (u_tm: the three one under the other)
+    float up = step(1.0, u_pose), k = mix(1.0 - over(u_pose), over(u_pose - 1.0), up); vec2 o = mix(v_a, v_c, up);
+    float mb = texture2D(u_tm, vec2(v_b.x, (clamp(v_b.y, 0.002, 0.998) + 1.0) / 3.0)).r, mo = texture2D(u_tm, vec2(o.x, (clamp(o.y, 0.002, 0.998) + 2.0 * up) / 3.0)).r;
+    a = mix(mb, mo, k); if (a <= 0.004) { gl_FragColor = vec4(0.0); return; }
+    c = texture2D(u_tb, v_b).rgb * mb * (1.0 - k); if (k > 0.0) c += (up > 0.5 ? texture2D(u_tc, v_c).rgb : texture2D(u_ta, v_a).rgb) * mo * k;
+    { float e = 4.0 * k * (1.0 - k), n = 0.5 + 0.5 * sin(p.x * 0.09 + 3.0 * sin(p.y * 0.05)) * sin(p.y * 0.11 + 2.0 * sin(p.x * 0.043)); c += (vec3(1.0, 0.36, 0.05) * e * (0.20 + 0.55 * n) + vec3(1.0, 0.80, 0.45) * pow(e * n, 6.0) * 0.5) * a; c = min(c, vec3(a)); }        // (the front itself: embers eating through)` : 'c = texture2D(u_tb, v_b).rgb;'}
+    { float e = u_shift * smoothstep(0.02, 0.16, min(c.g, c.b) - c.r); c = mix(c, vec3(min(1.0, c.b * 1.35), max(c.r, c.g * c.g * 0.42), c.r * 0.6), e); }        // (the eyes, the only blue there is on him: red past the shift point)
+    open(p, c, a); gl_FragColor = vec4(c, a);
 }`;
+/* ---------- the smoke behind him (1.33.0): two sheets of the plates' own, the far one slow, the near one bigger, quicker and brighter where it is thick. Each is the same picture pushed along by the
+ * wind, twice, half a turn apart, and faded over while it is out of sight: it drifts on for ever and never jumps. As the cape blows: to the right */
+const P = 'vec2 p = u_rect.xy + v_uv * u_rect.zw;\n';
+const SMOKE = { x: 0, y: 0, w: 1920, h: ART_H }, WIND = { far: [11.0, 78, -10], near: [8.0, 150, -26] };       // (seconds a turn, pixels a turn)
+const SMOKE_FS = S.HEAD + `uniform sampler2D u_tex;
+uniform float u_time;
+uniform float u_pose;
+${OPEN}vec3 at(vec2 q) { q = abs(q / vec2(1920.0, 720.0)); return texture2D(u_tex, 1.0 - abs(1.0 - mod(q, 2.0))).rgb; }
+vec3 drift(vec2 p, vec2 w, float turn) {
+    float f = fract(u_time / turn), g = fract(f + 0.5); vec2 v = w * (1.0 + 0.35 * sin(p.y * 0.007 + p.x * 0.002)) + vec2(0.0, 0.16 * w.x * sin(p.x * 0.006 + 1.0));
+    float k = abs(1.0 - 2.0 * f); return mix(at(p - v * (f - 0.5)), at(p - v * (g - 0.5) + vec2(310.0, 0.0)), k * k * (3.0 - 2.0 * k));
+}
+void main() {
+    ${P}    vec3 c = drift(p, vec2(${f1(WIND.far[1])}, ${f1(WIND.far[2])}), ${f1(WIND.far[0])}) * 1.02, n = drift(p * vec2(-0.55, 0.62) + vec2(1500.0, 120.0), vec2(${f1(-WIND.near[1] * 0.55)}, ${f1(WIND.near[2] * 0.62)}), ${f1(WIND.near[0])});
+    float k = smoothstep(0.20, 0.44, n.g) * 0.62, a = 1.0; c = mix(c * 0.92, n * 1.12, k);
+    // (the light of his core on it at full power)
+    c += vec3(0.42, 0.17, 0.03) * c.g * 1.6 * smoothstep(0.7, 2.0, u_pose) * exp(-length((p - vec2(820.0, 430.0)) / vec2(1.5, 1.0)) / 260.0);
+    open(p, c, a); gl_FragColor = vec4(c, a);
+}`;
+/* ---------- fire sparks (1.33.0): a few embers always, more with the revs, up and with the wind. While one plate goes over into the next (FIRE, below) they burst up from the foot in front of him and
+ * cover it, and the front itself burns (FS). u_fire: 0 to 1 */
+const SPARK = { x: 430, y: 24, w: 1060, h: 626 };
+const SPARK_FS = S.HEAD + `uniform float u_time;
+uniform float u_pose;
+uniform float u_fire;
+uniform float u_page;
+float rnd(vec2 i) { return fract(sin(dot(i, vec2(12.9898, 78.233))) * 43758.5453); }
+/* in columns w wide, each at its own pace v up; many: how many of them are lit; big: how big; long_: how drawn out by their speed */
+float ember(vec2 p, float w, float seed, float many, float v, float big, float long_) {
+    p.x -= 0.35 * (620.0 - p.y); float c = floor(p.x / w), y = p.y + u_time * v * (1.0 + 1.3 * rnd(vec2(c, seed))) + 700.0 * rnd(vec2(c, seed + 1.0)), h = w * 2.1; vec2 i = vec2(c, mod(floor(y / h), 251.0) + seed); float a = rnd(i), b = rnd(i + 17.0), on = smoothstep(a - 0.06, a + 0.06, many);
+    if (on <= 0.0 || many <= 0.0) return 0.0; vec2 d = vec2(p.x - (c + 0.3 + 0.4 * b) * w - 6.0 * sin(u_time * 2.1 + 6.283 * a), mod(y, h) - h * 0.5); d.y *= long_; float q = dot(d, d), r = big * (1.0 + 1.5 * b);
+    return on * (0.55 + 0.45 * sin(u_time * 5.0 + 20.0 * b)) * (exp(-q / (r * r)) + 0.30 * exp(-q / (r * r * 12.0))) * smoothstep(40.0 + 230.0 * b, 170.0 + 230.0 * b, p.y);
+}
+void main() {
+    if (u_page <= 0.0 || u_rev < 0.9) { gl_FragColor = vec4(0.0); return; }
+    ${P}    float much = min(u_pose * 0.6, 1.0), f = u_fire, g = ember(p, 58.0, 5.0, 0.20 + 0.40 * much, 70.0, 1.2, 0.55) + ember(p + vec2(29.0, 0.0), 91.0, 60.0, 0.20 + 0.50 * much, 80.0, 1.5, 0.55);
+    if (f > 0.0) g += ember(p, 44.0, 120.0, 0.95 * f, 210.0, 1.6, 0.34) + ember(p + vec2(17.0, 9.0), 71.0, 160.0, 0.95 * f, 250.0, 2.3, 0.32) + 0.9 * ember(p + vec2(40.0, 0.0), 31.0, 200.0, 0.8 * f, 170.0, 1.1, 0.40);
+    // (the glow they come out of, low, uneven, over his chest)
+    float w = f * f * 0.62 * exp(-(650.0 - p.y) / (90.0 + 60.0 * sin(p.x * 0.013 + u_time * 2.3) * sin(p.x * 0.031 - u_time * 1.7))) * smoothstep(560.0, 160.0, abs(p.x - 900.0));
+    float in_ = smoothstep(430.0, 500.0, p.x) * smoothstep(1490.0, 1420.0, p.x) * smoothstep(650.0, 636.0, p.y) * smoothstep(24.0, 50.0, p.y);
+    vec3 c = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.86, 0.52), sat(g - 0.55)) * g + vec3(1.0, 0.34, 0.05) * w; c = min(c, vec3(1.0)); float a = max(c.r, max(c.g, c.b)); out4(c / max(a, 0.004), a * in_ * u_page);
+}`;
+/* when: as the pose is about to cross from one plate into the next, up or down; long enough for both crossings of one full rev; the next only after it (ms) */
+const FIRE = { keys: '0:0 140:1 850:1 1900:0', next: 1900 }, crosses = (from, to) => [0.52, 1.52].some((x) => (from < x) !== (to < x));
 /* the points: normals and texcoords carry the poses of 900 and 7500 rpm (VS) */
 function geometry(M) {
     const p = [], n = [], ix = [], w = M.gx + 1;
@@ -149,14 +209,18 @@ function piece(M, name) {
     try { if (fs.readSync(f, b, 0, q[1], q[0]) !== q[1]) throw new Error('art_black_unit_01.pack is cut off'); } finally { fs.closeSync(f); }
     return b;
 }
-function art(s) {
+function art(s, fx) {
     const cr = s.cr, M = require('./mesh_black_unit_01'), moves = s.o.motion !== false, tex = (n) => { const q = M.at[n], a = cr.asset({ target: 'panel', format: 'etc2rgb', w: q[2], h: q[3], sampling: 'bilinear' }); cr.pixels(a, null, piece(M, n)); return a; };
-    const ref = cr.mesh({ target: 'panel', klass: 'overlay', z: 41, x: 0, y: 0, w: 1920, h: ART_H, visible: 0, projection: 'ortho', ortho_h: ART_H, near: 0.1, far: 10, cz: 5 });
+    const ref = cr.mesh({ target: 'panel', klass: 'overlay', z: moves ? 42 : 41, x: 0, y: 0, w: 1920, h: ART_H, visible: 0, projection: 'ortho', ortho_h: ART_H, near: 0.1, far: 10, cz: 5 });
     cr.part(ref, 1, { vs: VS, fs: FS(moves), depth: 0, cull: 'none', blend: 'premultiplied' });
     [['u_nav', 0], ['u_dim', 0], ['u_sign', s.o.sign && !s.o.bench ? 1 : 0], ['u_foot', s.left.y + s.left.h]].forEach((q) => cr.uniform(ref, q[0], [q[1]], { part: 1 }));
     cr.geometry(ref, 1, geometry(M));
     (moves ? [['u_ta', 'p900'], ['u_tb', 'p4000'], ['u_tc', 'p7500']] : [['u_tb', 'p4000']]).forEach((q) => cr.bind(ref, q[0], tex(q[1]), 1));
     ['live', 'rev', 'none', 'pose', 'kick'].forEach((n) => cr.link(ref, 'u_' + n, s.V[n].ref, 1));
+    if (moves) {
+        const q = M.at.mask, mask = cr.asset({ target: 'panel', format: 'r8', w: q[2], h: q[3], sampling: 'bilinear' }); cr.pixels(mask, null, zlib.inflateSync(piece(M, 'mask'))); cr.bind(ref, 'u_tm', mask, 1);
+        cr.bind(fx('smoke', SMOKE, 1, SMOKE_FS, { u_nav: 0, u_dim: 0, u_sign: s.o.sign && !s.o.bench ? 1 : 0, u_foot: s.left.y + s.left.h }, ['none', 'pose'], '', 30), 'u_tex', tex('smoke')); fx('spark', SPARK, 3, SPARK_FS, {}, ['pose', 'fire', 'page'], 'empty', 30);
+    }
     s._rest(s.V.pose, moves ? 0 : 1); s.L.art = { ref: ref, page: '' }; s.bu = { mo: new Motion(), up: new Upshift(), moves: moves };
     // (moved by glide.js, 60 times a second, in one message with the needle; one function for the scene's whole life, nothing made anew a picture)
     const mo = s.bu.mo; s.bu.drive = (now) => { mo.step(now); return mo.pose; }; s.bu.still = () => mo.rest;
@@ -164,7 +228,6 @@ function art(s) {
 
 /* ---------- the dials ---------- */
 const HEAD = S.HEAD + 'void ov(inout vec3 c, inout float a, vec3 k, float m) { m = sat(m); float n = m + a * (1.0 - m); c = mix(c * a, k, m) / max(n, 0.001); a = n; }\nconst vec3 RED = vec3(0.590, 0.040, 0.125), INK = vec3(0.070, 0.070, 0.075);\n';
-const P = 'vec2 p = u_rect.xy + v_uv * u_rect.zw;\n';
 const PLATE = HEAD + `uniform sampler2D u_tex;
 void main() { vec4 t = texture2D(u_tex, (v_uv * ${f1(DIAL)} + ${f1((456 - DIAL) / 2)}) / 456.0); out4(t.rgb, t.a * smoothstep(0.15, 0.5, u_rev)); }`;
 /* the marks, u_n figures with u_small small steps between two. u_kind 0, the speed: an arc from 0 to it (u_rpm). 1, the revs: the zone from the redline (u_red) on, brighter from the shift point
@@ -257,7 +320,7 @@ const STOP_FS = CRACK + `void main() {
 `;
 
 /* ---------- made by scene.js _build() ---------- */
-const INKC = [0.055, 0.055, 0.060], CREAM = [0.930, 0.925, 0.910], VALUES = ['pose', 'kick'];
+const INKC = [0.055, 0.055, 0.060], CREAM = [0.930, 0.925, 0.910], VALUES = ['pose', 'kick', 'fire'];
 const INK = { sky: [0.86, 0.17, 0.25], text: CREAM, foot: CREAM, unit: CREAM, temp: CREAM, at: 1655, own: true, card: true };
 const TITLE = [['B', 822], ['L', 852], ['A', 881], ['C', 911], ['K', 942], ['U', 992], ['N', 1023], ['I', 1050], ['T', 1077], ['0', 1125], ['1', 1153]];
 const TEXT_Y = 680;
@@ -265,13 +328,14 @@ const size = (cap) => Math.round(cap * FONT.bunum.line / FONT.bunum.cap * 100) /
 function build(s, S_, fx, text) {
     const cr = s.cr, red = Math.round(s.o.redline / s.max * 1000) / 1000, n = s.max / 1000, bench = s.o.bench, M = require('./mesh_black_unit_01');
     cr.set(fx('ground', { x: 0, y: 0, w: 1920, h: 720 }, 0, MS.GROUND, { u_bottom: (s.o.bottom || 652) + 9, u_sign: !bench && s.o.sign ? 1 : 0, u_line: [0, 0, 0] }), s.direct ? { exclusive: 1 } : { exclusive: 1, preload: 1 });
-    art(s);
+    art(s, fx);
     { const q = M.at.dial, tex = cr.asset({ target: 'panel', format: 'etc2rgba', w: q[2], h: q[3], sampling: 'nearest' }); cr.pixels(tex, null, piece(M, 'dial'));
         [['L', L], ['R', R]].forEach((k) => cr.bind(fx('dial' + k[0], { x: k[1][0] - DIAL / 2, y: k[1][1] - DIAL / 2, w: DIAL, h: DIAL }, 5, PLATE), 'u_tex', tex)); }
     const ring = (c) => ({ x: c[0] - 196, y: c[1] - 196, w: 392, h: 392 });
     cr.link(fx('scaleL', ring(L), 6, SCALE, { u_kind: 0, u_n: 11, u_small: 6, u_red: 2, u_shift: 0 }), 'u_rpm', s.V.spd.ref);
     fx('scaleR', ring(R), 6, SCALE, { u_kind: 1, u_n: n, u_small: 10, u_red: red, u_shift: 0 }, ['rpm']);
     fx('tach', ring(R), 7, NEEDLE, { u_shift: 0 }, ['rpm']);
+    if (!bench) [['shift', R], ['shiftL', L]].forEach((q) => SF.add(s, fx, q[0], { x: q[1][0] - SF.DIAL.size / 2, y: q[1][1] - SF.DIAL.size / 2, w: SF.DIAL.size, h: SF.DIAL.size }, 6, SF.DIAL_FS));
     /* cap: how high its figures are; x: left, middle or right; y: the figures' middle */
     const put = (name, x, y, cap, align, w, color, o) => { const z = size(cap), h = Math.ceil(z / 2) * 2 + 2; text(name, 'bunum', [align === 'left' ? x - 12 : align === 'right' ? x - w + 12 : Math.round(x - w / 2), Math.round(y - h / 2), w, h], color.concat(1), align, Object.assign({ n: 12, z: 8, at: 0.6, size: z, slant: 0.19, own: true, fine: align === 'left' ? 12 : align === 'right' ? -12 : 0, down: (h - z) / 2 }, o)); };
     const face = (name, c, parts, cap) => s.group(name, 'bunum', [c[0] - 180, c[1] - 180, 360, 360], INKC.concat(1), parts, { n: 40, z: 6, at: 0.5, size: size(cap), slant: 0.17, own: true, bold: 0.06 });
@@ -308,7 +372,7 @@ function draw(s, d) {
     ['ground', 'end'].forEach((k) => s._uni(k, 'u_line', [l ? 1 : 0, 1, r ? 1 : 0])); ['footL', 'b_cool', 'b_cu'].forEach((k) => s._want(k, l)); ['footR', 'b_range', 'b_ru'].forEach((k) => s._want(k, r));
     s._say('b_cool', no(d.coolant) ? '--' : d.coolant); s._say('b_cu', d.tempUnit); s._uni('footL', 'u_fill', PT.part(d.coolantC, 40, 130)); s._say('b_range', no(d.range) ? '--' : d.range); s._say('b_ru', d.farUnit || 'km'); s._uni('footR', 'u_fill', PT.part(d.fuel, 0, 1));
     s._say('b_mode', open || d.modeName || ''); s._want('b_mode', !!open); s._want('car', car); s._want('title', !car); s._uni('footM', 'u_mark', car ? 0 : 1);
-    if (s.L.art) [['u_nav', s.page === 'nav' ? 1 : 0], ['u_dim', s.page === 'empty' ? 0 : 1]].forEach((q) => { const k = 'art.' + q[0]; if (s.said[k] !== q[1]) { s.said[k] = q[1]; s.cr.uniform(s.L.art.ref, q[0], [q[1]], { part: 1 }); } });
+    if (s.L.art) [['u_nav', s.page === 'nav' ? 1 : 0], ['u_dim', s.page === 'empty' ? 0 : 1]].forEach((q) => { const k = 'art.' + q[0]; if (s.said[k] !== q[1]) { s.said[k] = q[1]; s.cr.uniform(s.L.art.ref, q[0], [q[1]], { part: 1 }); if (s.L.smoke) s.cr.uniform(s.L.smoke.ref, q[0], [q[1]]); } });
     MR.drawPages(s, d);
 }
 function shifted(s, rpm) { const d = s.d; if (s.bu && s.bu.up.step(d.gear, rpm, !!d.moving, Date.now()) && s.bu.moves && s.state === 'shown') s._play(s.V.kick, '0:0 35:1 120:0', 'ease_in_out'); }
@@ -316,11 +380,15 @@ function shifted(s, rpm) { const d = s.d; if (s.bu && s.bu.up.step(d.gear, rpm, 
 function rpm(s, v) {
     if (s._up()) s._say('rev', v === null || v === undefined ? '--' : Math.round(v));
     if (!s.bu || !s.d) return; shifted(s, v); if (!s.bu.moves) return;
-    s.bu.mo.aim(v); if (s.state === 'shown') { if (!s.glide.moving(s.V.pose)) s.bu.mo.t = null; s.glide.drive(s.V.pose, s.bu.drive, s.bu.still); }
+    s.bu.mo.aim(v); if (s.state === 'shown') { const t = Date.now(); if (crosses(s.bu.mo.pose, poseAt(s.bu.mo.f)) && t - (s.bu.lit || 0) > FIRE.next) { s.bu.lit = t; s._play(s.V.fire, FIRE.keys, 'ease_in_out'); }
+        if (!s.glide.moving(s.V.pose)) s.bu.mo.t = null; s.glide.drive(s.V.pose, s.bu.drive, s.bu.still); }
 }
-/* the scene's own hook for the shift point: the red zone too */
-const shift = (s, on) => s._uni('scaleR', 'u_shift', on ? 1 : 0);
+/* the scene's own hook for the shift point: the red zone, the robot's eyes, and a burst of embers as it begins */
+function shift(s, on) {
+    s._uni('scaleR', 'u_shift', on ? 1 : 0); if (s.L.art && s.cr) s.cr.uniform(s.L.art.ref, 'u_shift', [on ? 1 : 0], { part: 1 });
+    const t = Date.now(); if (on && s.bu && s.bu.moves && s.state === 'shown' && t - (s.bu.lit || 0) > FIRE.next) { s.bu.lit = t; s._play(s.V.fire, FIRE.keys, 'ease_in_out'); }
+}
 /* without one of these it is no instrument: BMW's own cluster then (scene.js broken()). The art is not among them */
 const NEED = ['dialL', 'dialR', 'scaleL', 'scaleR', 'figL', 'figR', 'tach', 'speed', 'rev'];
 const AFTER = { gone: [1.4, 1.5], slow: 1 };
-module.exports = { START, NEED, STOP_FS, AFTER, FADES: true, ALBUM_AT: MR.CARD_AT, VALUES, build, draw, rpm, shift, place, left, speedPart, topOf, TOPS, at, scaleOf, FIT, SOFT, FONTS, FONT, SIGN, LINE, GEAR, LAMPS, HEAD, POSE, MOVE, PART, poseAt, Motion, Upshift, geometry, VS, FS, L, R, RADIUS, STRIP, BRAKE };
+module.exports = { START, NEED, STOP_FS, AFTER, FADES: true, ALBUM_AT: MR.CARD_AT, VALUES, build, draw, rpm, shift, place, left, speedPart, topOf, TOPS, at, scaleOf, FIT, SOFT, FONTS, FONT, SIGN, LINE, GEAR, LAMPS, HEAD, POSE, MOVE, RISE, FIRE, crosses, PART, poseAt, Motion, Upshift, geometry, VS, FS, L, R, RADIUS, STRIP, BRAKE };
