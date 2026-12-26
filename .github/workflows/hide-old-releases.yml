@@ -1,0 +1,32 @@
+# Takes old versions off the public releases (they become drafts; nothing is lost): tools/hide_old_releases.py. By hand only.
+name: Hide old public versions
+
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: Preview says what would happen. Hide does it.
+        type: choice
+        options: [preview, hide]
+        default: preview
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hide-old-releases
+  cancel-in-progress: false
+
+jobs:
+  hide:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/test_hide_old_releases.py
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          WHAT: ${{ inputs.what }}
+        run: |
+          if [ "$WHAT" = hide ]; then set -- --hide; else set --; fi
+          python3 tools/hide_old_releases.py "$GITHUB_REPOSITORY" "$@"
